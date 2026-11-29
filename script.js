@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwwSGkH0AQmIbVM0Bbas2_ABbHBcvQWykeZVSECLNlvOMcsEsDkAYygmkcABY-W7877/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwez8rdsfh8E47vLaZRJEeGXOEE3jQxpmJ-60MB7tQeHN1P8dWMe-T6xAT8QDomiUc_/exec';
 
 // =====================================================
 // 🔐 LOGIN + ROLE PERMISSIONS

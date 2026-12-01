@@ -90,6 +90,18 @@
   <button class="logout-btn" onclick="logoutUser()">Logout</button>
 </div>
 
+<!-- GLOBAL QUICK SEARCH (तत्काळ विद्यार्थी शोध) -->
+<div class="gqs-wrap" id="globalQuickSearchWrap">
+  <div class="gqs-bar">
+    <span class="gqs-icon" aria-hidden="true">🔍</span>
+    <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (नाव / Reg No / ID / मोबाईल)..." oninput="gqsOnInput()" onfocus="gqsOnFocus()">
+    <button type="button" class="gqs-btn" id="gqsClearBtn" onclick="gqsClear()" title="साफ करा" style="display:none">✕</button>
+    <button type="button" class="gqs-btn gqs-mic" id="gqsMicBtn" onclick="gqsStartVoice()" title="मराठी आवाज शोध">🎤</button>
+  </div>
+  <div id="gqsStatus" class="gqs-status" style="display:none"></div>
+  <div id="gqsDropdown" class="gqs-dropdown" style="display:none"></div>
+</div>
+
 <!-- CONFIG BAR -->
 <div class="cfgbar cfgbar-script" id="urlConfigBar">
   <label>⚙️ Google Sheets URL:</label>
@@ -269,141 +281,210 @@
 
 <!-- ==================== DASHBOARD ==================== -->
 <div class="page active" id="pg-dashboard">
-  <div class="ay-row"><span class="ay-badge" id="acYearBadge" onclick="ayTogglePanel()">📅 शैक्षणिक वर्ष: —</span></div>
+  <!-- School Hero Banner + Academic Year + Holiday + Refresh -->
+  <div class="dash-hero">
+    <div class="dash-hero-main">
+      <div class="dash-hero-emblem" aria-hidden="true">🏫</div>
+      <div class="dash-hero-text">
+        <h1>श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</h1>
+        <p class="dash-hero-sub">UDISE - 27031201718 &nbsp;|&nbsp; <span id="dashHeroDate">—</span></p>
+        <div class="dash-hero-pills">
+          <span class="ay-badge" id="acYearBadge" onclick="ayTogglePanel()">📅 शैक्षणिक वर्ष: —</span>
+          <span class="dash-holiday-pill" id="dashHolidayBadge" style="display:none"></span>
+          <button type="button" class="btn btn-gold btn-sm" id="dashAcYearSyncHeroBtn" onclick="ayTogglePanel()" style="display:none">🔄 वर्ष जुळवा</button>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="dash-hero-refresh" id="dashHeroRefreshBtn" onclick="dashRefreshAll()" title="डॅशबोर्ड रिफ्रेश करा">🔄 रिफ्रेश</button>
+  </div>
   <div id="ay_panel" class="ay-panel" style="display:none"></div>
-  <div style="text-align:center;padding:20px 0 24px">
-    <div style="font-size:48px">🏫</div>
-    <h1 style="font-size:22px;color:var(--gold2);font-weight:700;margin-top:8px">श्री.गोविंदराव सक्सेरिया हायस्कूल, पाचोरा</h1>
-    <p style="font-size:12px;opacity:.6;margin-top:4px">School Management System | Software Developed by Tonape sir (SGS Highschool, Pachora)</p>
+
+  <!-- 📌 आजची कामे (Daily Action Digest) — Super / Master -->
+  <div class="card master-only dash-sec-card">
+    <div class="card-header"><div>📌 आजची कामे (Daily Action Digest)</div></div>
+    <div class="card-body">
+      <div class="digest-grid">
+        <button type="button" class="digest-tile" onclick="dashOpenLeaves()">
+          <span class="digest-emoji">🏖️</span>
+          <span class="digest-meta"><span class="digest-lbl">प्रलंबित रजा अर्ज</span><span class="digest-val" id="digest_leaves">— अर्ज</span></span>
+        </button>
+        <button type="button" class="digest-tile" onclick="dashScrollTo('dashAttPendingCard')">
+          <span class="digest-emoji">⏳</span>
+          <span class="digest-meta"><span class="digest-lbl">बाकी हजेरी</span><span class="digest-val" id="digest_att">— वर्ग</span></span>
+        </button>
+        <button type="button" class="digest-tile" onclick="dashScrollTo('dashBdayCard')">
+          <span class="digest-emoji">🎂</span>
+          <span class="digest-meta"><span class="digest-lbl">आजचे वाढदिवस</span><span class="digest-val" id="digest_bday">— विद्यार्थी</span></span>
+        </button>
+        <button type="button" class="digest-tile" onclick="pendingOpenViewer()">
+          <span class="digest-emoji">☁️</span>
+          <span class="digest-meta"><span class="digest-lbl">ऑफलाइन Save</span><span class="digest-val" id="digest_pending">0 प्रलंबित</span></span>
+        </button>
+      </div>
+    </div>
   </div>
 
+  <!-- ===== LIVE STATISTICS (KPI Cards — Top Parity with Android) ===== -->
+  <div id="dashStatsLoading">⏳ आकडेवारी Load होत आहे...</div>
+  <div class="stat-cards" id="dashStatCards" style="display:none">
+    <div class="stat-card stat-card--gold"><div class="sc-num" id="stat_totalStudents">0</div><div class="sc-lbl">एकूण विद्यार्थी</div></div>
+    <div class="stat-card stat-card--mint"><div class="sc-num sc-num-mint" id="stat_totalBoys">0</div><div class="sc-lbl">एकूण मुले</div></div>
+    <div class="stat-card stat-card--amber"><div class="sc-num sc-num-gold" id="stat_totalGirls">0</div><div class="sc-lbl">एकूण मुली</div></div>
+    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('LC')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('LC');}" title="या महिन्यात LC दिलेल्या विद्यार्थ्यांची यादी पहा">
+      <div class="sc-num" id="stat_monthLC">0</div>
+      <div class="sc-lbl">या महिन्यातील LC</div>
+      <div class="sc-sub">📋 यादी पहा ›</div>
+    </div>
+    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('BF')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('BF');}" title="या महिन्यात बोनाफाईड दिलेल्या विद्यार्थ्यांची यादी पहा">
+      <div class="sc-num" id="stat_monthBF">0</div>
+      <div class="sc-lbl">या महिन्यातील बोनाफाईड</div>
+      <div class="sc-sub">📄 यादी पहा ›</div>
+    </div>
+    <div class="stat-card stat-card--clickable stat-card--mint" role="button" tabindex="0" onclick="openMonthlyCertModal('ALL')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('ALL');}" title="या महिन्यातील सर्व प्रमाणपत्रांची यादी पहा">
+      <div class="sc-num sc-num-mint" id="stat_monthCerts">0</div>
+      <div class="sc-lbl">या महिन्यातील प्रमाणपत्रे</div>
+      <div class="sc-sub">🏅 यादी पहा ›</div>
+    </div>
+  </div>
 
-  <div class="dash">
-    <div class="dcard" data-page="student" data-master-only="true" onclick="showPage('student',this)">
-      <div class="icon">👤</div>
-      <h3>विद्यार्थी माहिती</h3>
-      <p>Student Entry, Search & Update</p>
-    </div>
-    <div class="dcard" data-page="lc" data-master-only="true" onclick="showPage('lc',this)">
-      <div class="icon">📋</div>
-      <h3>LC Issue</h3>
-      <p>शाळा सोडल्याचा दाखला</p>
-    </div>
-    <div class="dcard" data-page="bonafide" onclick="showPage('bonafide',this)">
-      <div class="icon">📄</div>
-      <h3>बोनाफाईड</h3>
-      <p>Bonafide Certificate</p>
-    </div>
-    <div class="dcard" data-page="attendance" onclick="showPage('attendance',this)">
-      <div class="icon">✅</div>
-	  <h3>उपस्थिती प्रमाणपत्र</h3>
-      <p>Attendance Certificate</p>
-	</div>
-    <div class="dcard" data-page="salarycert" onclick="showPage('salarycert',this)">
-      <div class="icon">💼</div>
-      <h3>पगार दाखला</h3>
-      <p>शालार्थ मासिक Certificate, वार्षिक विवरणपत्र व Form 16</p>
-    </div>
-    <div class="dcard" data-page="staffleave" onclick="showPage('staffleave',this)">
-      <div class="icon">🏖️</div>
-      <h3>रजा नोंदवही</h3>
-      <p>CL / EL / ML रजा अर्ज, शिल्लक व मंजुरी नोंदवही</p>
-    </div>
-    <div class="dcard" data-page="search" onclick="showPage('search',this)">
-      <div class="icon">🔍</div>
-      <h3>विद्यार्थी शोधा</h3>
-      <p>Search Students</p>
-    </div>
-    <div class="dcard" data-page="history" onclick="showPage('history',this)">
-      <div class="icon">📁</div>
-      <h3>History / Export</h3>
-      <p>LC/BF/AT History & Bulk Export</p>
-    </div>
-    <div class="dcard" data-page="profile" onclick="showPage('profile',this)">
-      <div class="icon">🪪</div>
-      <h3>Student Profile</h3>
-      <p>फोटो सह संपूर्ण माहिती</p>
-    </div>
-    <div class="dcard" data-page="users" data-master-only="true" onclick="showPage('users',this)">
-      <div class="icon">👥</div>
-      <h3>User Management</h3>
-      <p>Users जोडा/Edit/Delete, Password बदला</p>
-    </div>
-    <div class="dcard master-only" data-page="stats" onclick="showPage('stats',this)">
-      <div class="icon">📊</div>
-      <h3>सांख्यिकी अहवाल</h3>
-      <p>वर्गनिहाय हजेरी, फी, प्रवर्ग व वय अहवाल</p>
-    </div>
-    <div class="dcard master-only" data-page="maintenance" onclick="showPage('maintenance',this);feeLoadCurrentTotal();">
-      <div class="icon">🔧</div>
-      <h3>मेंटेनन्स</h3>
-      <p>विद्यार्थ्यांचा वर्ग/तुकडी बदल, Delete</p>
-    </div>
-    <div class="dcard master-only" data-page="classinfo" onclick="showPage('classinfo',this)">
-      <div class="icon">🏫</div>
-      <h3>वर्ग माहिती</h3>
-      <p>वर्गनिहाय विद्यार्थी यादी व Student Diary नोंदी</p>
-    </div>
-    <div class="dcard master-only" data-page="report" onclick="showPage('report',this);rpInit();">
-      <div class="icon">📑</div>
-      <h3>रिपोर्ट</h3>
-      <p>जात/प्रवर्ग/वर्ग/फी/मोबाईल/पत्ता/लिंग निहाय यादी — A4 PDF Export</p>
-    </div>
-    <div class="dcard super-only" data-page="superadmin" onclick="showPage('superadmin',this)">
-      <div class="icon">🛡️</div>
-      <h3>Super Admin</h3>
-      <p>थकबाकी यादी, वर्ग-बढती (Promotion), आपोआप Backup</p>
-    </div>
-    <div class="dcard master-only" data-page="attanalytics" onclick="showPage('attanalytics',this)">
-      <div class="icon">📈</div>
-      <h3>हजेरी विश्लेषण</h3>
-      <p>महिन्याची उपस्थिती %, सलग गैरहजर विद्यार्थी — PDF व पालकांना WhatsApp</p>
-    </div>
-    <div class="dcard master-only" data-page="earlyleave" onclick="showPage('earlyleave',this)">
-      <div class="icon">🚪</div>
-      <h3>घरी जाणारे विद्यार्थी</h3>
-      <p>परवानगीने / विनापरवानगी घरी गेलेल्यांची नोंद, यादी व पालकांना कॉल/WhatsApp</p>
-    </div>
-    <div class="dcard" data-page="scholarship" onclick="showPage('scholarship',this)">
-      <div class="icon">🎓</div>
-      <h3>शिष्यवृत्ती</h3>
-      <p>शिष्यवृत्ती नोंदवही — नोंद, स्थिती (प्रलंबित/मंजूर/वितरित), रक्कम</p>
-    </div>
-    <div class="dcard master-only" data-page="teacherlist" onclick="showPage('teacherlist',this)">
-      <div class="icon">📒</div>
-      <h3>वर्ग शिक्षक यादी</h3>
-      <p>वर्गनिहाय वर्ग शिक्षकांची नावे, मोबाईल नंबर — कॉल व WhatsApp</p>
-    </div>
-    <div class="dcard master-only" data-page="archive" onclick="showPage('archive',this)">
-      <div class="icon">📦</div>
-      <h3>Archive</h3>
-      <p>जुन्या वर्षांची फी, प्रवास, हजेरी, शिष्यवृत्ती — फक्त पाहणे व CSV</p>
-    </div>
-    <div class="dcard super-only" data-page="dataqc" onclick="showPage('dataqc',this)">
-      <div class="icon">🔎</div>
-      <h3>डेटा तपासणी</h3>
-      <p>डेटा-त्रुटी, वर्ष-अखेर पूर्वतपासणी, Sheet आकार</p>
-    </div>
-<!--HELP_DCARD_BEGIN-->
-<div class="dcard" data-page="help" onclick="showPage('help',this)">
-<div class="icon">❓</div>
-<h3>मदत</h3>
-<p>भूमिकेनुसार वापर-मार्गदर्शिका, अडचणी व उपाय</p>
-</div>
-<!--HELP_DCARD_END-->
-    </div>
-
-  <!-- ===== आज कोणी हजेरी भरली नाही (Super Master / Master) — V19.35 ===== -->
-  <div class="card master-only" style="margin-bottom:16px">
-    <div class="card-header"><div>📋 आजची हजेरी — कोणी भरली नाही?</div><button class="btn btn-blue btn-sm" onclick="mstLoadAttendancePending()">🔄 Refresh</button></div>
+  <!-- ===== ⭐ पिन केलेले आवडते मेनू (Pinned Shortcuts) ===== -->
+  <div class="card dash-sec-card" id="dashPinnedCard" style="display:none">
+    <div class="card-header"><div>⭐ पिन केलेले आवडते मेनू (Pinned Shortcuts)</div></div>
     <div class="card-body">
-      <div id="mst_attPending" style="font-size:13px">⏳ Load होत आहे...</div>
+      <div class="dash pinned-grid" id="dashPinnedGrid" style="margin-bottom:0"></div>
+    </div>
+  </div>
+
+  <!-- ===== ⚡ जलद कृती — सर्व मेनू (Quick Actions) ===== -->
+  <div class="card dash-sec-card">
+    <div class="card-header">
+      <div>⚡ जलद कृती — सर्व मेनू (Quick Actions)</div>
+      <div class="master-only" style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-blue btn-sm" onclick="dashScrollTo('dashBdayCard')">🎂 आजचे वाढदिवस</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="dashScrollTo('dashAttPendingCard')">⏳ बाकी हजेरी</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="dash" style="margin-bottom:0">
+        <div class="dcard" data-page="student" data-master-only="true" onclick="showPage('student',this)">
+          <div class="icon">👤</div>
+          <h3>विद्यार्थी माहिती</h3>
+          <p>Student Entry, Search & Update</p>
+        </div>
+        <div class="dcard" data-page="lc" data-master-only="true" onclick="showPage('lc',this)">
+          <div class="icon">📋</div>
+          <h3>LC Issue</h3>
+          <p>शाळा सोडल्याचा दाखला</p>
+        </div>
+        <div class="dcard" data-page="bonafide" onclick="showPage('bonafide',this)">
+          <div class="icon">📄</div>
+          <h3>बोनाफाईड</h3>
+          <p>Bonafide Certificate</p>
+        </div>
+        <div class="dcard" data-page="attendance" onclick="showPage('attendance',this)">
+          <div class="icon">✅</div>
+          <h3>उपस्थिती प्रमाणपत्र</h3>
+          <p>Attendance Certificate</p>
+        </div>
+        <div class="dcard" data-page="salarycert" onclick="showPage('salarycert',this)">
+          <div class="icon">💼</div>
+          <h3>पगार दाखला</h3>
+          <p>शालार्थ मासिक Certificate, वार्षिक विवरणपत्र व Form 16</p>
+        </div>
+        <div class="dcard" data-page="staffleave" onclick="showPage('staffleave',this)">
+          <div class="icon">🏖️</div>
+          <h3>रजा नोंदवही</h3>
+          <p>CL / EL / ML रजा अर्ज, शिल्लक व मंजुरी नोंदवही</p>
+        </div>
+        <div class="dcard" data-page="search" onclick="showPage('search',this)">
+          <div class="icon">🔍</div>
+          <h3>विद्यार्थी शोधा</h3>
+          <p>Search Students</p>
+        </div>
+        <div class="dcard" data-page="history" onclick="showPage('history',this)">
+          <div class="icon">📁</div>
+          <h3>History / Export</h3>
+          <p>LC/BF/AT History & Bulk Export</p>
+        </div>
+        <div class="dcard" data-page="profile" onclick="showPage('profile',this)">
+          <div class="icon">🪪</div>
+          <h3>Student Profile</h3>
+          <p>फोटो सह संपूर्ण माहिती</p>
+        </div>
+        <div class="dcard" data-page="users" data-master-only="true" onclick="showPage('users',this)">
+          <div class="icon">👥</div>
+          <h3>User Management</h3>
+          <p>Users जोडा/Edit/Delete, Password बदला</p>
+        </div>
+        <div class="dcard master-only" data-page="stats" onclick="showPage('stats',this)">
+          <div class="icon">📊</div>
+          <h3>सांख्यिकी अहवाल</h3>
+          <p>वर्गनिहाय हजेरी, फी, प्रवर्ग व वय अहवाल</p>
+        </div>
+        <div class="dcard master-only" data-page="maintenance" onclick="showPage('maintenance',this);feeLoadCurrentTotal();">
+          <div class="icon">🔧</div>
+          <h3>मेंटेनन्स</h3>
+          <p>विद्यार्थ्यांचा वर्ग/तुकडी बदल, Delete</p>
+        </div>
+        <div class="dcard master-only" data-page="classinfo" onclick="showPage('classinfo',this)">
+          <div class="icon">🏫</div>
+          <h3>वर्ग माहिती</h3>
+          <p>वर्गनिहाय विद्यार्थी यादी व Student Diary नोंदी</p>
+        </div>
+        <div class="dcard master-only" data-page="report" onclick="showPage('report',this);rpInit();">
+          <div class="icon">📑</div>
+          <h3>रिपोर्ट</h3>
+          <p>जात/प्रवर्ग/वर्ग/फी/मोबाईल/पत्ता/लिंग निहाय यादी — A4 PDF Export</p>
+        </div>
+        <div class="dcard super-only" data-page="superadmin" onclick="showPage('superadmin',this)">
+          <div class="icon">🛡️</div>
+          <h3>Super Admin</h3>
+          <p>थकबाकी यादी, वर्ग-बढती (Promotion), आपोआप Backup</p>
+        </div>
+        <div class="dcard master-only" data-page="attanalytics" onclick="showPage('attanalytics',this)">
+          <div class="icon">📈</div>
+          <h3>हजेरी विश्लेषण</h3>
+          <p>महिन्याची उपस्थिती %, सलग गैरहजर विद्यार्थी — PDF व पालकांना WhatsApp</p>
+        </div>
+        <div class="dcard master-only" data-page="earlyleave" onclick="showPage('earlyleave',this)">
+          <div class="icon">🚪</div>
+          <h3>घरी जाणारे विद्यार्थी</h3>
+          <p>परवानगीने / विनापरवानगी घरी गेलेल्यांची नोंद, यादी व पालकांना कॉल/WhatsApp</p>
+        </div>
+        <div class="dcard" data-page="scholarship" onclick="showPage('scholarship',this)">
+          <div class="icon">🎓</div>
+          <h3>शिष्यवृत्ती</h3>
+          <p>शिष्यवृत्ती नोंदवही — नोंद, स्थिती (प्रलंबित/मंजूर/वितरित), रक्कम</p>
+        </div>
+        <div class="dcard master-only" data-page="teacherlist" onclick="showPage('teacherlist',this)">
+          <div class="icon">📒</div>
+          <h3>वर्ग शिक्षक यादी</h3>
+          <p>वर्गनिहाय वर्ग शिक्षकांची नावे, मोबाईल नंबर — कॉल व WhatsApp</p>
+        </div>
+        <div class="dcard master-only" data-page="archive" onclick="showPage('archive',this)">
+          <div class="icon">📦</div>
+          <h3>Archive</h3>
+          <p>जुन्या वर्षांची फी, प्रवास, हजेरी, शिष्यवृत्ती — फक्त पाहणे व CSV</p>
+        </div>
+        <div class="dcard super-only" data-page="dataqc" onclick="showPage('dataqc',this)">
+          <div class="icon">🔎</div>
+          <h3>डेटा तपासणी</h3>
+          <p>डेटा-त्रुटी, वर्ष-अखेर पूर्वतपासणी, Sheet आकार</p>
+        </div>
+<!--HELP_DCARD_BEGIN-->
+        <div class="dcard" data-page="help" onclick="showPage('help',this)">
+          <div class="icon">❓</div>
+          <h3>मदत</h3>
+          <p>भूमिकेनुसार वापर-मार्गदर्शिका, अडचणी व उपाय</p>
+        </div>
+<!--HELP_DCARD_END-->
+      </div>
     </div>
   </div>
 
   <!-- ===== रोजचा सारांश (Super Master / Master) — V19.63 ===== -->
-  <div class="card master-only" style="margin-bottom:16px">
-    <div class="card-header"><div>📋 रोजचा सारांश</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="date" id="ds_date" onchange="dsLoad()" style="padding:4px 8px;border-radius:6px"><button class="btn btn-blue btn-sm" onclick="dsLoad()">🔄 दाखवा</button></div></div>
+  <div class="card master-only dash-sec-card">
+    <div class="card-header"><div>📅 रोजचा सारांश (Daily Summary)</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="date" id="ds_date" onchange="dsLoad()" style="padding:4px 8px;border-radius:6px"><button class="btn btn-blue btn-sm" onclick="dsLoad()">🔄 पहा</button></div></div>
     <div class="card-body">
       <div id="ds_body" style="font-size:13px">⏳ Load होत आहे...</div>
       <div style="margin-top:10px"><textarea id="ds_msg" readonly rows="7" style="width:100%;box-sizing:border-box;font-family:inherit;font-size:13px;padding:8px;border-radius:8px"></textarea></div>
@@ -411,17 +492,40 @@
     </div>
   </div>
 
+  <!-- ===== आजची हजेरी स्थिती (Super Master / Master) — V19.35 ===== -->
+  <div class="card master-only dash-sec-card" id="dashAttPendingCard">
+    <div class="card-header">
+      <div>⏳ आजची हजेरी — कोणी भरली नाही?</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap">
+        <span id="dashAttSummaryBadge" class="dash-hdr-pill" style="display:none"></span>
+        <button class="btn btn-blue btn-sm" onclick="mstLoadAttendancePending()">🔄 Refresh</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="mst_attPending" style="font-size:13px">⏳ Load होत आहे...</div>
+    </div>
+  </div>
+
+  <!-- ===== वर्गनिहाय विद्यार्थी संख्या ===== -->
+  <div class="dash-panel" id="dashClassChart" style="display:none">
+    <h4>📊 वर्गनिहाय विद्यार्थी संख्या</h4>
+    <div id="dashClassChartBody"></div>
+  </div>
+
   <!-- ===== आज वाढदिवस असलेले विद्यार्थी (Super Master / Master) — V19.34 ===== -->
-  <div class="card master-only" style="margin-bottom:16px">
-    <div class="card-header"><div>🎂 आज वाढदिवस असलेले विद्यार्थी</div></div>
+  <div class="card master-only dash-sec-card" id="dashBdayCard">
+    <div class="card-header">
+      <div>🎂 आजचे वाढदिवस (<span id="dashBdayCount">0</span>)</div>
+      <button class="btn btn-blue btn-sm" style="margin-left:auto" onclick="mstLoadTodayBirthdays()">🔄 Refresh</button>
+    </div>
     <div class="card-body">
       <div id="mst_birthdaysToday" style="font-size:13px">⏳ Load होत आहे...</div>
     </div>
   </div>
 
   <!-- ===== वर्ग शिक्षकांना सूचना (Super Master / Master) — V19.19 ===== -->
-  <div class="card master-only" style="margin-bottom:16px">
-    <div class="card-header"><div>📢 सर्व वर्ग शिक्षकांना सूचना पाठवा</div></div>
+  <div class="card master-only dash-sec-card">
+    <div class="card-header"><div>📢 सूचना फलक / सर्व वर्ग शिक्षकांना सूचना पाठवा</div></div>
     <div class="card-body">
       <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
         <div class="fg" style="min-width:220px;flex:1"><label>शीर्षक</label><input id="mst_noticeTitle" placeholder="सूचनेचे शीर्षक"></div>
@@ -434,47 +538,11 @@
         <label>तपशील</label>
         <textarea id="mst_noticeMsg" rows="3" style="width:100%;padding:8px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;font-size:14px"></textarea>
       </div>
-      <div id="mst_noticeStatus" style="font-size:12.5px;margin-top:8px;color:#555"></div>
+      <div id="mst_noticeStatus" style="font-size:12.5px;margin-top:8px;color:var(--gold2)"></div>
       <div style="margin-top:14px">
-        <b style="font-size:13px">🕒 अलीकडील पाठवलेल्या सूचना</b>
+        <b style="font-size:13px;color:var(--gold2)">🕒 अलीकडील पाठवलेल्या सूचना</b>
         <div id="mst_recentNotices" style="margin-top:8px;font-size:13px">⏳ Load होत आहे...</div>
       </div>
-    </div>
-  </div>
-
-  <!-- ===== LIVE STATISTICS (V19.8) ===== -->
-  <div id="dashStatsLoading">⏳ आकडेवारी Load होत आहे...</div>
-  <div class="stat-cards" id="dashStatCards" style="display:none">
-    <div class="stat-card"><div class="sc-num" id="stat_totalStudents">0</div><div class="sc-lbl">एकूण विद्यार्थी</div></div>
-    <div class="stat-card"><div class="sc-num" id="stat_totalGirls">0</div><div class="sc-lbl">एकूण मुली</div></div>
-    <div class="stat-card"><div class="sc-num" id="stat_totalBoys">0</div><div class="sc-lbl">एकूण मुले</div></div>
-    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('LC')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('LC');}" title="या महिन्यात LC दिलेल्या विद्यार्थ्यांची यादी पहा">
-      <div class="sc-num" id="stat_monthLC">0</div>
-      <div class="sc-lbl">या महिन्यातील LC</div>
-      <div class="sc-sub">📋 यादी पहा ›</div>
-    </div>
-    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('BF')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('BF');}" title="या महिन्यात बोनाफाईड दिलेल्या विद्यार्थ्यांची यादी पहा">
-      <div class="sc-num" id="stat_monthBF">0</div>
-      <div class="sc-lbl">या महिन्यातील बोनाफाईड</div>
-      <div class="sc-sub">📄 यादी पहा ›</div>
-    </div>
-    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('ALL')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('ALL');}" title="या महिन्यातील सर्व प्रमाणपत्रांची यादी पहा">
-      <div class="sc-num" id="stat_monthCerts">0</div>
-      <div class="sc-lbl">या महिन्यातील प्रमाणपत्रे</div>
-      <div class="sc-sub">🏅 यादी पहा ›</div>
-    </div>
-  </div>
-  <div class="dash-panel" id="dashClassChart" style="display:none">
-    <h4>📊 इयत्तानिहाय विद्यार्थी संख्या</h4>
-    <div id="dashClassChartBody"></div>
-  </div>
-
-  <!-- ===== ANALYTICS & REPORTING — embedded in Dashboard only (V19.9) ===== -->
-  <div id="anaLoading" style="font-size:12.5px;opacity:.7;padding:10px 0"></div>
-  <div id="anaBody" style="display:none">
-    <div class="dash-panel">
-      <h4>📈 Year-wise Admissions</h4>
-      <div id="anaAdmissions"></div>
     </div>
   </div>
 </div>
@@ -499,6 +567,8 @@
         <span id="s_rowInfo" style="font-size:11px;color:var(--gold2)"></span>
       </div>
 
+      <div id="s_dupWarnBox" class="dup-warn-box" style="display:none"></div>
+
       <!-- Gender + Photo row -->
       <div class="frow" style="justify-content:space-between;align-items:flex-start">
         <div class="frow" style="flex-wrap:wrap;flex:1">
@@ -515,13 +585,17 @@
           </div>
         </div>
         <div style="display:flex;flex-direction:column;align-items:center;gap:4px">
-          <label class="photo-box" onclick="document.getElementById('s_photoInput').click()" title="फोटो बदलण्यासाठी click करा">
-            <input type="file" id="s_photoInput" accept="image/*" onchange="previewPhoto(this,'s_photoPreview','s_photoIcon','s_photoTxt')">
+          <label class="photo-box" onclick="triggerCropFilePicker('entry')" title="फोटो बदलण्यासाठी click करा">
+            <input type="file" id="s_photoInput" accept="image/*" onchange="handleRawEntryPhotoSelected(this)">
             <img id="s_photoPreview" src="" style="display:none">
             <span id="s_photoIcon" style="font-size:22px">📷</span>
             <span id="s_photoTxt" style="font-size:10px">फोटो</span>
           </label>
-          <div id="s_photoStatus" style="font-size:9px;text-align:center;max-width:88px;display:none;padding:2px 4px;border-radius:3px"></div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center">
+            <button type="button" class="btn btn-green btn-sm edit-only" style="padding:3px 7px;font-size:10.5px" onclick="openPhotoCaptureModal('entry')">📷 कॅमेरा</button>
+            <button type="button" class="btn btn-blue btn-sm edit-only" style="padding:3px 7px;font-size:10.5px" onclick="triggerCropFilePicker('entry')">✂️ गॅलरी</button>
+          </div>
+          <div id="s_photoStatus" style="font-size:9px;text-align:center;max-width:110px;display:none;padding:2px 4px;border-radius:3px"></div>
           <input type="hidden" id="s_photoUrl" value="">
         </div>
       </div>
@@ -1223,11 +1297,21 @@
 
   <div id="profile_content" style="display:none">
     <div class="profile-hero">
-      <div class="profile-photo-wrap" id="prof_photoWrap"><span class="ph-placeholder">👤</span></div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+        <div class="profile-photo-wrap" id="prof_photoWrap"><span class="ph-placeholder">👤</span></div>
+        <div id="prof_photoEditBtns" class="edit-only" style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center">
+          <button type="button" class="btn btn-green btn-sm" style="padding:3px 8px;font-size:11px" onclick="openPhotoCaptureModal('profile')">📷 कॅमेरा</button>
+          <button type="button" class="btn btn-blue btn-sm" style="padding:3px 8px;font-size:11px" onclick="triggerCropFilePicker('profile')">🖼️ गॅलरी</button>
+        </div>
+        <div id="prof_photoStatus" style="font-size:10.5px;text-align:center;max-width:140px;display:none"></div>
+      </div>
       <div class="profile-headline">
         <h2 id="prof_name">—</h2>
         <div class="ph-meta" id="prof_meta">—</div>
         <div class="profile-contact-row" id="prof_contactRow"></div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-gold btn-sm" onclick="openSingleIdCardFromProfile()">🪪 ID Card Print / PDF</button>
+        </div>
       </div>
     </div>
     <div class="profile-grid" id="prof_grid"></div>
@@ -1586,9 +1670,10 @@
   <div id="ci_status" style="font-size:12.5px;margin-bottom:14px;color:#555"></div>
 
   <div id="ci_content" style="display:none">
-    <div style="margin-bottom:14px">
+    <div style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button class="tch-tabbtn active" data-ci="students" onclick="ciShowTab('students')">👥 विद्यार्थी यादी</button>
       <button class="tch-tabbtn" data-ci="diary" onclick="ciShowTab('diary')">📔 Student Diary नोंदी</button>
+      <button type="button" class="btn btn-gold btn-sm" style="margin-left:auto" onclick="openClassInfoIdCards()">🪪 वर्ग ID Cards (Print / PDF)</button>
     </div>
 
     <div class="tch-panel active" id="cip-students">
@@ -2300,8 +2385,9 @@
 
   <!-- 👥 ROSTER / STUDENT PROFILE -->
   <div class="tch-panel" id="tchp-roster">
-    <div class="frow" style="gap:10px;margin-bottom:10px;align-items:flex-end">
+    <div class="frow" style="gap:10px;margin-bottom:10px;align-items:flex-end;flex-wrap:wrap">
       <div class="fg" style="min-width:200px;flex:1"><label>शोधा (नाव / Reg No)</label><input id="tch_rosterSearch" placeholder="नाव टाइप करा..." oninput="tchRenderRoster()"></div>
+      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold btn-sm" onclick="openTeacherRosterIdCards()">🪪 वर्ग ID Cards (Print / PDF)</button></div>
     </div>
     <div style="overflow-x:auto">
       <table class="hist-table">
@@ -2457,6 +2543,10 @@
             <div><b id="tch_studentFeePaid" style="font-size:20px;color:#7ef7a0">₹0</b><div style="font-size:11px;opacity:.8">आजपर्यंत जमा</div></div>
             <div><b id="tch_studentFeePending" style="font-size:20px;color:#ff9090">₹0</b><div style="font-size:11px;opacity:.8">बाकी (एकूण ₹<span id="tch_totalFeeAmt">1000</span> पैकी)</div></div>
           </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button type="button" class="btn btn-gold btn-sm" onclick="tchOpenCurrentFeeReceipt()">🧾 पावती Print / PDF / WhatsApp</button>
+            <button type="button" class="btn btn-green btn-sm" onclick="tchShareFeeWhatsAppText()">💬 WhatsApp फी संदेश</button>
+          </div>
           <div id="tch_studentFeeHistory" style="margin-top:10px;font-size:12px"></div>
         </div>
       </div>
@@ -2570,6 +2660,7 @@
     <span id="batchSelCount">0 विद्यार्थी निवडले</span>
     <button class="btn btn-gold" style="margin-left:10px;padding:6px 14px" onclick="batchPrintCerts('BF')">📄 Batch Print — Bonafide</button>
     <button class="btn btn-blue" style="margin-left:6px;padding:6px 14px" onclick="batchPrintCerts('AT')">✅ Batch Print — Attendance</button>
+    <button class="btn btn-green" style="margin-left:6px;padding:6px 14px" onclick="openBatchIdCards()">🪪 ID Cards (Print / PDF)</button>
   </div>
 
   <div style="overflow-x:auto">
@@ -3433,6 +3524,65 @@ function getPhotoUrlByRegNo(regNo) {
   <div class="snm" id="sgsMsg"></div>
   <button class="snc" onclick="closeSaveNotif()">ठीक आहे</button>
 </div>
+<!-- ===== PHOTO CAMERA + CROP (<10 KB) MODAL ===== -->
+<div id="photoCropModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closePhotoCropModal()">
+  <div class="mc-box crop-modal-box" role="dialog" aria-modal="true">
+    <div class="mc-head">
+      <div>
+        <h3 id="cropModalTitle">📷 फोटो कॅप्चर व Crop (&lt; 10 KB)</h3>
+        <div class="mc-sub">चेहरा चौकोनात मध्यभागी आणा आणि जतन करा</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closePhotoCropModal()">✕ बंद करा</button>
+    </div>
+    <div style="padding:14px;display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div id="cropCameraArea" style="display:none;flex-direction:column;align-items:center;gap:8px;width:100%">
+        <video id="cropCameraVideo" autoplay playsinline muted style="width:260px;height:260px;object-fit:cover;border-radius:12px;border:2px solid var(--gold);background:#000"></video>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          <button type="button" class="btn btn-gold btn-sm" onclick="captureFromCameraVideo()">📸 फोटो घ्या</button>
+          <button type="button" class="btn btn-blue btn-sm" onclick="switchPhotoCameraFacing()">🔄 कॅमेरा बदला</button>
+          <button type="button" class="btn btn-gray btn-sm" onclick="triggerCropFilePicker()">🖼️ गॅलरीतून निवडा</button>
+        </div>
+      </div>
+      <div id="cropCanvasArea" style="display:none;flex-direction:column;align-items:center;gap:10px;width:100%">
+        <canvas id="cropPreviewCanvas" width="240" height="240" style="width:240px;height:240px;border-radius:12px;border:2px solid var(--gold);background:#111;cursor:move;touch-action:none"></canvas>
+        <div style="display:flex;align-items:center;gap:8px;width:240px">
+          <span style="font-size:12px;color:var(--gold)">🔍 Zoom</span>
+          <input type="range" id="cropZoomRange" min="1" max="3" step="0.05" value="1" oninput="renderCropCanvas()" style="flex:1">
+        </div>
+        <div id="cropSizeEst" style="font-size:11.5px;color:#7ef7a0"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          <button type="button" class="btn btn-green btn-sm" onclick="confirmCroppedPhoto()">✅ Crop व जतन करा (&lt;10 KB)</button>
+          <button type="button" class="btn btn-blue btn-sm" onclick="triggerCropFilePicker()">🔄 दुसरा फोटो</button>
+        </div>
+      </div>
+      <div id="cropModalStatus" style="font-size:12px;color:#ffd0d0"></div>
+      <input type="file" id="cropPickerInput" accept="image/*" capture="environment" style="display:none" onchange="handleCropPickerFile(this)">
+    </div>
+  </div>
+</div>
+
+<!-- ===== FEE RECEIPT PRINT / PDF / IMAGE + WHATSAPP MODAL ===== -->
+<div id="feeReceiptModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeFeeReceiptModal()">
+  <div class="mc-box" style="max-width:600px" role="dialog" aria-modal="true">
+    <div class="mc-head">
+      <div>
+        <h3>🧾 अधिकृत फी भरणा पावती</h3>
+        <div class="mc-sub" id="frModalSub">—</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closeFeeReceiptModal()">✕ बंद करा</button>
+    </div>
+    <div style="padding:14px;overflow-y:auto;max-height:76vh">
+      <div id="feeReceiptCapture" class="fee-receipt-paper"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px">
+        <button type="button" class="btn btn-gold btn-sm" onclick="feeReceiptOpenPrintPdf()">🖨️ Print / A4 PDF</button>
+        <button type="button" class="btn btn-green btn-sm" onclick="feeReceiptDownloadPng()">🖼️ पावती इमेज (PNG)</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="feeReceiptShareWhatsApp()">📤 WhatsApp पावती शेअर</button>
+      </div>
+      <div id="feeReceiptStatus" style="font-size:12px;text-align:center;margin-top:8px;color:#cfe0ff"></div>
+    </div>
+  </div>
+</div>
+
 <script src="script.js"></script>
 </body>
 </html>

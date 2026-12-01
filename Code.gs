@@ -113,7 +113,7 @@ function doGetCore_(e) {
     return doLogin(p, cb);
   }
   if (p.action === "verify") {
-    return doVerifyPage(p);
+    return doVerifyPage(p, cb);
   }
   if (p.action === "ping") {
     try {
@@ -125,6 +125,12 @@ function doGetCore_(e) {
   }
   if (p.action === "getAll") {
     return doGetAllAction(p, cb);
+  }
+  if (p.action === "getStudentsDelta") {
+    return doGetStudentsDelta(p, cb);
+  }
+  if (p.action === "checkDuplicate") {
+    return doCheckDuplicate(p, cb);
   }
   if (p.action === "testPhotoFolder") {
     return wrap(cb, testPhotoFolderAccess());
@@ -175,7 +181,7 @@ function doGetCore_(e) {
     return doGetAnalyticsData(p, cb);
   }
   if (p.action === "verify") {
-    return doVerifyPage(p);
+    return doVerifyPage(p, cb);
   }
   // ===== CLASS TEACHER MODULE (V19.32) =====
   if (p.action === "getClassStudents") {
@@ -367,6 +373,8 @@ function handleAction(d, cb) {
       var rowToWrite = 0;
       if (action === "update" && d.rowIndex) rowToWrite = parseInt(d.rowIndex,10);
       if (action === "upsert") rowToWrite = findRowByKey(sh, 3, d.regNo) || findRowByKey(sh, 4, d.studentId);
+      var dupErr = findDuplicateStudent_(sh, d.aadhar, d.studentId, d.regNo, rowToWrite, action === "save");
+      if (dupErr) return wrap(cb, {status:"error", code:"duplicate", message: dupErr.message, duplicate: dupErr});
       // "संपर्क / Mobile" फील्ड फॉर्म मधून काढले आहे — जुनी नोंद असल्यास ती जागच्या जागी सुरक्षित ठेवा
       var contactVal = d.contact;
       if (!contactVal && rowToWrite) {
@@ -377,7 +385,7 @@ function handleAction(d, cb) {
       var minorityVal = d.minority;
       if (!categoryVal && rowToWrite) categoryVal = sh.getRange(rowToWrite, 30).getValue() || "";
       if (!minorityVal && rowToWrite) minorityVal = sh.getRange(rowToWrite, 31).getValue() || "";
-      var row = [new Date().toLocaleString("en-IN"),
+      var row = [istTimestamp_(),
         d.acYear,d.regNo,d.studentId,d.bookNo,d.aadhar,d.iyatta,d.tukdi,
         d.pen,d.rollNo,d.firstName,d.motherName,d.gender,
         d.religion,d.caste,d.subcaste,d.dob,d.dobWords,d.nationality,d.motherTongue,
@@ -388,13 +396,16 @@ function handleAction(d, cb) {
       var auditOld = null;                                                          // V19.60: बदलापूर्वीची ओळ (Audit साठी)
       if (rowToWrite) { try { auditOld = sh.getRange(rowToWrite, 1, 1, MAIN_HEADERS.length).getValues()[0]; } catch (eAo) {} }
       result = writeRow(sh, rowToWrite, row);
+      var deltaRegs = [d.regNo];
+      if (auditOld && auditOld[2]) deltaRegs.push(auditOld[2]);
+      recordStudentDelta_(deltaRegs);
       try { auditStudentChange_(auditOld, row, d, action); } catch (eAu) {}         // Audit अपयशाने मूळ Save कधीही अडत नाही
     } else if (action === "save_lc" || action === "update_lc" || action === "upsert_lc") {
       var sh = getOrCreateSheet("LC", LC_HEADERS);
       // ✅ सदैव नवीन row — प्रत्येक LC ला स्वतंत्र serial नंबर
       var rowToWrite = 0;
       var lcSerial = getNextSerial(sh);
-      var row = [new Date().toLocaleString("en-IN"),
+      var row = [istTimestamp_(),
         lcSerial,d.stxt1,d.firstName,d.gender,d.dob,d.dobWords,
         d.iyatta,d.religion,d.caste,d.nationality,d.motherTongue,
         d.admissionDate,d.admissionClass,d.lcLeaveDate,d.lcLeaveClass,d.classStartDate,
@@ -408,7 +419,7 @@ function handleAction(d, cb) {
       // ✅ सदैव नवीन row — प्रत्येक Bonafide ला स्वतंत्र serial नंबर
       var rowToWrite = 0;
       var bfSerial = getNextSerial(sh);
-      var row = [new Date().toLocaleString("en-IN"),
+      var row = [istTimestamp_(),
         bfSerial,d.stxt1,d.firstName,d.dob,d.dobWords,
         d.iyatta,d.tukdi,d.religion,d.caste,d.nationality,
         d.acYear,d.bfDate,d.purpose,d.admissionDate,d.admissionClass,
@@ -420,7 +431,7 @@ function handleAction(d, cb) {
       // ✅ सदैव नवीन row — प्रत्येक Attendance certificate ला स्वतंत्र serial नंबर
       var rowToWrite = 0;
       var atSerial = getNextSerial(sh);
-      var row = [new Date().toLocaleString("en-IN"),
+      var row = [istTimestamp_(),
         atSerial,d.stxt1,d.firstName,d.gender,d.dob,
         d.iyatta,d.tukdi,d.acYear,d.atDate,d.purpose,
         d.totalDays,d.presentDays,d.pct,d.fromDate,d.toDate,d.remarks];
@@ -573,34 +584,52 @@ function logLegacyTail_(maxRows) {
 function logRowsForMonth_(key, maxRows) { return logLegacyTail_(maxRows).concat(logTailRows_(key, maxRows)); }
 
 // ===== DASHBOARD LIVE STATS (V19.8 + CacheService) =====
-function parseSheetDate_(v) {
-  if (!v) return null;
+var _sheetTzCache = null;
+function sheetTz_() {
+  if (_sheetTzCache) return _sheetTzCache;
+  try { _sheetTzCache = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || "Asia/Kolkata"; }
+  catch (e) { _sheetTzCache = "Asia/Kolkata"; }
+  return _sheetTzCache;
+}
+function istTodayIso_() { return Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd"); }
+function istTimestamp_() { return Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss"); }
+
+function parseSheetIso_(v) {
+  if (!v) return "";
   if (v instanceof Date) {
-    return isNaN(v.getTime()) ? null : v;
+    return isNaN(v.getTime()) ? "" : Utilities.formatDate(v, sheetTz_(), "yyyy-MM-dd");
   }
   var s = v.toString().trim();
-  if (!s) return null;
+  if (!s) return "";
   var isoM = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/.exec(s);
   if (isoM) {
     var iy = parseInt(isoM[1], 10), im = parseInt(isoM[2], 10), id = parseInt(isoM[3], 10);
     if (im >= 1 && im <= 12 && id >= 1 && id <= 31) {
-      var dIso = new Date(iy, im - 1, id);
-      if (dIso.getFullYear() === iy && dIso.getMonth() === im - 1 && dIso.getDate() === id) return dIso;
+      return iy + "-" + ("0" + im).slice(-2) + "-" + ("0" + id).slice(-2);
     }
   }
-  // en-IN format written by new Date().toLocaleString("en-IN"): "30/11/2026, 6:15:00 pm" or "DD-MM-YYYY"
   var dmyM = /^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/.exec(s);
   if (dmyM) {
     var p1 = parseInt(dmyM[1], 10), p2 = parseInt(dmyM[2], 10), yr = parseInt(dmyM[3], 10);
     var day = p1, mon = p2;
-    if (p2 > 12 && p1 <= 12) { day = p2; mon = p1; } // handle legacy MM/DD/YYYY safely
+    if (p2 > 12 && p1 <= 12) { day = p2; mon = p1; }
     if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
-      var dDmy = new Date(yr, mon - 1, day);
-      if (dDmy.getFullYear() === yr && dDmy.getMonth() === mon - 1 && dDmy.getDate() === day) return dDmy;
+      return yr + "-" + ("0" + mon).slice(-2) + "-" + ("0" + day).slice(-2);
     }
   }
   var fallback = new Date(s);
-  return isNaN(fallback.getTime()) ? null : fallback;
+  return isNaN(fallback.getTime()) ? "" : Utilities.formatDate(fallback, sheetTz_(), "yyyy-MM-dd");
+}
+
+function resolveCertDateIso_(tsVal, issueVal) {
+  return parseSheetIso_(issueVal) || parseSheetIso_(tsVal);
+}
+
+function parseSheetDate_(v) {
+  var iso = parseSheetIso_(v);
+  if (!iso) return null;
+  var p = iso.split("-");
+  return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
 }
 
 function classifyGender_(g) {
@@ -621,15 +650,14 @@ function classifyGender_(g) {
 
 function doGetDashboardStats(p, cb) {
   try {
-    var todayStr = fmt(new Date());
-    var statsKey = "dashstats_v3_" + rosterVer_() + "_" + dashVer_() + "_" + todayStr;
+    var todayStr = istTodayIso_();
+    var monthKey = todayStr.slice(0, 7);
+    var statsKey = "dashstats_v4_" + rosterVer_() + "_" + dashVer_() + "_" + todayStr;
     if (p.nocache !== "1") {
       var hit = cacheGetBig_(statsKey);
       if (hit) return wrap(cb, hit);
     }
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var now = new Date();
-    var monthKey = now.getFullYear() + "-" + ("0"+(now.getMonth()+1)).slice(-2);
 
     var stSh = ss.getSheetByName("Students");
     var totalStudents = 0;
@@ -649,24 +677,20 @@ function doGetDashboardStats(p, cb) {
       }
     }
 
-    function countTodayAndMonth(sheetName, fallbackDateCol1Based) {
+    function countTodayAndMonth(sheetName, issueDateCol1Based) {
       var sh = ss.getSheetByName(sheetName);
       var today = 0, month = 0;
       if (sh && sh.getLastRow() > 1) {
-        var colsToRead = Math.min(sh.getLastColumn() || 1, fallbackDateCol1Based || 1);
+        var colsToRead = Math.min(sh.getLastColumn() || 1, issueDateCol1Based || 1);
         var rows = sh.getRange(2, 1, sh.getLastRow()-1, colsToRead).getValues();
         for (var i=0;i<rows.length;i++) {
           var r = rows[i];
           if (!r[0] && !r[1] && !r[2]) continue;
-          var d = parseSheetDate_(r[0]);
-          if (!d && fallbackDateCol1Based && colsToRead >= fallbackDateCol1Based) {
-            d = parseSheetDate_(r[fallbackDateCol1Based - 1]);
-          }
-          if (!d) continue;
-          var dKey = fmt(d);
-          var mKey = d.getFullYear() + "-" + ("0"+(d.getMonth()+1)).slice(-2);
+          var issueVal = (issueDateCol1Based && colsToRead >= issueDateCol1Based) ? r[issueDateCol1Based - 1] : null;
+          var dKey = resolveCertDateIso_(r[0], issueVal);
+          if (!dKey) continue;
           if (dKey === todayStr) today++;
-          if (mKey === monthKey) month++;
+          if (dKey.slice(0, 7) === monthKey) month++;
         }
       }
       return {today:today, month:month};
@@ -705,24 +729,25 @@ function doGetStudentHistory(p, cb) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var out = [];
 
-    function scan(sheetName, type, detailFn) {
+    function scan(sheetName, type, issueDateIdx, detailFn) {
       var sh = ss.getSheetByName(sheetName);
       if (!sh || sh.getLastRow() < 2) return;
       var rows = sh.getRange(2, 1, sh.getLastRow()-1, sh.getLastColumn()).getValues();
       for (var i=0;i<rows.length;i++) {
         var r = rows[i];
         if ((r[2]||"").toString().trim().toLowerCase() !== regNo) continue;
+        var issueVal = (issueDateIdx >= 0 && r.length > issueDateIdx) ? r[issueDateIdx] : null;
         out.push({
           type: type,
           serial: r[1],
-          date: fmt(r[0]),
+          date: resolveCertDateIso_(r[0], issueVal) || fmt(r[0]),
           detail: detailFn(r)
         });
       }
     }
-    scan("LC", "LC", function(r){ return "LC No: " + (r[17]||"—"); });
-    scan("Bonafide", "BF", function(r){ return "Purpose: " + (r[13]||"—"); });
-    scan("Attendance", "AT", function(r){ return "Purpose: " + (r[10]||"—"); });
+    scan("LC", "LC", 18, function(r){ return "LC No: " + (r[17]||"—"); });
+    scan("Bonafide", "BF", 12, function(r){ return "Purpose: " + (r[13]||"—"); });
+    scan("Attendance", "AT", 9, function(r){ return "Purpose: " + (r[10]||"—"); });
 
     out.sort(function(a,b){ return (a.date < b.date) ? 1 : -1; });
     return wrap(cb, {status:"ok", data: out});
@@ -737,18 +762,18 @@ function doGetAllCertificates(p, cb) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var out = [];
 
-    function scan(sheetName, type, fallbackDateIdx, iyattaIdx, tukdiIdx, detailFn) {
+    function scan(sheetName, type, issueDateIdx, iyattaIdx, tukdiIdx, detailFn) {
       var sh = ss.getSheetByName(sheetName);
       if (!sh || sh.getLastRow() < 2) return;
       var rows = sh.getRange(2, 1, sh.getLastRow()-1, sh.getLastColumn()).getValues();
       for (var i=0;i<rows.length;i++) {
         var r = rows[i];
         if (!r[2] && !r[3]) continue;
-        var parsedD = parseSheetDate_(r[0]) || (fallbackDateIdx >= 0 ? parseSheetDate_(r[fallbackDateIdx]) : null);
+        var issueVal = (issueDateIdx >= 0 && r.length > issueDateIdx) ? r[issueDateIdx] : null;
         out.push({
           type: type,
           serial: r[1],
-          date: parsedD ? fmt(parsedD) : fmt(r[0]),
+          date: resolveCertDateIso_(r[0], issueVal) || fmt(r[0]),
           regNo: r[2],
           firstName: r[3],
           iyatta: (iyattaIdx >= 0 && r[iyattaIdx]) ? r[iyattaIdx].toString().trim() : "",
@@ -940,45 +965,119 @@ function doChangePassword(p, cb) {
 // =====================================================
 // ✅ CERTIFICATE VERIFY PAGE — QR कोड scan केल्यावर उघडणारे पान (V19.9)
 // =====================================================
-function doVerifyPage(p) {
+function doVerifyPage(p, cb) {
   var type = (p.type||"").toString().toUpperCase();
   var serial = (p.serial||"").toString().trim();
+  var regParam = (p.regNo||serial||"").toString().trim();
+  var isJson = (p.format || "").toString().toLowerCase() === "json" || !!cb;
   var sheetMap = { LC:"LC", BF:"Bonafide", AT:"Attendance" };
   var sheetName = sheetMap[type];
   var found = null;
   try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
     if (sheetName && serial) {
-      var ss = SpreadsheetApp.getActiveSpreadsheet();
       var sh = ss.getSheetByName(sheetName);
       if (sh && sh.getLastRow() > 1) {
         var rows = sh.getRange(2, 1, sh.getLastRow()-1, sh.getLastColumn()).getValues();
+        var issueIdx = type === "LC" ? 18 : (type === "BF" ? 12 : (type === "AT" ? 9 : -1));
         for (var i=0;i<rows.length;i++) {
           if ((rows[i][1]||"").toString() === serial) {
-            found = { serial:rows[i][1], regNo:rows[i][2], firstName:rows[i][3], date:fmt(rows[i][0]) };
+            var issueVal = (issueIdx >= 0 && rows[i].length > issueIdx) ? rows[i][issueIdx] : null;
+            found = { serial:String(rows[i][1]||""), regNo:String(rows[i][2]||""), firstName:String(rows[i][3]||""),
+              iyatta:String(rows[i][6]||""), date:resolveCertDateIso_(rows[i][0], issueVal) || fmt(rows[i][0]) };
             break;
           }
+        }
+      }
+    } else if (type === "ID" && regParam) {
+      var stSh = ss.getSheetByName("Students");
+      if (stSh && stSh.getLastRow() > 1) {
+        var rIdx = findRowByKey(stSh, 3, regParam) || findRowByKey(stSh, 4, regParam);
+        if (rIdx) {
+          var sr = stSh.getRange(rIdx, 1, 1, 31).getValues()[0];
+          found = {
+            serial: String(sr[2] || regParam),
+            regNo: String(sr[2] || ""),
+            studentId: String(sr[3] || ""),
+            firstName: String(sr[10] || ""),
+            iyatta: String(sr[6] || ""),
+            tukdi: String(sr[7] || ""),
+            dob: fmt(sr[16]),
+            acYear: String(sr[1] || ""),
+            date: String(sr[1] || currentAcYear_())
+          };
+        }
+      }
+    } else if (type === "FEE" && regParam) {
+      feesEnsureMigrated_();
+      var yr = normAcYear_(p.acYear);
+      var fSh = findYearSheet_("Fees", yr);
+      var total = getTotalFeePerStudent();
+      var regKey = regParam.toLowerCase();
+      if (fSh) {
+        var hitRows = readRowsAt_(fSh, findRowsByValue_(fSh, 2, regKey), 11);
+        var lastPaid = null, openDue = 0;
+        for (var fi = 0; fi < hitRows.length; fi++) {
+          var fr = hitRows[fi];
+          if ((fr[10] || "").toString() === "OPENING") { openDue += parseFloat(fr[9]) || 0; continue; }
+          lastPaid = fr;
+        }
+        if (lastPaid) {
+          var yTotal = parseFloat(lastPaid[7]) || total;
+          var yPaid = parseFloat(lastPaid[8]) || 0;
+          var yPend = Math.max(0, openDue + yTotal - yPaid);
+          found = {
+            serial: String(lastPaid[1] || regParam),
+            regNo: String(lastPaid[1] || regParam),
+            studentId: String(lastPaid[2] || ""),
+            firstName: String(lastPaid[3] || ""),
+            iyatta: String(lastPaid[4] || ""),
+            tukdi: String(lastPaid[5] || ""),
+            acYear: String(lastPaid[6] || yr),
+            totalFee: yTotal + openDue,
+            feePaid: yPaid,
+            pendingFee: yPend,
+            date: fmt(lastPaid[0]) || String(lastPaid[0] || "")
+          };
         }
       }
     }
   } catch(e) {}
 
+  if (isJson) {
+    if (found) return wrap(cb, {status:"ok", verified:true, type:type, data:found});
+    return wrap(cb, {status:"notfound", verified:false, type:type, message:"सदर नोंद आमच्या records मध्ये आढळली नाही."});
+  }
+
   var html;
   if (found) {
+    var extraLines = "";
+    if (type === "ID") {
+      extraLines = "<p><b>Class:</b> " + (found.iyatta || "") + " " + (found.tukdi || "") + "</p>"
+        + (found.studentId ? "<p><b>Student ID:</b> " + found.studentId + "</p>" : "")
+        + (found.dob ? "<p><b>DOB:</b> " + found.dob + "</p>" : "");
+    } else if (type === "FEE") {
+      extraLines = "<p><b>Class:</b> " + (found.iyatta || "") + " " + (found.tukdi || "") + " (" + (found.acYear || "") + ")</p>"
+        + "<p><b>Total Fee:</b> ₹" + (found.totalFee || 0) + " | <b>Paid:</b> ₹" + (found.feePaid || 0) + "</p>"
+        + "<p><b>Pending:</b> ₹" + (found.pendingFee || 0) + "</p>";
+    }
+    var heading = type === "ID" ? "Student ID Verified" : (type === "FEE" ? "Fee Receipt Verified" : "Certificate Verified");
     html = "<div style='font-family:sans-serif;max-width:420px;margin:40px auto;padding:24px;border:2px solid #1a7a3a;border-radius:10px;text-align:center;background:#f4fff4'>"
       + "<div style='font-size:40px'>✅</div>"
-      + "<h2 style='color:#1a7a3a'>Certificate Verified</h2>"
+      + "<h2 style='color:#1a7a3a'>" + heading + "</h2>"
       + "<p><b>Type:</b> " + type + "</p>"
-      + "<p><b>Serial No:</b> " + found.serial + "</p>"
+      + "<p><b>Serial / Reg No:</b> " + found.serial + "</p>"
       + "<p><b>Reg No:</b> " + found.regNo + "</p>"
       + "<p><b>Name:</b> " + found.firstName + "</p>"
-      + "<p><b>Date:</b> " + found.date + "</p>"
+      + extraLines
+      + "<p><b>Date / Year:</b> " + found.date + "</p>"
       + "<p style='font-size:12px;color:#666;margin-top:16px'>Shri Govindram Seksaria High School, Pachora</p>"
       + "</div>";
   } else {
     html = "<div style='font-family:sans-serif;max-width:420px;margin:40px auto;padding:24px;border:2px solid #7a1a1a;border-radius:10px;text-align:center;background:#fff4f4'>"
       + "<div style='font-size:40px'>❌</div>"
       + "<h2 style='color:#7a1a1a'>Not Verified</h2>"
-      + "<p>सदर Certificate आमच्या records मध्ये आढळले नाही.</p>"
+      + "<p>सदर Certificate / नोंद आमच्या records मध्ये आढळले नाही.</p>"
       + "</div>";
   }
   return HtmlService.createHtmlOutput(html);
@@ -1059,7 +1158,7 @@ function doGetAnalyticsData(p, cb) {
 function ckey(iyatta, tukdi) {
   return (iyatta||"").toString().trim() + "|" + (tukdi||"").toString().trim();
 }
-function todayStr() { return fmt(new Date()); }
+function todayStr() { return istTodayIso_(); }
 function safeParseJson(s) {
   try { return JSON.parse(s || "[]"); } catch(e) { return []; }
 }
@@ -2317,6 +2416,7 @@ function doDeleteStudent(p, cb) {
     backupDeleted_("Students", MAIN_HEADERS, [rowData], p.requesterUser || "", "विद्यार्थी Delete");   // V19.40: SGS_Deleted_Backup मध्ये (अपयश आल्यास मुख्य फाइलमध्ये)
 
     sh.deleteRow(rowToWrite);
+    markStudentsBulkChange_();
     invalidateRosterCache_();
     auditApply_(p, "deleteStudent", [{reg: regNo, field: "—", old: "नोंद हटवली: " + auditNorm_(rowData[10]) + " (" + auditNorm_(rowData[6]) + " " + auditNorm_(rowData[7]) + ") — प्रत SGS_Deleted_Backup मध्ये", nw: ""}]);   // V19.61
     logAudit(p.requesterUser, p.requesterRole, "deleteStudent", regNo);
@@ -2348,6 +2448,7 @@ function doUpdateClassDivision(d) {
       }
     }
     sh.getRange(rowToWrite, 7, 1, 2).setValues([[d.iyatta||"", d.tukdi||""]]);
+    recordStudentDelta_([d.regNo]);
     return {rowIndex: rowToWrite, mode:"updated", ref: d.regNo||"",
       oldIyatta: curIyatta, oldTukdi: curTukdi,
       auditChanges: [{reg: d.regNo, field: "Class", old: curIyatta, nw: d.iyatta||""}, {reg: d.regNo, field: "Division", old: curTukdi, nw: d.tukdi||""}]};   // V19.61
@@ -2760,8 +2861,208 @@ function doGetAllAction(p, cb) {
         category:r[29]||"", minority:r[30]||""
       });
     }
-    return wrap(cb, {status:"ok", data:all});
+    return wrap(cb, {status:"ok", data:all, rosterVer: deltaVer_(), serverTimeMs: Date.now(), totalActive: all.length});
   } catch(err) {
+    return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+// =====================================================
+// ⚡ DELTA SYNC + REALTIME DUPLICATE CHECK HELPERS
+// =====================================================
+function deltaVer_() {
+  try {
+    var p = PropertiesService.getScriptProperties();
+    var v = p.getProperty("STUDENTS_DELTA_VER");
+    if (!v) { v = String(Date.now()); p.setProperty("STUDENTS_DELTA_VER", v); }
+    return v;
+  } catch (e) { return rosterVer_(); }
+}
+
+function recordStudentDelta_(regNos) {
+  try {
+    if (!regNos || !regNos.length) return;
+    var now = Date.now();
+    var props = PropertiesService.getScriptProperties();
+    var list = [];
+    try { list = JSON.parse(props.getProperty("STUDENTS_DELTA_LOG") || "[]"); } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    var seen = {};
+    var cleaned = [];
+    for (var i = 0; i < regNos.length; i++) {
+      var rg = (regNos[i] || "").toString().trim();
+      if (!rg) continue;
+      var k = rg.toLowerCase();
+      if (!seen[k]) {
+        seen[k] = true;
+        cleaned.push({reg: rg, ts: now});
+      }
+    }
+    var cutoff = now - (7 * 24 * 60 * 60 * 1000);
+    for (var j = 0; j < list.length && cleaned.length < 250; j++) {
+      var it = list[j];
+      if (!it || !it.reg || (it.ts || 0) < cutoff) continue;
+      var lk = it.reg.toString().trim().toLowerCase();
+      if (!seen[lk]) {
+        seen[lk] = true;
+        cleaned.push({reg: it.reg, ts: it.ts});
+      }
+    }
+    props.setProperties({
+      STUDENTS_DELTA_LOG: JSON.stringify(cleaned),
+      STUDENTS_DELTA_VER: String(now)
+    });
+  } catch (e) {}
+}
+
+function markStudentsBulkChange_() {
+  try {
+    var now = String(Date.now());
+    PropertiesService.getScriptProperties().setProperties({
+      STUDENTS_BULK_TS: now,
+      STUDENTS_DELTA_VER: now
+    });
+  } catch (e) {}
+}
+
+function mapStudentRowObj_(r, rowIdx) {
+  return {
+    _rowIndex: rowIdx,
+    acYear:r[1], regNo:r[2], studentId:r[3], bookNo:r[4], aadhar:r[5],
+    iyatta:r[6], tukdi:r[7], pen:r[8], rollNo:r[9],
+    firstName:r[10], motherName:r[11], gender:r[12],
+    religion:r[13], caste:r[14], subcaste:r[15], dob:fmt(r[16]), dobWords:r[17],
+    nationality:r[18], motherTongue:r[19], birthVillage:r[20],
+    prevSchool:r[21], admissionDate:fmt(r[22]), admissionClass:r[23],
+    contact:r[24], address:r[25], photoUrl:r[26],
+    whatsappMobile:r[27]||"", alternateMobile:r[28]||"",
+    category:r[29]||"", minority:r[30]||""
+  };
+}
+
+function doGetStudentsDelta(p, cb) {
+  try {
+    var sinceMs = parseFloat(p.sinceMs || "0") || 0;
+    var clientVer = (p.rosterVer || "").toString().trim();
+    var clientCount = parseInt(p.clientCount || "-1", 10);
+    var props = PropertiesService.getScriptProperties();
+    var rVer = deltaVer_();
+    var bulkTs = parseFloat(props.getProperty("STUDENTS_BULK_TS") || "0") || 0;
+    var nowMs = Date.now();
+
+    if (clientVer && clientVer === rVer && sinceMs > 0 && bulkTs <= sinceMs) {
+      return wrap(cb, {status:"ok", mode:"unchanged", rosterVer:rVer, serverTimeMs:nowMs, totalActive: isNaN(clientCount) ? -1 : clientCount, data:[]});
+    }
+
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
+    if (!sh || sh.getLastRow() < 2) {
+      return wrap(cb, {status:"ok", mode:"full", rosterVer:rVer, serverTimeMs:nowMs, totalActive:0, data:[]});
+    }
+    var rows = sh.getRange(2, 1, sh.getLastRow()-1, 31).getValues();
+    var totalActive = 0;
+    for (var c = 0; c < rows.length; c++) {
+      if (rows[c][10] || rows[c][2]) totalActive++;
+    }
+
+    var tooOld = !sinceMs || sinceMs <= 0 || (nowMs - sinceMs) > (7 * 24 * 60 * 60 * 1000);
+    var needFull = tooOld || (bulkTs > sinceMs);
+
+    var changedMap = {}, changedCount = 0;
+    if (!needFull) {
+      var list = [];
+      try { list = JSON.parse(props.getProperty("STUDENTS_DELTA_LOG") || "[]"); } catch (eL) { list = []; }
+      for (var k = 0; k < list.length; k++) {
+        var entry = list[k];
+        if (!entry || !entry.reg) continue;
+        if ((entry.ts || 0) >= sinceMs) {
+          var rk = entry.reg.toString().trim().toLowerCase();
+          if (rk && !changedMap[rk]) { changedMap[rk] = true; changedCount++; }
+        }
+      }
+      if (changedCount === 0) {
+        if (!isNaN(clientCount) && clientCount >= 0 && clientCount !== totalActive) {
+          needFull = true;
+        } else {
+          return wrap(cb, {status:"ok", mode:"unchanged", rosterVer:rVer, serverTimeMs:nowMs, totalActive:totalActive, data:[]});
+        }
+      } else if (changedCount > 150) {
+        needFull = true;
+      }
+    }
+
+    if (needFull) {
+      var all = [];
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        if (!r[10] && !r[2]) continue;
+        all.push(mapStudentRowObj_(r, i + 2));
+      }
+      return wrap(cb, {status:"ok", mode:"full", rosterVer:rVer, serverTimeMs:nowMs, totalActive:totalActive, data:all});
+    }
+
+    var deltaRows = [];
+    for (var j = 0; j < rows.length; j++) {
+      var dr = rows[j];
+      if (!dr[10] && !dr[2]) continue;
+      var rgKey = (dr[2] || "").toString().trim().toLowerCase();
+      if (rgKey && changedMap[rgKey]) {
+        deltaRows.push(mapStudentRowObj_(dr, j + 2));
+      }
+    }
+    return wrap(cb, {status:"ok", mode:"delta", rosterVer:rVer, serverTimeMs:nowMs, totalActive:totalActive, data:deltaRows});
+  } catch (err) {
+    return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+function normDigits_(s) {
+  return (s || "").toString().replace(/[^0-9]/g, "");
+}
+
+function findDuplicateStudent_(sh, aadhar, studentId, regNo, excludeRow, isNewSave) {
+  try {
+    if (!sh || sh.getLastRow() < 2) return null;
+    var nAad = normDigits_(aadhar);
+    if (nAad.length !== 12) nAad = "";
+    var nSid = (studentId || "").toString().trim().toLowerCase();
+    var nReg = (regNo || "").toString().trim().toLowerCase();
+    if (!nAad && !nSid && !(isNewSave && nReg)) return null;
+    var rows = sh.getRange(2, 3, sh.getLastRow() - 1, 9).getValues(); // C..K
+    for (var i = 0; i < rows.length; i++) {
+      var rIdx = i + 2;
+      if (excludeRow && rIdx === excludeRow) continue;
+      var r = rows[i];
+      if (!r[8] && !r[0]) continue;
+      var rReg = (r[0] || "").toString().trim();
+      var rSid = (r[1] || "").toString().trim();
+      var rAad = normDigits_(r[3]);
+      var rName = (r[8] || "").toString().trim();
+      var rCls = ((r[4] || "") + " " + (r[5] || "")).trim();
+      if (isNewSave && nReg && rReg.toLowerCase() === nReg) {
+        return { field:"regNo", regNo:rReg, studentId:rSid, fullName:rName, classLabel:rCls,
+          message:"⚠️ Reg No '" + rReg + "' आधीच नोंदवला आहे: " + rName + (rCls ? " (" + rCls + ")" : "") + ". कृपया Update वापरा." };
+      }
+      if (nAad && rAad === nAad) {
+        return { field:"aadhar", regNo:rReg, studentId:rSid, fullName:rName, classLabel:rCls,
+          message:"⚠️ हा आधार क्रमांक आधीच नोंदवला आहे: " + rName + " (Reg: " + rReg + ")" };
+      }
+      if (nSid && rSid.toLowerCase() === nSid) {
+        return { field:"studentId", regNo:rReg, studentId:rSid, fullName:rName, classLabel:rCls,
+          message:"⚠️ हा Student ID आधीच नोंदवला आहे: " + rName + " (Reg: " + rReg + ")" };
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function doCheckDuplicate(p, cb) {
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
+    var exRow = parseInt(p.excludeRow || p.rowIndex || "0", 10) || 0;
+    var dup = findDuplicateStudent_(sh, p.aadhar, p.studentId, p.regNo, exRow, p.isNew === "1");
+    if (dup) return wrap(cb, {status:"ok", duplicate:true, match:dup});
+    return wrap(cb, {status:"ok", duplicate:false, match:null});
+  } catch (err) {
     return wrap(cb, {status:"error", message:err.toString()});
   }
 }
@@ -2802,7 +3103,7 @@ function doSearchAction(p, cb) {
 function fmt(v){
   if(!v) return "";
   if(v instanceof Date){
-    return v.getFullYear()+"-"+("0"+(v.getMonth()+1)).slice(-2)+"-"+("0"+v.getDate()).slice(-2);
+    return Utilities.formatDate(v, sheetTz_(), "yyyy-MM-dd");
   }
   return v.toString();
 }
@@ -2964,6 +3265,7 @@ function updateStudentPhotoUrl(regNo, photoUrl) {
   if (cur === String(photoUrl)) return {found:true, updated:false, same:true};
   sh.getRange(row, PHOTO_COL).setValue(photoUrl);
   SpreadsheetApp.flush();
+  recordStudentDelta_([regNo]);
   invalidateRosterCache_();
   auditApply_({}, cur ? "photoLinkChange" : "photoLinkSet", [{reg: regNo, field: "Photo URL", old: cur, nw: photoUrl}]);   // V19.61: User = Token वरून (AUDIT_CTX_)
   return {found:true, updated:true};
@@ -3773,6 +4075,7 @@ function doPromoteStudents(d) {
     var logSh = getOrCreateSheet("PromotionLog", PROMO_LOG_HEADERS);
     ensureRows_(logSh, logSh.getLastRow() + logRows.length);
     logSh.getRange(logSh.getLastRow() + 1, 1, logRows.length, PROMO_LOG_HEADERS.length).setValues(logRows);
+    markStudentsBulkChange_();
     invalidateRosterCache_();
     return {rowIndex: 0, mode: "updated", count: logRows.length, ref: "promotion " + batchId,
       extra: {batchId: batchId, backupSheet: bkName, backupExternal: !!bk.external, backupRows: n, perClass: perClass}};
@@ -3824,6 +4127,7 @@ function doUndoPromotion(d) {
     sh.getRange(2, 2, n, 1).setValues(accYearCol);
     sh.getRange(2, 7, n, 2).setValues(classDiv);
     logSh.getRange(2, 11, lm, 1).setValues(undone);
+    markStudentsBulkChange_();
     invalidateRosterCache_();
     return {rowIndex: 0, mode: "updated", count: restored, ref: "undo " + batchId, extra: {restored: restored, skipped: skipped}};
   } catch (err) {
@@ -3928,7 +4232,7 @@ function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
 var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1};   // V19.54: getFees/getTransport जोडले — शिक्षक वर्ग-यादी मोडमध्ये दुसऱ्या वर्गाची/संपूर्ण शाळेची फी मागवू शकत नाही
 // Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला, स्वतःची रजा नोंदवही
-var PEON_ACTIONS = {getAll:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1};   // V19.61: logClientErrors — सर्व भूमिका (Token सह)
+var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1};   // V19.61: logClientErrors — सर्व भूमिका (Token सह)
 // Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16, स्वतःची रजा नोंदवही आणि स्वतःचा Password बदलू शकतो
 var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, changePassword:1, logClientErrors:1};
 var _authSecretMem = null;
@@ -4365,6 +4669,7 @@ function doArchivePassedOut(d) {
 
     sh.getRange(2, 1, n, sc).clearContent();
     if (kept.length) sh.getRange(2, 1, kept.length, sc).setValues(kept);
+    markStudentsBulkChange_();
     invalidateRosterCache_();
     return {rowIndex: 0, mode: "updated", count: moved.length, ref: "archive " + batchId,
       extra: {batchId: batchId, archiveSheet: arName},
@@ -4412,6 +4717,7 @@ function doRestorePassedOut(d) {
     });
     if (!found) return {status:"error", message:"हा Batch सापडला नाही."};
     if (back.length) { ensureRows_(sh, sh.getLastRow() + back.length); sh.getRange(sh.getLastRow() + 1, 1, back.length, sc).setValues(back); }
+    markStudentsBulkChange_();
     invalidateRosterCache_();
     return {rowIndex: 0, mode: "updated", count: back.length, ref: "restore " + batchId, extra: {restored: back.length, skipped: skipped},
       auditChanges: back.map(function(r) { return {reg: r[2], field: "Status", old: "PassedOut_ [" + batchId + "]", nw: "Students (" + auditNorm_(r[6]) + ")"}; })};   // V19.61
@@ -4472,6 +4778,7 @@ function doRenumberRolls(d) {
       });
     });
     sh.getRange(2, 10, n, 1).setValues(rollCol);
+    markStudentsBulkChange_();
     invalidateRosterCache_();
     return {rowIndex: 0, mode: "updated", count: changedCount, ref: "renumber " + classes.join(","),
       extra: {groups: Object.keys(groups).length, backupSheet: "Students_BeforeRoll_" + stamp}, auditChanges: rollAud};
@@ -6455,6 +6762,7 @@ function doSyncStudentsAcYear(p, cb) {
       if ((r[10] || r[2]) && y !== cur) { changes.push({reg: r[2], field: MAIN_HEADERS[1], old: y, nw: cur}); /* Field = Students च्या column B चे शीर्षक (बदलांचा इतिहास एकसमान) */ col.push([cur]); } else col.push([r[1]]);
     }
     sh.getRange(2, 2, n, 1).setValues(col);   // फक्त column B
+    markStudentsBulkChange_();
     invalidateRosterCache_();
     auditApply_(p, "syncAcYear", changes);
     logAudit(p.requesterUser, p.requesterRole, "syncAcYear", changes.length + " → " + cur);

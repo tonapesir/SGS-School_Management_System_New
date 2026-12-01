@@ -26,7 +26,8 @@ var AT_HEADERS = [
   "DOB","Class","Tukdi","Acad Year","AT Date","Purpose",
   "Total Days","Present Days","Percentage","From Date","To Date","Remarks"
 ];
-var PHOTO_FOLDER_ID = "1urIudSUS7U0ClMTjvp__uZ0ZgTQ7GrbU";
+// Bound Student_Data Spreadsheet ID (sgs.app.pachora@gmail.com): 1pHvpFt8A0CaxzHsTOM5o_0s-jlUPW-_g98GrmFeQTas
+var PHOTO_FOLDER_ID = "1giJ2RmavWLVJsLHMi2Wugt5WUS2RYHNT";
 var PHOTO_COL = 27;   // V19.45: Students मधील "Photo URL" स्तंभ (MAIN_HEADERS नुसार 27/AA) — लिहिणे व वाचणे दोन्ही येथेच
 
 // ===== CLASS TEACHER MODULE (V19.32) — sheet headers =====
@@ -500,6 +501,11 @@ function handleAction(d, cb) {
         action === "archivePassedOut" || action === "restorePassedOut" || action === "renumberRolls") {
       invalidateRosterCache_();
     }
+    if (action === "save_lc" || action === "update_lc" || action === "upsert_lc" ||
+        action === "save_bf" || action === "upsert_bf" ||
+        action === "save_at" || action === "upsert_at") {
+      invalidateDashCache_();
+    }
     logAudit(d.auditUser || d.requesterUser, d.auditRole || d.requesterRole, action, result.serial || d.regNo || d.stxt1 || result.ref || "");
     var okResp = {status:"ok", rowIndex:result.rowIndex||0, action:action, mode:result.mode||"ok", serial:result.serial||"", count:result.count||0,
       message: (result && result.message) ? result.message : "",
@@ -566,37 +572,97 @@ function logLegacyTail_(maxRows) {
 // एका महिन्यासाठी: (स्थलांतरापूर्वी जुनी Log) + त्या महिन्याची Sheet — जुने आधी, नवे मागून
 function logRowsForMonth_(key, maxRows) { return logLegacyTail_(maxRows).concat(logTailRows_(key, maxRows)); }
 
-// ===== DASHBOARD LIVE STATS (V19.8) =====
+// ===== DASHBOARD LIVE STATS (V19.8 + CacheService) =====
+function parseSheetDate_(v) {
+  if (!v) return null;
+  if (v instanceof Date) {
+    return isNaN(v.getTime()) ? null : v;
+  }
+  var s = v.toString().trim();
+  if (!s) return null;
+  var isoM = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/.exec(s);
+  if (isoM) {
+    var iy = parseInt(isoM[1], 10), im = parseInt(isoM[2], 10), id = parseInt(isoM[3], 10);
+    if (im >= 1 && im <= 12 && id >= 1 && id <= 31) {
+      var dIso = new Date(iy, im - 1, id);
+      if (dIso.getFullYear() === iy && dIso.getMonth() === im - 1 && dIso.getDate() === id) return dIso;
+    }
+  }
+  // en-IN format written by new Date().toLocaleString("en-IN"): "30/11/2026, 6:15:00 pm" or "DD-MM-YYYY"
+  var dmyM = /^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/.exec(s);
+  if (dmyM) {
+    var p1 = parseInt(dmyM[1], 10), p2 = parseInt(dmyM[2], 10), yr = parseInt(dmyM[3], 10);
+    var day = p1, mon = p2;
+    if (p2 > 12 && p1 <= 12) { day = p2; mon = p1; } // handle legacy MM/DD/YYYY safely
+    if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+      var dDmy = new Date(yr, mon - 1, day);
+      if (dDmy.getFullYear() === yr && dDmy.getMonth() === mon - 1 && dDmy.getDate() === day) return dDmy;
+    }
+  }
+  var fallback = new Date(s);
+  return isNaN(fallback.getTime()) ? null : fallback;
+}
+
+function classifyGender_(g) {
+  var s = (g || "").toString().trim().toLowerCase();
+  if (!s) return "";
+  if (s === "female" || s === "f" || s === "girl" || s === "girls" ||
+      s.indexOf("मुलगी") !== -1 || s.indexOf("मुली") !== -1 ||
+      s.indexOf("स्त्री") !== -1 || s.indexOf("कुमारी") !== -1 || s.indexOf("महिला") !== -1) {
+    return "Female";
+  }
+  if (s === "male" || s === "m" || s === "boy" || s === "boys" ||
+      s.indexOf("मुलगा") !== -1 || s.indexOf("मुले") !== -1 ||
+      s.indexOf("पुरुष") !== -1 || s.indexOf("कुमार") !== -1) {
+    return "Male";
+  }
+  return "";
+}
+
 function doGetDashboardStats(p, cb) {
   try {
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
     var todayStr = fmt(new Date());
+    var statsKey = "dashstats_v3_" + rosterVer_() + "_" + dashVer_() + "_" + todayStr;
+    if (p.nocache !== "1") {
+      var hit = cacheGetBig_(statsKey);
+      if (hit) return wrap(cb, hit);
+    }
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
     var now = new Date();
     var monthKey = now.getFullYear() + "-" + ("0"+(now.getMonth()+1)).slice(-2);
 
     var stSh = ss.getSheetByName("Students");
     var totalStudents = 0;
+    var totalBoys = 0;
+    var totalGirls = 0;
     var classCounts = {};
     if (stSh && stSh.getLastRow() > 1) {
-      var stRows = stSh.getRange(2, 1, stSh.getLastRow()-1, 11).getValues();
+      var stRows = stSh.getRange(2, 1, stSh.getLastRow()-1, 13).getValues();
       for (var i=0;i<stRows.length;i++) {
         if (!stRows[i][2] && !stRows[i][10]) continue;
         totalStudents++;
+        var gKind = classifyGender_(stRows[i][12]);
+        if (gKind === "Male") totalBoys++;
+        else if (gKind === "Female") totalGirls++;
         var cls = (stRows[i][6]||"").toString().trim();
         if (cls) classCounts[cls] = (classCounts[cls]||0) + 1;
       }
     }
 
-    function countTodayAndMonth(sheetName) {
+    function countTodayAndMonth(sheetName, fallbackDateCol1Based) {
       var sh = ss.getSheetByName(sheetName);
       var today = 0, month = 0;
       if (sh && sh.getLastRow() > 1) {
-        var rows = sh.getRange(2, 1, sh.getLastRow()-1, 1).getValues();
+        var colsToRead = Math.min(sh.getLastColumn() || 1, fallbackDateCol1Based || 1);
+        var rows = sh.getRange(2, 1, sh.getLastRow()-1, colsToRead).getValues();
         for (var i=0;i<rows.length;i++) {
-          var ts = rows[i][0];
-          if (!ts) continue;
-          var d = new Date(ts);
-          if (isNaN(d.getTime())) continue;
+          var r = rows[i];
+          if (!r[0] && !r[1] && !r[2]) continue;
+          var d = parseSheetDate_(r[0]);
+          if (!d && fallbackDateCol1Based && colsToRead >= fallbackDateCol1Based) {
+            d = parseSheetDate_(r[fallbackDateCol1Based - 1]);
+          }
+          if (!d) continue;
           var dKey = fmt(d);
           var mKey = d.getFullYear() + "-" + ("0"+(d.getMonth()+1)).slice(-2);
           if (dKey === todayStr) today++;
@@ -606,19 +672,26 @@ function doGetDashboardStats(p, cb) {
       return {today:today, month:month};
     }
 
-    var lcCounts = countTodayAndMonth("LC");
-    var bfCounts = countTodayAndMonth("Bonafide");
-    var atCounts = countTodayAndMonth("Attendance");
+    var lcCounts = countTodayAndMonth("LC", 19);
+    var bfCounts = countTodayAndMonth("Bonafide", 13);
+    var atCounts = countTodayAndMonth("Attendance", 10);
     var monthCerts = lcCounts.month + bfCounts.month + atCounts.month;
 
-    return wrap(cb, {
+    var out = {
       status:"ok",
       totalStudents: totalStudents,
+      totalBoys: totalBoys,
+      totalGirls: totalGirls,
       todayLC: lcCounts.today,
       todayBF: bfCounts.today,
+      monthLC: lcCounts.month,
+      monthBF: bfCounts.month,
+      monthAT: atCounts.month,
       monthCerts: monthCerts,
       classCounts: classCounts
-    });
+    };
+    cachePutBig_(statsKey, out, 300);
+    return wrap(cb, out);
   } catch(err) {
     return wrap(cb, {status:"error", message:err.toString()});
   }
@@ -664,26 +737,29 @@ function doGetAllCertificates(p, cb) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var out = [];
 
-    function scan(sheetName, type, detailFn) {
+    function scan(sheetName, type, fallbackDateIdx, iyattaIdx, tukdiIdx, detailFn) {
       var sh = ss.getSheetByName(sheetName);
       if (!sh || sh.getLastRow() < 2) return;
       var rows = sh.getRange(2, 1, sh.getLastRow()-1, sh.getLastColumn()).getValues();
       for (var i=0;i<rows.length;i++) {
         var r = rows[i];
-        if (!r[2]) continue;
+        if (!r[2] && !r[3]) continue;
+        var parsedD = parseSheetDate_(r[0]) || (fallbackDateIdx >= 0 ? parseSheetDate_(r[fallbackDateIdx]) : null);
         out.push({
           type: type,
           serial: r[1],
-          date: fmt(r[0]),
+          date: parsedD ? fmt(parsedD) : fmt(r[0]),
           regNo: r[2],
           firstName: r[3],
+          iyatta: (iyattaIdx >= 0 && r[iyattaIdx]) ? r[iyattaIdx].toString().trim() : "",
+          tukdi: (tukdiIdx >= 0 && r[tukdiIdx]) ? r[tukdiIdx].toString().trim() : "",
           detail: detailFn(r)
         });
       }
     }
-    scan("LC", "LC", function(r){ return "LC No: " + (r[17]||"—"); });
-    scan("Bonafide", "BF", function(r){ return "Purpose: " + (r[13]||"—"); });
-    scan("Attendance", "AT", function(r){ return "Purpose: " + (r[10]||"—"); });
+    scan("LC", "LC", 18, 7, -1, function(r){ return "LC No: " + (r[17]||"—"); });
+    scan("Bonafide", "BF", 12, 6, 7, function(r){ return "Purpose: " + (r[13]||"—"); });
+    scan("Attendance", "AT", 9, 6, 7, function(r){ return "Purpose: " + (r[10]||"—"); });
 
     return wrap(cb, {status:"ok", data: out});
   } catch(err) {
@@ -920,6 +996,11 @@ function classifyLcReason(remarks) {
 
 function doGetAnalyticsData(p, cb) {
   try {
+    var anaKey = "analytics_v2_" + rosterVer_() + "_" + dashVer_();
+    if (p.nocache !== "1") {
+      var hit = cacheGetBig_(anaKey);
+      if (hit) return wrap(cb, hit);
+    }
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var admissionsByYear = {};
     var genderCounts = {};
@@ -938,7 +1019,7 @@ function doGetAnalyticsData(p, cb) {
           var yr = (admDate instanceof Date) ? admDate.getFullYear() : new Date(admDate).getFullYear();
           if (!isNaN(yr)) admissionsByYear[yr] = (admissionsByYear[yr]||0) + 1;
         }
-        var gender = (r[12]||"Unknown").toString();
+        var gender = (r[12]||"Unknown").toString().trim() || "Unknown";
         genderCounts[gender] = (genderCounts[gender]||0) + 1;
         var religion = (r[13]||"Unknown").toString().trim();
         if (religion) religionCounts[religion] = (religionCounts[religion]||0) + 1;
@@ -957,14 +1038,16 @@ function doGetAnalyticsData(p, cb) {
       }
     }
 
-    return wrap(cb, {
+    var out = {
       status:"ok",
       admissionsByYear: admissionsByYear,
       genderCounts: genderCounts,
       religionCounts: religionCounts,
       casteCounts: casteCounts,
       lcReasonCounts: lcReasonCounts
-    });
+    };
+    cachePutBig_(anaKey, out, 900);
+    return wrap(cb, out);
   } catch(err) {
     return wrap(cb, {status:"error", message:err.toString()});
   }
@@ -2422,6 +2505,17 @@ function rosterVer_() {
 function invalidateRosterCache_() {
   try { CacheService.getScriptCache().put("roster_ver", String(Date.now()), 21600); } catch (e) {}
 }
+function dashVer_() {
+  try {
+    var c = CacheService.getScriptCache();
+    var v = c.get("dash_ver");
+    if (!v) { v = String(Date.now()); c.put("dash_ver", v, 21600); }
+    return v;
+  } catch (e) { return "0"; }
+}
+function invalidateDashCache_() {
+  try { CacheService.getScriptCache().put("dash_ver", String(Date.now()), 21600); } catch (e) {}
+}
 // V19.57: gzip + base64 (cacheGetGz_/cachePutGz_) वर आधारित. आधी: ३०,००० अक्षरे × १२ तुकडे = ३,६०,००० अक्षरांची मर्यादा होती;
 // प्रत्यक्ष विद्यार्थी-यादी (२,१२२ विद्यार्थी) ६,५६,८५८ अक्षरांची असल्याने ती Cache होतच नव्हती व प्रत्येक विनंतीत Students Sheet वाचली जात होती.
 // नवे key-नाव ("z:" उपसर्ग) असल्याने जुन्या स्वरूपातील नोंदी फक्त miss होतात — कोणताही गोंधळ नाही. Signature तोच (वस्तू आत, वस्तू बाहेर).
@@ -3370,12 +3464,17 @@ function doPhotoRecall(p, cb) {
 // ---------- 1. आपोआप Backup (Time-driven Trigger) ----------
 var BACKUP_KEEP_COPIES = 14;          // प्रत्येक Spreadsheet च्या शेवटच्या किती प्रती ठेवायच्या
 var BACKUP_FOLDER_NAME = "SGS_Auto_Backups";
+var BACKUP_FOLDER_ID_DEFAULT = "1rRre0FbMJd9BoBbHp9iOHm3nj-aLbQVv";
 
 function getBackupFolder_() {
   var props = PropertiesService.getScriptProperties();
-  var id = props.getProperty("BACKUP_FOLDER_ID");
+  var id = props.getProperty("BACKUP_FOLDER_ID") || BACKUP_FOLDER_ID_DEFAULT;
   if (id) {
-    try { return DriveApp.getFolderById(id); } catch (e) { /* Folder delete झाला असल्यास नवीन बनवा */ }
+    try {
+      var existing = DriveApp.getFolderById(id);
+      if (!props.getProperty("BACKUP_FOLDER_ID")) props.setProperty("BACKUP_FOLDER_ID", id);
+      return existing;
+    } catch (e) { /* Folder delete झाला असल्यास नवीन बनवा */ }
   }
   var folder = DriveApp.createFolder(BACKUP_FOLDER_NAME);
   props.setProperty("BACKUP_FOLDER_ID", folder.getId());
@@ -3386,6 +3485,9 @@ function getBackupFolder_() {
 function getBackupSpreadsheetIds_() {
   var ids = [];
   try { ids.push(SpreadsheetApp.getActiveSpreadsheet().getId()); } catch (e) {}
+  if (typeof SALARY_SHEET_ID === "string" && SALARY_SHEET_ID && ids.indexOf(SALARY_SHEET_ID) === -1) {
+    ids.push(SALARY_SHEET_ID);
+  }
   var extra = PropertiesService.getScriptProperties().getProperty("EXTRA_BACKUP_SS_IDS") || "";
   extra.split(",").forEach(function(x) {
     x = x.trim();
@@ -4737,6 +4839,11 @@ function doGetClassTeachers(p, cb) {
   try {
     var role = p.requesterRole;
     if (["super", "master", "deo", "peon"].indexOf(role) === -1) return wrap(cb, {status:"error", message:"वर्ग शिक्षक यादी पाहण्याचा अधिकार नाही."});
+    var ctKey = "class_teachers_v1";
+    if (p.nocache !== "1") {
+      var hit = cacheGetBig_(ctKey);
+      if (hit) return wrap(cb, {status:"ok", data: hit, cached: true});
+    }
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName("Class_Teacher");
     if (!sh) {
@@ -4761,6 +4868,7 @@ function doGetClassTeachers(p, cb) {
       });
       out.forEach(function(o) { delete o._i; });
     }
+    cachePutBig_(ctKey, out, 3600);
     return wrap(cb, {status:"ok", data: out});
   } catch (err) {
     return wrap(cb, {status:"error", message:err.toString()});
@@ -6309,7 +6417,13 @@ function acYearInfo_() {
 function doGetAcYearInfo(p, cb) {
   try {
     var e = authSuperMaster_(p, "शैक्षणिक वर्ष माहिती"); if (e) return wrap(cb, {status: "error", code: "forbidden", message: e});
-    var info = acYearInfo_(); info.status = "ok";
+    var acKey = "acyear_info_" + rosterVer_();
+    var info = (p.nocache !== "1") ? cacheGetBig_(acKey) : null;
+    if (!info) {
+      info = acYearInfo_();
+      cachePutBig_(acKey, info, 600);
+    }
+    info.status = "ok";
     info.canSync = (p.requesterRole === "super") && info.mismatch > 0 && info.future === 0 && info.promoPending === 0;
     return wrap(cb, info);
   } catch (err) { return wrap(cb, {status: "error", message: err.toString()}); }
@@ -6352,7 +6466,7 @@ function doSyncStudentsAcYear(p, cb) {
 // SALARY CERTIFICATE & ANNUAL STATEMENT (SHALARTH - MARCH TO FEBRUARY)
 // + SELF-SERVICE LOCK FOR ALL 84 STAFF + PROVISIONING HELPERS
 // ============================================================================
-var SALARY_SHEET_ID = "1WSpImKCOROVPbTPpd-O7f9IKvcAmstwOfMGIel6IgS0";
+var SALARY_SHEET_ID = "1l1cWZhH8o2iuZnh9UAGbSJI0uU093x_hdVm4yYcCOsE";
 var SALARY_ADMIN_ROLES = ["super", "master", "cert"];
 var SALARY_SELF_ROLES = ["teacher", "deo", "peon", "staff"];
 
@@ -6691,6 +6805,7 @@ function empMatchesMobile10_(emp, mob10) {
 }
 
 function resolveSalaryAccess_(p, cb) {
+  p = p || {};
   var rRole = normRole_(p.requesterRole);
   if (isSalaryAdminRole_(rRole)) {
     return { access: { selfService: false, role: rRole, mobile10: "" } };
@@ -6827,10 +6942,19 @@ function doGetSalaryMeta(p, cb) {
   if (gate.denied) return gate.denied;
   var access = gate.access;
   try {
-    var salSs = SpreadsheetApp.openById(SALARY_SHEET_ID);
-    var months = readSalaryMonths_(salSs);
-    var staticMap = readEmpStaticMap_(salSs);
-    var rawEmployees = buildSalaryEmployeesInternal_(salSs, months, staticMap);
+    var salKey = "sal_meta_v1";
+    var cachedMeta = (p.nocache !== "1") ? cacheGetBig_(salKey) : null;
+    var months, rawEmployees;
+    if (cachedMeta && cachedMeta.months && cachedMeta.rawEmployees) {
+      months = cachedMeta.months;
+      rawEmployees = cachedMeta.rawEmployees;
+    } else {
+      var salSs = SpreadsheetApp.openById(SALARY_SHEET_ID);
+      months = readSalaryMonths_(salSs);
+      var staticMap = readEmpStaticMap_(salSs);
+      rawEmployees = buildSalaryEmployeesInternal_(salSs, months, staticMap);
+      cachePutBig_(salKey, { months: months, rawEmployees: rawEmployees }, 600);
+    }
 
     var outEmployees;
     if (access.selfService) {
@@ -7669,7 +7793,7 @@ function doDeleteStaffLeave(d) {
 // ============================================================================
 // FORM 16 GOOGLE DRIVE ARCHIVE (2018-19 .. 2025-26+) — PAN BASED LOOKUP
 // ============================================================================
-var FORM16_DRIVE_FOLDER_ID_DEFAULT = "1rjxS6HLoninBHW-JG5Jf3aqpj3Nd5Iny";
+var FORM16_DRIVE_FOLDER_ID_DEFAULT = "1T8G9LAv5zZbb1NfXq-robEmpNUmBqzZx";
 
 function getForm16DriveFolderId_() {
   try {
@@ -7784,27 +7908,103 @@ function searchDriveFolderByPan_(folder, panUpper, fyLabel, out, seenFileIds, de
   }
 }
 
-function isFileInsideForm16Folder_(file, targetFolderId) {
+function folderTreeContainsFileId_(folder, fileId, panUpper, depth) {
+  if (!folder || depth > 3) return false;
   try {
-    var parents = file.getParents();
-    while (parents.hasNext()) {
-      var p1 = parents.next();
-      if (p1.getId() === targetFolderId) return true;
-      var gp = p1.getParents();
-      while (gp.hasNext()) {
-        var p2 = gp.next();
-        if (p2.getId() === targetFolderId) return true;
-        var ggp = p2.getParents();
-        while (ggp.hasNext()) {
-          if (ggp.next().getId() === targetFolderId) return true;
-        }
-      }
+    var q = "title contains '" + panUpper + "' and trashed = false";
+    var it = folder.searchFiles(q);
+    while (it.hasNext()) {
+      if (it.next().getId() === fileId) return true;
     }
-  } catch (e) {}
+  } catch (eSearch) {
+    try {
+      var itAll = folder.getFiles();
+      while (itAll.hasNext()) {
+        if (itAll.next().getId() === fileId) return true;
+      }
+    } catch (eFiles) {}
+  }
+  if (depth < 3) {
+    try {
+      var subs = folder.getFolders();
+      while (subs.hasNext()) {
+        if (folderTreeContainsFileId_(subs.next(), fileId, panUpper, depth + 1)) return true;
+      }
+    } catch (eSubs) {}
+  }
   return false;
 }
 
+function isFileInsideForm16Folder_(file, targetFolderId, panUpper) {
+  var fileId = "";
+  try { fileId = file.getId(); } catch (eId) {}
+  try {
+    var queue = [];
+    var seenParents = {};
+    var parents = file.getParents();
+    while (parents.hasNext()) {
+      var p0 = parents.next();
+      if (p0.getId() === targetFolderId) return true;
+      queue.push({ folder: p0, depth: 1 });
+    }
+    while (queue.length > 0) {
+      var cur = queue.shift();
+      var cid = cur.folder.getId();
+      if (cid === targetFolderId) return true;
+      if (seenParents[cid] || cur.depth >= 5) continue;
+      seenParents[cid] = true;
+      try {
+        var gp = cur.folder.getParents();
+        while (gp.hasNext()) {
+          var nextP = gp.next();
+          if (nextP.getId() === targetFolderId) return true;
+          queue.push({ folder: nextP, depth: cur.depth + 1 });
+        }
+      } catch (eGp) {}
+    }
+  } catch (e) {}
+
+  // Fallback for Shared/Shortcut/cross-owner subfolders: verify directly downward from rootId
+  if (fileId && panUpper) {
+    try {
+      var rootFolder = DriveApp.getFolderById(targetFolderId);
+      if (folderTreeContainsFileId_(rootFolder, fileId, panUpper, 0)) return true;
+    } catch (eDown) {}
+  }
+  return false;
+}
+
+function testForm16DriveAccess() {
+  var rootId = getForm16DriveFolderId_();
+  var rootFolder = DriveApp.getFolderById(rootId);
+  var subNames = [];
+  var totalPdfs = 0;
+  var subFolders = rootFolder.getFolders();
+  while (subFolders.hasNext()) {
+    var sub = subFolders.next();
+    var c = 0;
+    var fIt = sub.getFiles();
+    while (fIt.hasNext()) { fIt.next(); c++; }
+    totalPdfs += c;
+    subNames.push(sub.getName() + " (" + c + " files)");
+  }
+  Logger.log("Folder: " + rootFolder.getName() + " [" + rootId + "]");
+  Logger.log("Subfolders (" + subNames.length + "): " + subNames.join(", "));
+  Logger.log("Total files across subfolders: " + totalPdfs);
+  return {
+    status: "ok",
+    folderName: rootFolder.getName(),
+    folderId: rootId,
+    subfolders: subNames,
+    totalFiles: totalPdfs
+  };
+}
+
 function doGetForm16ArchiveList(p, cb) {
+  if (!p || (typeof p === "object" && !p.action && !p.shalarthId && !p.requesterRole && !p.requesterUser)) {
+    return testForm16DriveAccess();
+  }
+  p = p || {};
   var gate = resolveSalaryAccess_(p, cb);
   if (gate.denied) return gate.denied;
   var access = gate.access;
@@ -7858,6 +8058,7 @@ function doGetForm16ArchiveList(p, cb) {
 }
 
 function doGetForm16ArchivePdf(p, cb) {
+  p = p || {};
   var gate = resolveSalaryAccess_(p, cb);
   if (gate.denied) return gate.denied;
   var access = gate.access;
@@ -7878,7 +8079,7 @@ function doGetForm16ArchivePdf(p, cb) {
       return wrap(cb, { status: "error", code: "forbidden", message: "ही Form 16 PDF तुमच्या PAN क्रमांकाशी जुळत नाही." });
     }
     var rootId = getForm16DriveFolderId_();
-    if (!isFileInsideForm16Folder_(file, rootId)) {
+    if (!isFileInsideForm16Folder_(file, rootId, target.panNo)) {
       return wrap(cb, { status: "error", code: "forbidden", message: "फक्त अधिकृत Form No. 16 फोल्डरमधील PDF डाउनलोड करता येतात." });
     }
 

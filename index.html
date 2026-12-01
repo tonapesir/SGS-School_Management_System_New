@@ -448,9 +448,21 @@
     <div class="stat-card"><div class="sc-num" id="stat_totalStudents">0</div><div class="sc-lbl">एकूण विद्यार्थी</div></div>
     <div class="stat-card"><div class="sc-num" id="stat_totalGirls">0</div><div class="sc-lbl">एकूण मुली</div></div>
     <div class="stat-card"><div class="sc-num" id="stat_totalBoys">0</div><div class="sc-lbl">एकूण मुले</div></div>
-    <div class="stat-card"><div class="sc-num" id="stat_todayLC">0</div><div class="sc-lbl">आजचे LC</div></div>
-    <div class="stat-card"><div class="sc-num" id="stat_todayBF">0</div><div class="sc-lbl">आजचे BF</div></div>
-    <div class="stat-card"><div class="sc-num" id="stat_monthCerts">0</div><div class="sc-lbl">या महिन्यातील Certificates</div></div>
+    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('LC')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('LC');}" title="या महिन्यात LC दिलेल्या विद्यार्थ्यांची यादी पहा">
+      <div class="sc-num" id="stat_monthLC">0</div>
+      <div class="sc-lbl">या महिन्यातील LC</div>
+      <div class="sc-sub">📋 यादी पहा ›</div>
+    </div>
+    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('BF')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('BF');}" title="या महिन्यात बोनाफाईड दिलेल्या विद्यार्थ्यांची यादी पहा">
+      <div class="sc-num" id="stat_monthBF">0</div>
+      <div class="sc-lbl">या महिन्यातील बोनाफाईड</div>
+      <div class="sc-sub">📄 यादी पहा ›</div>
+    </div>
+    <div class="stat-card stat-card--clickable" role="button" tabindex="0" onclick="openMonthlyCertModal('ALL')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMonthlyCertModal('ALL');}" title="या महिन्यातील सर्व प्रमाणपत्रांची यादी पहा">
+      <div class="sc-num" id="stat_monthCerts">0</div>
+      <div class="sc-lbl">या महिन्यातील प्रमाणपत्रे</div>
+      <div class="sc-sub">🏅 यादी पहा ›</div>
+    </div>
   </div>
   <div class="dash-panel" id="dashClassChart" style="display:none">
     <h4>📊 इयत्तानिहाय विद्यार्थी संख्या</h4>
@@ -3385,6 +3397,28 @@ function getPhotoUrlByRegNo(regNo) {
 </details>
 
 
+
+<!-- ===== MONTHLY CERTIFICATES DRILL-DOWN MODAL ===== -->
+<div id="monthlyCertModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeMonthlyCertModal()">
+  <div class="mc-box" role="dialog" aria-modal="true" aria-labelledby="mcModalTitle">
+    <div class="mc-head">
+      <div>
+        <h3 id="mcModalTitle">📅 या महिन्यातील प्रमाणपत्रे</h3>
+        <div id="mcModalSub" class="mc-sub"></div>
+      </div>
+      <div class="mc-head-btns">
+        <button type="button" class="btn btn-blue btn-sm" onclick="refreshMonthlyCertModal()">🔄 Refresh</button>
+        <button type="button" class="cert-close" onclick="closeMonthlyCertModal()">✕ बंद करा</button>
+      </div>
+    </div>
+    <div class="mc-filters" id="mcFilterChips"></div>
+    <div class="mc-search-row">
+      <input type="text" id="mcSearchInput" placeholder="🔎 नाव, Reg No, वर्ग किंवा Serial शोधा..." oninput="renderMonthlyCertModalList()">
+    </div>
+    <div id="mcModalStatus" class="mc-status" style="display:none"></div>
+    <div id="mcModalBody" class="mc-body"></div>
+  </div>
+</div>
 
 <div id="pendingSavesBadge" onclick="pendingOpenViewer()" style="display:none"></div>
 <button id="pwaInstallBtn" onclick="pwaInstall()" style="display:none">📲 अॅप म्हणून Install करा</button>

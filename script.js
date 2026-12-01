@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwez8rdsfh8E47vLaZRJEeGXOEE3jQxpmJ-60MB7tQeHN1P8dWMe-T6xAT8QDomiUc_/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxAcx9jS2z68F0HJmWpmAqKN4fF9FOiJzq19RJZfWCsTQgFT-LjpK-B9iZVM5gARSwV7w/exec';
 
 // =====================================================
 // 🔐 LOGIN + ROLE PERMISSIONS
@@ -2063,6 +2063,7 @@ function saveLCData() {
     handleSaveResult('lc',r,'✅ LC Save झाला! (लि.स.क्र. '+(r.serial||'')+')');
     if(r && r.status==='ok' && r.serial) {
       if(lcNoEl) lcNoEl.value = r.serial;
+      if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('LC', r.serial, data.regNo || data.stxt1 || '', data.firstName || '', data.leaveClass || data.iyatta || '', data.tukdi || '', data.lcDate || '', 'LC No: ' + r.serial);
       if(typeof showSaveNotif==='function') showSaveNotif('📋','LC Save झाला!',r.serial,'लि.स.क्र.','LC Sheet मध्ये नोंद झाली.');
     } else if(r && r.status==='error') {
       if(lcNoEl) lcNoEl.value = prevLcNo;
@@ -2098,6 +2099,7 @@ function saveBFData() {
     handleSaveResult('bf',r,'✅ Bonafide Save झाले! (बोना.क्र. '+(r.serial||'')+')');
     if(r && r.status==='ok') {
       if(bfCertEl && r.serial) bfCertEl.value = r.serial;
+      if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('BF', r.serial || '', data.stxt1 || '', data.firstName || '', data.iyatta || '', data.tukdi || '', data.bfDate || '', 'Purpose: ' + (data.purpose || '—'));
       if(typeof showSaveNotif==='function') showSaveNotif('📄','Bonafide Save झाले!',r.serial||'','बोना. क्र.','Bonafide Sheet मध्ये नोंद झाली.');
     } else if(r && r.status==='error') {
       if(typeof showSaveError==='function') showSaveError(r.message||'Bonafide Save झाले नाही.');
@@ -2125,6 +2127,7 @@ function saveATData() {
     handleSaveResult('at',r,'✅ Attendance Save झाला! (उप.क्र. '+(r.serial||'')+')');
     if(r && r.status==='ok') {
       if(atCertEl && r.serial) atCertEl.value = r.serial;
+      if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('AT', r.serial || '', data.stxt1 || '', data.firstName || '', data.iyatta || '', data.tukdi || '', data.atDate || '', 'Purpose: ' + (data.purpose || '—'));
       if(typeof showSaveNotif==='function') showSaveNotif('✅','Attendance Save झाला!',r.serial||'','उपस्थिती क्र.','Attendance Sheet मध्ये नोंद झाली.');
     } else if(r && r.status==='error') {
       if(typeof showSaveError==='function') showSaveError(r.message||'Attendance Save झाले नाही.');
@@ -3678,7 +3681,388 @@ function renderRecentSearches() {
   }).join('');
 }
 
-// ===== DASHBOARD LIVE STATS (V19.8) =====
+// ===== DASHBOARD LIVE STATS & MONTHLY CERTIFICATES DRILL-DOWN =====
+function classifyGenderClient_(g) {
+  var s = String(g == null ? '' : g).trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'female' || s === 'f' || s === 'girl' || s === 'girls' ||
+      s.indexOf('मुलगी') !== -1 || s.indexOf('मुली') !== -1 ||
+      s.indexOf('स्त्री') !== -1 || s.indexOf('कुमारी') !== -1 || s.indexOf('महिला') !== -1) {
+    return 'Female';
+  }
+  if (s === 'male' || s === 'm' || s === 'boy' || s === 'boys' ||
+      s.indexOf('मुलगा') !== -1 || s.indexOf('मुले') !== -1 ||
+      s.indexOf('पुरुष') !== -1 || s.indexOf('कुमार') !== -1) {
+    return 'Male';
+  }
+  return '';
+}
+
+function countGenderFromMap_(genderMap) {
+  var boys = 0, girls = 0;
+  Object.keys(genderMap || {}).forEach(function(k) {
+    var v = Number(genderMap[k]) || 0;
+    var kind = classifyGenderClient_(k);
+    if (kind === 'Male') boys += v;
+    else if (kind === 'Female') girls += v;
+  });
+  return { boys: boys, girls: girls };
+}
+
+function parseFlexIsoDate_(raw) {
+  var s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  var isoM = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/.exec(s);
+  if (isoM) {
+    var iy = parseInt(isoM[1], 10), im = parseInt(isoM[2], 10), id = parseInt(isoM[3], 10);
+    if (im >= 1 && im <= 12 && id >= 1 && id <= 31) {
+      return iy + '-' + ('0' + im).slice(-2) + '-' + ('0' + id).slice(-2);
+    }
+  }
+  var dmyM = /^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/.exec(s);
+  if (dmyM) {
+    var p1 = parseInt(dmyM[1], 10), p2 = parseInt(dmyM[2], 10), yr = parseInt(dmyM[3], 10);
+    var day = p1, mon = p2;
+    if (p2 > 12 && p1 <= 12) { day = p2; mon = p1; }
+    if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+      return yr + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
+    }
+  }
+  var dt = new Date(s);
+  if (!isNaN(dt.getTime())) {
+    return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
+  }
+  return '';
+}
+
+function formatDisplayDateFromIso_(iso, rawFallback) {
+  if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    var p = iso.split('-');
+    return p[2] + '-' + p[1] + '-' + p[0];
+  }
+  return String(rawFallback || '—');
+}
+
+function currentYearMonth_() {
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+}
+
+function currentMonthLabelMr_() {
+  var months = ['जानेवारी','फेब्रुवारी','मार्च','एप्रिल','मे','जून','जुलै','ऑगस्ट','सप्टेंबर','ऑक्टोबर','नोव्हेंबर','डिसेंबर'];
+  var d = new Date();
+  return (months[d.getMonth()] || '') + ' ' + d.getFullYear();
+}
+
+window._monthlyCertsState = window._monthlyCertsState || {
+  loading: false,
+  loadedAt: 0,
+  monthKey: '',
+  items: [],
+  counts: { LC: 0, BF: 0, AT: 0, all: 0 },
+  filter: 'ALL',
+  error: ''
+};
+
+function enrichCertItem_(item) {
+  var regNo = String(item.regNo || '').trim();
+  var firstName = String(item.firstName || '').trim();
+  var iyatta = String(item.iyatta || '').trim();
+  var tukdi = String(item.tukdi || '').trim();
+  var cached = regNo ? searchInCache(regNo) : null;
+  if (cached) {
+    if (!firstName) firstName = String(cached.firstName || '').trim();
+    if (!iyatta) iyatta = String(cached.iyatta || '').trim();
+    if (!tukdi) tukdi = String(cached.tukdi || '').trim();
+  }
+  var isoDate = parseFlexIsoDate_(item.date);
+  return {
+    type: String(item.type || '').trim().toUpperCase(),
+    serial: String(item.serial == null ? '' : item.serial).trim(),
+    date: String(item.date || '').trim(),
+    isoDate: isoDate,
+    displayDate: formatDisplayDateFromIso_(isoDate, item.date),
+    regNo: regNo,
+    firstName: firstName || '—',
+    iyatta: iyatta,
+    tukdi: tukdi,
+    detail: String(item.detail || '').trim()
+  };
+}
+
+function applyMonthlyCertsData_(rawList) {
+  var ym = currentYearMonth_();
+  var filtered = [];
+  var lc = 0, bf = 0, at = 0;
+  (rawList || []).forEach(function(raw) {
+    var item = enrichCertItem_(raw);
+    if (!item.isoDate || item.isoDate.slice(0, 7) !== ym) return;
+    filtered.push(item);
+    if (item.type === 'LC') lc++;
+    else if (item.type === 'BF') bf++;
+    else if (item.type === 'AT') at++;
+  });
+  filtered.sort(function(a, b) {
+    if (a.isoDate !== b.isoDate) return a.isoDate < b.isoDate ? 1 : -1;
+    var sa = parseInt(a.serial, 10), sb = parseInt(b.serial, 10);
+    if (!isNaN(sa) && !isNaN(sb) && sa !== sb) return sb - sa;
+    return a.serial < b.serial ? 1 : -1;
+  });
+  var st = window._monthlyCertsState;
+  st.monthKey = ym;
+  st.items = filtered;
+  st.counts = { LC: lc, BF: bf, AT: at, all: lc + bf + at };
+  st.loadedAt = Date.now();
+  st.error = '';
+  updateDashboardMonthCountsDOM_(st.counts.LC, st.counts.BF, st.counts.all);
+}
+
+function updateDashboardMonthCountsDOM_(monthLC, monthBF, monthTotal) {
+  var lcEl = document.getElementById('stat_monthLC');
+  var bfEl = document.getElementById('stat_monthBF');
+  var totEl = document.getElementById('stat_monthCerts');
+  if (lcEl && monthLC !== undefined && monthLC !== null) lcEl.textContent = monthLC;
+  if (bfEl && monthBF !== undefined && monthBF !== null) bfEl.textContent = monthBF;
+  if (totEl && monthTotal !== undefined && monthTotal !== null) totEl.textContent = monthTotal;
+}
+
+function fetchMonthlyCertsData(forceRefresh, onDone) {
+  var st = window._monthlyCertsState;
+  var cb = (typeof onDone === 'function') ? onDone : function() {};
+  var ym = currentYearMonth_();
+  if (!forceRefresh && st.loadedAt && st.monthKey === ym && (Date.now() - st.loadedAt) < 120000) {
+    cb(true, st);
+    return;
+  }
+  var url = getUrl();
+  if (!url) {
+    st.error = '⚠️ आधी Google Sheets URL Set करा.';
+    cb(false, st);
+    return;
+  }
+  if (st.loading) {
+    window._monthlyCertWaiters = window._monthlyCertWaiters || [];
+    window._monthlyCertWaiters.push(cb);
+    return;
+  }
+  st.loading = true;
+  st.error = '';
+  var fn = 'mcCb_' + Date.now();
+  window[fn] = function(r) {
+    delete window[fn];
+    st.loading = false;
+    var ok = !!(r && r.status === 'ok');
+    if (ok) {
+      applyMonthlyCertsData_(r.data || []);
+    } else {
+      st.error = '❌ ' + ((r && r.message) ? r.message : 'मासिक प्रमाणपत्र माहिती Load करता आली नाही.');
+    }
+    cb(ok, st);
+    var waiters = window._monthlyCertWaiters || [];
+    window._monthlyCertWaiters = [];
+    waiters.forEach(function(w) { try { w(ok, st); } catch (e) {} });
+  };
+  var s = document.createElement('script');
+  s.src = url + '?action=getAllCertificates&callback=' + fn + tokenQS() + (forceRefresh ? '&nocache=1' : '') + '&t=' + Date.now();
+  s.onerror = function() {
+    delete window[fn];
+    st.loading = false;
+    st.error = '❌ Network Error.';
+    cb(false, st);
+    var waiters = window._monthlyCertWaiters || [];
+    window._monthlyCertWaiters = [];
+    waiters.forEach(function(w) { try { w(false, st); } catch (e) {} });
+  };
+  document.head.appendChild(s);
+}
+
+function recordMonthlyCertSaved_(type, serial, regNo, firstName, iyatta, tukdi, dateRaw, detail) {
+  var t = String(type || '').trim().toUpperCase();
+  var lcEl = document.getElementById('stat_monthLC');
+  var bfEl = document.getElementById('stat_monthBF');
+  var totEl = document.getElementById('stat_monthCerts');
+  if (t === 'LC' && lcEl) lcEl.textContent = (parseInt(lcEl.textContent, 10) || 0) + 1;
+  if (t === 'BF' && bfEl) bfEl.textContent = (parseInt(bfEl.textContent, 10) || 0) + 1;
+  if (totEl) totEl.textContent = (parseInt(totEl.textContent, 10) || 0) + 1;
+
+  var st = window._monthlyCertsState;
+  var iso = parseFlexIsoDate_(dateRaw) || parseFlexIsoDate_(new Date().toISOString().slice(0, 10));
+  if (st && st.loadedAt && st.monthKey === currentYearMonth_()) {
+    var item = enrichCertItem_({
+      type: t,
+      serial: serial || '',
+      date: iso,
+      regNo: regNo || '',
+      firstName: firstName || '',
+      iyatta: iyatta || '',
+      tukdi: tukdi || '',
+      detail: detail || ''
+    });
+    var exists = st.items.some(function(x) {
+      return x.type === item.type && x.serial && item.serial && x.serial === item.serial && x.regNo === item.regNo;
+    });
+    if (!exists) {
+      st.items.unshift(item);
+      if (t === 'LC') st.counts.LC++;
+      else if (t === 'BF') st.counts.BF++;
+      else if (t === 'AT') st.counts.AT++;
+      st.counts.all = st.counts.LC + st.counts.BF + st.counts.AT;
+    }
+  } else if (st) {
+    st.loadedAt = 0;
+  }
+}
+
+function openMonthlyCertModal(filterType) {
+  var modal = document.getElementById('monthlyCertModal');
+  if (!modal) return;
+  var st = window._monthlyCertsState;
+  st.filter = (filterType === 'LC' || filterType === 'BF' || filterType === 'AT') ? filterType : 'ALL';
+  var searchEl = document.getElementById('mcSearchInput');
+  if (searchEl) searchEl.value = '';
+  modal.style.display = 'flex';
+  renderMonthlyCertModalHeader_();
+  renderMonthlyCertModalFilters_();
+  renderMonthlyCertModalList();
+  var needFetch = !st.loadedAt || st.monthKey !== currentYearMonth_();
+  if (needFetch) {
+    setMonthlyCertModalStatus_('⏳ या महिन्यातील प्रमाणपत्रांची यादी Load होत आहे...', false);
+    fetchMonthlyCertsData(false, function(ok, cur) {
+      setMonthlyCertModalStatus_(ok ? '' : cur.error, !ok);
+      renderMonthlyCertModalHeader_();
+      renderMonthlyCertModalFilters_();
+      renderMonthlyCertModalList();
+    });
+  } else {
+    setMonthlyCertModalStatus_('', false);
+  }
+}
+
+function closeMonthlyCertModal() {
+  var modal = document.getElementById('monthlyCertModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function refreshMonthlyCertModal() {
+  setMonthlyCertModalStatus_('🔄 ताजी माहिती Load होत आहे...', false);
+  fetchMonthlyCertsData(true, function(ok, st) {
+    setMonthlyCertModalStatus_(ok ? '' : st.error, !ok);
+    renderMonthlyCertModalHeader_();
+    renderMonthlyCertModalFilters_();
+    renderMonthlyCertModalList();
+  });
+}
+
+function setMonthlyCertFilter(filterType) {
+  window._monthlyCertsState.filter = filterType || 'ALL';
+  renderMonthlyCertModalHeader_();
+  renderMonthlyCertModalFilters_();
+  renderMonthlyCertModalList();
+}
+
+function setMonthlyCertModalStatus_(msg, isErr) {
+  var el = document.getElementById('mcModalStatus');
+  if (!el) return;
+  if (!msg) { el.style.display = 'none'; el.textContent = ''; el.className = 'mc-status'; return; }
+  el.style.display = 'block';
+  el.textContent = msg;
+  el.className = isErr ? 'mc-status err' : 'mc-status';
+}
+
+function renderMonthlyCertModalHeader_() {
+  var titleEl = document.getElementById('mcModalTitle');
+  var subEl = document.getElementById('mcModalSub');
+  var st = window._monthlyCertsState;
+  var titleMap = {
+    LC: '📋 या महिन्यातील LC यादी',
+    BF: '📄 या महिन्यातील बोनाफाईड यादी',
+    AT: '✅ या महिन्यातील उपस्थिती प्रमाणपत्र यादी',
+    ALL: '🏅 या महिन्यातील सर्व प्रमाणपत्रे'
+  };
+  if (titleEl) titleEl.textContent = titleMap[st.filter] || titleMap.ALL;
+  if (subEl) subEl.textContent = currentMonthLabelMr_() + '  •  एकूण: ' + st.counts.all + ' (LC: ' + st.counts.LC + ' | बोनाफाईड: ' + st.counts.BF + ' | उपस्थिती: ' + st.counts.AT + ')';
+}
+
+function renderMonthlyCertModalFilters_() {
+  var wrap = document.getElementById('mcFilterChips');
+  if (!wrap) return;
+  var st = window._monthlyCertsState;
+  var tabs = [
+    { key: 'ALL', label: 'सर्व (' + st.counts.all + ')' },
+    { key: 'LC', label: 'LC (' + st.counts.LC + ')' },
+    { key: 'BF', label: 'बोनाफाईड (' + st.counts.BF + ')' },
+    { key: 'AT', label: 'उपस्थिती (' + st.counts.AT + ')' }
+  ];
+  wrap.innerHTML = tabs.map(function(t) {
+    var cls = 'mc-chip' + (st.filter === t.key ? ' active' : '');
+    return '<button type="button" class="' + cls + '" onclick="setMonthlyCertFilter(\'' + t.key + '\')">' + t.label + '</button>';
+  }).join('');
+}
+
+function renderMonthlyCertModalList() {
+  var body = document.getElementById('mcModalBody');
+  if (!body) return;
+  var st = window._monthlyCertsState;
+  if (st.loading && !st.items.length) {
+    body.innerHTML = '<div class="mc-empty">⏳ यादी Load होत आहे...</div>';
+    return;
+  }
+  var q = ((document.getElementById('mcSearchInput') || {}).value || '').trim().toLowerCase();
+  var list = (st.items || []).filter(function(item) {
+    if (st.filter !== 'ALL' && item.type !== st.filter) return false;
+    if (!q) return true;
+    var hay = (item.firstName + ' ' + item.regNo + ' ' + item.iyatta + ' ' + item.tukdi + ' ' + item.serial + ' ' + item.detail).toLowerCase();
+    return hay.indexOf(q) !== -1;
+  });
+  if (!list.length) {
+    body.innerHTML = '<div class="mc-empty">📭 या महिन्यात निवडलेल्या प्रकारातील एकही नोंद सापडली नाही.</div>';
+    return;
+  }
+  body.innerHTML = list.map(function(item) {
+    var badgeCls = item.type === 'LC' ? 'mc-badge-lc' : (item.type === 'BF' ? 'mc-badge-bf' : 'mc-badge-at');
+    var typeLabel = item.type === 'LC' ? 'LC' : (item.type === 'BF' ? 'बोनाफाईड' : 'उपस्थिती');
+    var clsTxt = item.iyatta ? ('इयत्ता ' + item.iyatta + (item.tukdi ? ' - ' + item.tukdi : '')) : '';
+    var metaParts = [];
+    if (item.regNo) metaParts.push('Reg No: ' + escRpHtml(item.regNo));
+    if (clsTxt) metaParts.push(escRpHtml(clsTxt));
+    if (item.detail) metaParts.push(escRpHtml(item.detail));
+    var serialTxt = item.serial ? ('क्र. ' + escRpHtml(item.serial)) : '';
+    var safeReg = JSON.stringify(item.regNo || '');
+    return '<button type="button" class="mc-item" onclick=\'openStudentFromMonthlyCert(' + safeReg.replace(/'/g, "\\'") + ')\'>'
+      + '<div class="mc-item-main">'
+      + '  <div class="mc-item-top">'
+      + '    <span class="mc-badge ' + badgeCls + '">' + typeLabel + '</span>'
+      + (serialTxt ? '    <span class="mc-serial">' + serialTxt + '</span>' : '')
+      + '    <span class="mc-date">📅 ' + escRpHtml(item.displayDate) + '</span>'
+      + '  </div>'
+      + '  <div class="mc-name">' + escRpHtml(item.firstName) + '</div>'
+      + '  <div class="mc-meta">' + (metaParts.join('  •  ') || '—') + '</div>'
+      + '</div>'
+      + '<div class="mc-action">' + (item.regNo ? 'प्रोफाइल पहा ›' : '') + '</div>'
+      + '</button>';
+  }).join('');
+}
+
+function openStudentFromMonthlyCert(regNo) {
+  var key = String(regNo || '').trim();
+  closeMonthlyCertModal();
+  if (!key) return;
+  if (typeof canUsePage === 'function' && !canUsePage('profile')) return;
+  showPage('profile', document.querySelector('.navbtn[data-page="profile"]'));
+  setTimeout(function() {
+    var box = document.getElementById('prof_key');
+    if (box) box.value = key;
+    loadStudentProfile(key);
+  }, 150);
+}
+
+window.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    var modal = document.getElementById('monthlyCertModal');
+    if (modal && modal.style.display !== 'none') closeMonthlyCertModal();
+  }
+});
+
 function loadDashboardStats(done) {
   var url = getUrl();
   var fin = (typeof done === 'function') ? done : function() {};
@@ -3696,14 +4080,44 @@ function loadDashboardStats(done) {
   window[cb] = function(r) {
     delete window[cb]; fin();
     if (r && r.status === 'ok') {
-      document.getElementById('stat_totalStudents').textContent = r.totalStudents || 0;
-      document.getElementById('stat_todayLC').textContent = r.todayLC || 0;
-      document.getElementById('stat_todayBF').textContent = r.todayBF || 0;
-      document.getElementById('stat_monthCerts').textContent = r.monthCerts || 0;
+      var totalStudents = Number(r.totalStudents) || 0;
+      document.getElementById('stat_totalStudents').textContent = totalStudents;
+
+      var hasBoysGirls = (r.totalBoys !== undefined || r.totalGirls !== undefined);
+      var boys = Number(r.totalBoys) || 0;
+      var girls = Number(r.totalGirls) || 0;
+      if (hasBoysGirls && (boys > 0 || girls > 0 || totalStudents === 0)) {
+        document.getElementById('stat_totalBoys').textContent = boys;
+        document.getElementById('stat_totalGirls').textContent = girls;
+        window._dashGenderPopulated = true;
+      } else if (studentCache.loaded && studentCache.data.length > 0) {
+        var cBoys = 0, cGirls = 0;
+        studentCache.data.forEach(function(st) {
+          var kind = classifyGenderClient_(st.gender);
+          if (kind === 'Male') cBoys++;
+          else if (kind === 'Female') cGirls++;
+        });
+        if (cBoys > 0 || cGirls > 0) {
+          document.getElementById('stat_totalBoys').textContent = cBoys;
+          document.getElementById('stat_totalGirls').textContent = cGirls;
+          window._dashGenderPopulated = true;
+        }
+      }
+
+      var hasMonthlyBreakdown = (r.monthLC !== undefined && r.monthBF !== undefined);
+      var monthLC = hasMonthlyBreakdown ? (Number(r.monthLC) || 0) : 0;
+      var monthBF = hasMonthlyBreakdown ? (Number(r.monthBF) || 0) : 0;
+      var monthCerts = Number(r.monthCerts) || (monthLC + monthBF + (Number(r.monthAT) || 0));
+      updateDashboardMonthCountsDOM_(monthLC, monthBF, monthCerts);
+
       renderClassChart(r.classCounts || {});
       if (loading) loading.style.display = 'none';
       if (cards) cards.style.display = 'grid';
       if (chartPanel) chartPanel.style.display = 'block';
+
+      if (!hasMonthlyBreakdown || (monthLC === 0 && monthBF === 0)) {
+        fetchMonthlyCertsData(false);
+      }
     } else {
       if (loading) loading.textContent = '❌ आकडेवारी Load करता आली नाही: ' + (r && r.message ? r.message : 'Unknown error');
     }
@@ -3734,7 +4148,7 @@ function renderClassChart(classCounts) {
 // ===== STUDENT PROFILE PAGE (V19.13) =====
 function loadStudentProfile(prefillKey) {
   var keyBox = document.getElementById('prof_key');
-  var key = (prefillKey !== undefined && prefillKey !== null) ? String(prefillKey) : (keyBox ? keyBox.value.trim() : '');
+  var key = (prefillKey !== undefined && prefillKey !== null) ? String(prefillKey).trim() : (keyBox ? keyBox.value.trim() : '');
   if (keyBox && prefillKey !== undefined) keyBox.value = key;
   var empty = document.getElementById('profile_empty');
   var content = document.getElementById('profile_content');
@@ -3743,12 +4157,31 @@ function loadStudentProfile(prefillKey) {
     if (content) content.style.display = 'none';
     return;
   }
-  // प्रथम स्थानिक Cache मधून शोधा (instant); न मिळाल्यास आवश्यक असल्यास Load Students करायला सांगा
+  if (!studentCache.loaded) {
+    try { loadCacheFromStorage(); } catch (e) {}
+  }
+  // प्रथम स्थानिक Cache मधून शोधा (instant); न मिळाल्यास थेट सर्व्हरवरून एक विद्यार्थी आणा
   var d = searchInCache(key);
   if (!d) {
+    if (getUrl() && typeof doSearch === 'function') {
+      if (empty) { empty.style.display = 'block'; empty.textContent = '⏳ "' + key + '" साठी Profile माहिती Load होत आहे...'; }
+      if (content) content.style.display = 'none';
+      doSearch(key, function(res) {
+        if (res && res.status === 'ok' && res.data) {
+          renderStudentProfile(res.data);
+        } else {
+          if (empty) {
+            empty.style.display = 'block';
+            empty.textContent = '😕 "' + key + '" साठी विद्यार्थी सापडला नाही. आधी वरील "⚡ सर्व Load करा" बटणाने विद्यार्थी माहिती Load केली आहे का ते तपासा.';
+          }
+          if (content) content.style.display = 'none';
+        }
+      });
+      return;
+    }
     if (empty) {
       empty.style.display = 'block';
-      empty.textContent = '😕 "' + key + '" साठी विद्यार्थी सापडला नाही. आधी वरील "⚡ बल्क Load करा" बटणाने विद्यार्थी माहिती Load केली आहे का ते तपासा.';
+      empty.textContent = '😕 "' + key + '" साठी विद्यार्थी सापडला नाही. आधी वरील "⚡ सर्व Load करा" बटणाने विद्यार्थी माहिती Load केली आहे का ते तपासा.';
     }
     if (content) content.style.display = 'none';
     return;
@@ -5246,13 +5679,15 @@ function renderBarList(containerId, counts) {
 function renderAnalytics(r) {
   renderBarList('anaAdmissions', r.admissionsByYear || {});
 
-  var gData = r.genderCounts || {};
-  var girls = gData['Female'] || 0;
-  var boys = gData['Male'] || 0;
+  var counts = countGenderFromMap_(r.genderCounts || {});
+  var girls = counts.girls;
+  var boys = counts.boys;
   var gEl = document.getElementById('stat_totalGirls');
   var bEl = document.getElementById('stat_totalBoys');
-  if (gEl) gEl.textContent = girls;
-  if (bEl) bEl.textContent = boys;
+  if (boys > 0 || girls > 0 || !window._dashGenderPopulated) {
+    if (gEl && (girls > 0 || !window._dashGenderPopulated)) gEl.textContent = girls;
+    if (bEl && (boys > 0 || !window._dashGenderPopulated)) bEl.textContent = boys;
+  }
 }
 
 

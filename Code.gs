@@ -13,8 +13,22 @@ var LC_HEADERS = [
   "Admission Date","Admission Class","Leave Date","Leave Class","Class Start Date",
   "LC No","LC Date","Conduct","Progress","Stxt75","Stxt76","Remarks",
   "Medium","Next School","LC Count","Fee Status","Stxt60","Stxt61",
-  "Stxt62","Stxt63","Stxt67","Stxt68","Stxt69","Stxt70","Nationality Type"
+  "Stxt62","Stxt63","Stxt67","Stxt68","Stxt69","Stxt70","Nationality Type",
+  "Approved By","Approved Role","Approved At","Issued By"
 ];
+var LC_REQUEST_HEADERS = [
+  "RequestId","Timestamp","CreatedBy","CreatedRole","RegNo","StudentId",
+  "FullName","Iyatta","Tukdi","Status","ApprovedBy","ApprovedRole","ApprovedAt",
+  "ApprovalRemark","IssuedSerial","IssuedAt","IssuedBy","PayloadJson"
+];
+function isMasterOrClerk_(r) {
+  var k = normRole_(r);
+  return k === "super" || k === "master" || k === "cert";
+}
+function canApproveLcRole_(r) {
+  var k = normRole_(r);
+  return k === "super" || k === "master" || k === "teacher";
+}
 var BF_HEADERS = [
   "Timestamp","Serial No","Student ID","Full Name",
   "DOB","DOB Words","Class","Tukdi","Religion","Caste","Nationality",
@@ -220,6 +234,9 @@ function doGetCore_(e) {
   if (p.action === "getLCByReg") {            // V19.59 — LC Sheet मधून त्या Reg No ची शेवटची LC नोंद (फक्त वाचन)
     return doGetLCByReg(p, cb);
   }
+  if (p.action === "getLcRequests") {
+    return doGetLcRequests(p, cb);
+  }
   if (p.action === "getArchiveHealth") {      // V19.57 — Archive आरोग्य तपासणी (super/master, फक्त वाचन)
     return doGetArchiveHealth(p, cb);
   }
@@ -327,6 +344,7 @@ function doGetCore_(e) {
       p.action === "saveEarlyLeave" || p.action === "markEarlyLeaveOut" || p.action === "shrinkSheets" || p.action === "rebuildFeesSummary" ||
       p.action === "startNewYear" || p.action === "archiveYear" || p.action === "backupArchiveFile" ||
       p.action === "applyStaffLeave" || p.action === "reviewStaffLeave" || p.action === "deleteStaffLeave" ||
+      p.action === "saveLcRequest" || p.action === "reviewLcRequest" || p.action === "issueLcFromRequest" ||
       p.action === "provisionStaffUsers" || p.action === "enableAuthEnforcement" || p.action === "disableAuthEnforcement" ||
       p.action === "hashAllPasswords" || p.action === "revokeAllSessions") {
     return handleAction(p, cb);
@@ -401,19 +419,41 @@ function handleAction(d, cb) {
       recordStudentDelta_(deltaRegs);
       try { auditStudentChange_(auditOld, row, d, action); } catch (eAu) {}         // Audit अपयशाने मूळ Save कधीही अडत नाही
     } else if (action === "save_lc" || action === "update_lc" || action === "upsert_lc") {
+      var lcRole = normRole_(d.requesterRole);
+      if (lcRole === "cert") {
+        return wrap(cb, {
+          status: "error",
+          code: "approval_required",
+          message: "लिपिक (Certificate User) यांना थेट LC क्रमांक काढता येत नाही. कृपया प्रथम माहिती Save करून Super Master / Master / वर्गशिक्षकांची परवानगी घ्या आणि त्यानंतर 'Issue LC' दाबा."
+        });
+      }
+      if (d._authed && lcRole !== "super" && lcRole !== "master") {
+        return wrap(cb, {status:"error", code:"forbidden", message:"थेट LC काढण्याचा अधिकार फक्त Super / Master ला आहे."});
+      }
       var sh = getOrCreateSheet("LC", LC_HEADERS);
       // ✅ सदैव नवीन row — प्रत्येक LC ला स्वतंत्र serial नंबर
       var rowToWrite = 0;
       var lcSerial = getNextSerial(sh);
+      var appBy = d.approvedBy || d.requesterUser || lcRole || "";
+      var appRole = d.approvedRole || lcRole || "";
+      var appAt = d.approvedAt || istTimestamp_();
+      var issBy = d.requesterUser || lcRole || "";
       var row = [istTimestamp_(),
         lcSerial,d.stxt1,d.firstName,d.gender,d.dob,d.dobWords,
         d.iyatta,d.religion,d.caste,d.nationality,d.motherTongue,
         d.admissionDate,d.admissionClass,d.lcLeaveDate,d.lcLeaveClass,d.classStartDate,
         d.lcNo,d.lcDate,d.conduct,d.progress,d.stxt75,d.stxt76,d.remarks,
         d.medium,d.nextSchool,d.lcCount,d.feeStatus,
-        d.stxt60,d.stxt61,d.stxt62,d.stxt63,d.stxt67,d.stxt68,d.stxt69,d.stxt70,d.nationalityType];
+        d.stxt60,d.stxt61,d.stxt62,d.stxt63,d.stxt67,d.stxt68,d.stxt69,d.stxt70,d.nationalityType,
+        appBy,appRole,appAt,issBy];
       result = writeRow(sh, rowToWrite, row);
       result.serial = lcSerial;
+    } else if (action === "saveLcRequest") {
+      result = doSaveLcRequest(d);
+    } else if (action === "reviewLcRequest") {
+      result = doReviewLcRequest(d);
+    } else if (action === "issueLcFromRequest") {
+      result = doIssueLcFromRequest(d);
     } else if (action === "save_bf" || action === "upsert_bf") {
       var sh = getOrCreateSheet("Bonafide", BF_HEADERS);
       // ✅ सदैव नवीन row — प्रत्येक Bonafide ला स्वतंत्र serial नंबर
@@ -513,6 +553,7 @@ function handleAction(d, cb) {
       invalidateRosterCache_();
     }
     if (action === "save_lc" || action === "update_lc" || action === "upsert_lc" ||
+        action === "saveLcRequest" || action === "reviewLcRequest" || action === "issueLcFromRequest" ||
         action === "save_bf" || action === "upsert_bf" ||
         action === "save_at" || action === "upsert_at") {
       invalidateDashCache_();
@@ -522,6 +563,7 @@ function handleAction(d, cb) {
       message: (result && result.message) ? result.message : "",
       oldIyatta:result.oldIyatta||"", oldTukdi:result.oldTukdi||"",
       oldTotalFee:result.oldTotalFee||0, newTotalFee:result.newTotalFee||0,
+      request: (result && result.extra && result.extra.request) ? result.extra.request : (result && result.request ? result.request : null),
       extra: result.extra || null};
     if (reqKey) { try { CacheService.getScriptCache().put(reqKey, JSON.stringify(okResp), 21600); } catch (eRq2) {} }
     return wrap(cb, okResp);
@@ -700,6 +742,7 @@ function doGetDashboardStats(p, cb) {
     var bfCounts = countTodayAndMonth("Bonafide", 13);
     var atCounts = countTodayAndMonth("Attendance", 10);
     var monthCerts = lcCounts.month + bfCounts.month + atCounts.month;
+    var lcReqSummary = countLcRequestStats_("", "");
 
     var out = {
       status:"ok",
@@ -712,6 +755,8 @@ function doGetDashboardStats(p, cb) {
       monthBF: bfCounts.month,
       monthAT: atCounts.month,
       monthCerts: monthCerts,
+      pendingLcRequestsCount: lcReqSummary.pending,
+      approvedLcRequestsCount: lcReqSummary.approved,
       classCounts: classCounts
     };
     cachePutBig_(statsKey, out, 300);
@@ -745,7 +790,7 @@ function doGetStudentHistory(p, cb) {
         });
       }
     }
-    scan("LC", "LC", 18, function(r){ return "LC No: " + (r[17]||"—"); });
+    scan("LC", "LC", 18, function(r){ return "LC No: " + (r[17]||"—") + (r[37] ? " • मंजुरी: " + r[37] : ""); });
     scan("Bonafide", "BF", 12, function(r){ return "Purpose: " + (r[13]||"—"); });
     scan("Attendance", "AT", 9, function(r){ return "Purpose: " + (r[10]||"—"); });
 
@@ -782,7 +827,7 @@ function doGetAllCertificates(p, cb) {
         });
       }
     }
-    scan("LC", "LC", 18, 7, -1, function(r){ return "LC No: " + (r[17]||"—"); });
+    scan("LC", "LC", 18, 7, -1, function(r){ return "LC No: " + (r[17]||"—") + (r[37] ? " • मंजुरी: " + r[37] : ""); });
     scan("Bonafide", "BF", 12, 6, 7, function(r){ return "Purpose: " + (r[13]||"—"); });
     scan("Attendance", "AT", 9, 6, 7, function(r){ return "Purpose: " + (r[10]||"—"); });
 
@@ -985,6 +1030,12 @@ function doVerifyPage(p, cb) {
             var issueVal = (issueIdx >= 0 && rows[i].length > issueIdx) ? rows[i][issueIdx] : null;
             found = { serial:String(rows[i][1]||""), regNo:String(rows[i][2]||""), firstName:String(rows[i][3]||""),
               iyatta:String(rows[i][6]||""), date:resolveCertDateIso_(rows[i][0], issueVal) || fmt(rows[i][0]) };
+            if (type === "LC" && rows[i].length > 37 && rows[i][37]) {
+              found.approvedBy = String(rows[i][37] || "");
+              found.approvedRole = String(rows[i][38] || "");
+              found.approvedAt = String(rows[i][39] || "");
+              found.issuedBy = String(rows[i][40] || "");
+            }
             break;
           }
         }
@@ -1351,8 +1402,8 @@ function doGetAttendance(p, cb) {
 
 // ----- Notices (posted by Super Master / Master, visible to Class Teachers) -----
 function doSaveNotice(d) {
-  if (d.requesterRole !== "super" && d.requesterRole !== "master") {
-    return {status:"error", message:"सूचना पोस्ट करण्याचा अधिकार फक्त Super Master / Master User ला आहे."};
+  if (!isMasterOrClerk_(d.requesterRole)) {
+    return {status:"error", message:"सूचना पोस्ट करण्याचा अधिकार फक्त Super Master / Master / लिपिक (Certificate User) यांना आहे."};
   }
   try {
     var sh = getOrCreateSheet("Notices", NOTICE_HEADERS);
@@ -1499,7 +1550,7 @@ function doSaveTransport(d) {
 function feeAccessErr_(p, regNo) {
   if (!p._authed) return "";
   var r = p.requesterRole;
-  if (r === "super" || r === "master") return "";
+  if (isMasterOrClerk_(r)) return "";
   if (r === "teacher") {
     var tc = scholarClassOf_(p._tClass);
     if (!tc.iyatta) return "तुमच्या User ला वर्ग नेमलेला नाही — Master कडून Users मध्ये वर्ग भरून घ्या.";
@@ -1509,7 +1560,7 @@ function feeAccessErr_(p, regNo) {
     if (String(st.iyatta || "").trim() !== tc.iyatta || (tc.tukdi && String(st.tukdi || "").trim() !== tc.tukdi)) return "हा विद्यार्थी आपल्या वर्गाचा नाही.";
     return "";
   }
-  return "फी/प्रवास माहिती पाहण्याचा अधिकार Super / Master / वर्ग शिक्षकाला आहे.";
+  return "फी/प्रवास माहिती पाहण्याचा अधिकार Super / Master / लिपिक / वर्ग शिक्षकाला आहे.";
 }
 // Profile वर्ष-dropdown साठी: चालू + Archive + मुख्य फाइलमधील वर्षे (फक्त नावे — कोणतीही Sheet/Archive फाइल उघडत नाही)
 function feeYearList_() {
@@ -1566,7 +1617,7 @@ function doGetTransport(p, cb) {
 // =====================================================================
 function archAuth_(p) {
   if (!p._authed) return "📦 Archive स्क्रीनसाठी Token सह Login आवश्यक आहे — कृपया पुन्हा Login करा.";
-  if (p.requesterRole !== "super" && p.requesterRole !== "master") return "📦 Archive स्क्रीनचा अधिकार फक्त Super / Master ला आहे.";
+  if (!isMasterOrClerk_(p.requesterRole)) return "📦 Archive स्क्रीनचा अधिकार फक्त Super / Master / लिपिक यांना आहे.";
   return "";
 }
 // फक्त वाचन: कधीही Sheet तयार करत नाही. परत: {sh, from, err}
@@ -1667,7 +1718,7 @@ function doGetArchiveReport(p, cb) {
 function hsAuth_(p, regNo) {
   if (!p._authed) return "📚 इतिहासासाठी Token सह Login आवश्यक आहे — कृपया पुन्हा Login करा.";
   var r = p.requesterRole;
-  if (r === "super" || r === "master") return "";
+  if (isMasterOrClerk_(r)) return "";
   if (r === "teacher") {
     var tc = scholarClassOf_(p._tClass);
     if (!tc.iyatta) return "तुमच्या User ला वर्ग नेमलेला नाही — Master कडून Users मध्ये वर्ग भरून घ्या.";
@@ -1675,7 +1726,7 @@ function hsAuth_(p, regNo) {
     if (!st || String(st.iyatta || "").trim() !== tc.iyatta || (tc.tukdi && String(st.tukdi || "").trim() !== tc.tukdi)) return "हा विद्यार्थी आपल्या वर्गाचा नाही.";
     return "";
   }
-  return "सर्व वर्षांचा इतिहास पाहण्याचा अधिकार Super / Master / वर्ग शिक्षकाला आहे.";
+  return "सर्व वर्षांचा इतिहास पाहण्याचा अधिकार Super / Master / लिपिक / वर्ग शिक्षकाला आहे.";
 }
 function hsP2_(n) { return ("0" + n).slice(-2); }
 function hsPassedOut_(regNo) {
@@ -1952,7 +2003,7 @@ function doGetArchiveHealth(p, cb) {
 function lcCellText_(v) { return (v === null || v === undefined) ? "" : (fmt(v) || "").toString().trim(); }
 function doGetLCByReg(p, cb) {
   try {
-    if (p._authed && p.requesterRole !== "super" && p.requesterRole !== "master") return wrap(cb, {status: "error", code: "forbidden", message: "LC माहिती पाहण्याचा अधिकार Super / Master ला आहे."});
+    if (p._authed && !isMasterOrClerk_(p.requesterRole)) return wrap(cb, {status: "error", code: "forbidden", message: "LC माहिती पाहण्याचा अधिकार Super / Master / लिपिक यांना आहे."});
     var keys = [], seen = {};
     [p.regNo, p.studentId].forEach(function(k) { k = (k || "").toString().trim(); if (k && !seen[k.toLowerCase()]) { seen[k.toLowerCase()] = 1; keys.push(k); } });
     if (!keys.length) return wrap(cb, {status: "error", message: "Reg No आवश्यक आहे."});
@@ -1966,10 +2017,483 @@ function doGetLCByReg(p, cb) {
     var data = {admissionDate: t(r[12]), admissionClass: t(r[13]), lcLeaveDate: t(r[14]), lcLeaveClass: t(r[15]), classStartDate: t(r[16]),
       lcNo: t(r[17]), lcDate: t(r[18]), conduct: t(r[19]), progress: t(r[20]), stxt75: t(r[21]), stxt76: t(r[22]), remarks: t(r[23]),
       medium: t(r[24]), nextSchool: t(r[25]), lcCount: t(r[26]), feeStatus: t(r[27]),
-      stxt60: t(r[28]), stxt61: t(r[29]), stxt62: t(r[30]), stxt63: t(r[31]), stxt67: t(r[32]), stxt68: t(r[33]), stxt69: t(r[34]), stxt70: t(r[35]), nationalityType: t(r[36])};
+      stxt60: t(r[28]), stxt61: t(r[29]), stxt62: t(r[30]), stxt63: t(r[31]), stxt67: t(r[32]), stxt68: t(r[33]), stxt69: t(r[34]), stxt70: t(r[35]), nationalityType: t(r[36]),
+      approvedBy: t(r[37]), approvedRole: t(r[38]), approvedAt: t(r[39]), issuedBy: t(r[40])};
     return wrap(cb, {status: "ok", found: true, count: all.length, serial: t(r[1]), timestamp: t(r[0]), data: data});
   } catch (err) {
     return wrap(cb, {status: "error", message: err.toString()});
+  }
+}
+
+// =====================================================================
+// ===== LC APPROVAL WORKFLOW (लिपिक Save → Super / Master / वर्गशिक्षक Approval → Issue LC) =====
+// =====================================================================
+function getLcRequestSheet_(create) {
+  if (create) return getOrCreateSheet("LC_Requests", LC_REQUEST_HEADERS);
+  return SpreadsheetApp.getActiveSpreadsheet().getSheetByName("LC_Requests");
+}
+
+function countLcRequestStats_(iyatta, tukdi) {
+  var pending = 0, approved = 0;
+  try {
+    var sh = getLcRequestSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return {pending: 0, approved: 0};
+    var rows = sh.getRange(2, 1, sh.getLastRow() - 1, LC_REQUEST_HEADERS.length).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r[0]) continue;
+      if (iyatta && String(r[7] || "").trim() !== iyatta) continue;
+      if (tukdi && String(r[8] || "").trim() !== tukdi) continue;
+      var st = String(r[9] || "").trim().toLowerCase();
+      if (st === "pending") pending++;
+      else if (st === "approved") approved++;
+    }
+  } catch (e) {}
+  return {pending: pending, approved: approved};
+}
+
+function lcRequestRowToObj_(r) {
+  var formObj = {};
+  try {
+    var rawJson = (r[17] || "").toString().trim();
+    if (rawJson) formObj = JSON.parse(rawJson);
+  } catch (e) {}
+  return {
+    requestId: String(r[0] || ""),
+    timestamp: String(r[1] || ""),
+    createdBy: String(r[2] || ""),
+    createdRole: String(r[3] || ""),
+    regNo: String(r[4] || ""),
+    studentId: String(r[5] || ""),
+    fullName: String(r[6] || ""),
+    iyatta: String(r[7] || ""),
+    tukdi: String(r[8] || ""),
+    status: String(r[9] || "Pending"),
+    approvedBy: String(r[10] || ""),
+    approvedRole: String(r[11] || ""),
+    approvedAt: String(r[12] || ""),
+    approvalRemark: String(r[13] || ""),
+    issuedSerial: String(r[14] || ""),
+    issuedAt: String(r[15] || ""),
+    issuedBy: String(r[16] || ""),
+    form: formObj
+  };
+}
+
+function resolveStudentClassForLc_(regNo, studentId, fallbackIyatta, fallbackTukdi, fallbackName) {
+  var out = {
+    iyatta: String(fallbackIyatta || "").trim(),
+    tukdi: String(fallbackTukdi || "").trim(),
+    fullName: String(fallbackName || "").trim(),
+    regNo: String(regNo || "").trim(),
+    studentId: String(studentId || "").trim()
+  };
+  try {
+    var list = getRosterCached_("", "", false).data || [];
+    var rKey = out.regNo.toLowerCase();
+    var sKey = out.studentId.toLowerCase();
+    for (var i = 0; i < list.length; i++) {
+      var st = list[i];
+      var sr = String(st.regNo || "").trim().toLowerCase();
+      var ss = String(st.studentId || "").trim().toLowerCase();
+      if ((rKey && sr === rKey) || (sKey && ss === sKey)) {
+        if (st.iyatta) out.iyatta = String(st.iyatta).trim();
+        if (st.tukdi !== undefined && st.tukdi !== null && String(st.tukdi).trim() !== "") out.tukdi = String(st.tukdi).trim();
+        if (st.fullName) out.fullName = String(st.fullName).trim();
+        if (st.regNo) out.regNo = String(st.regNo).trim();
+        if (st.studentId) out.studentId = String(st.studentId).trim();
+        break;
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+
+function resolveUserDisplayName_(username) {
+  var u = String(username || "").trim();
+  if (!u) return "";
+  try {
+    var uSh = getUsersSheet();
+    if (uSh && uSh.getLastRow() > 1) {
+      var rows = uSh.getRange(2, 1, uSh.getLastRow() - 1, 5).getValues();
+      for (var i = 0; i < rows.length; i++) {
+        if (String(rows[i][0] || "").trim().toLowerCase() === u.toLowerCase()) {
+          var lbl = String(rows[i][3] || "").trim();
+          return lbl ? (lbl + " (" + u + ")") : u;
+        }
+      }
+    }
+  } catch (e) {}
+  return u;
+}
+
+function doSaveLcRequest(d) {
+  var role = normRole_(d.requesterRole);
+  if (d._authed && !isMasterOrClerk_(role)) {
+    return {status:"error", code:"forbidden", message:"LC विनंती जतन करण्याचा अधिकार Super / Master / लिपिक (Certificate User) यांना आहे."};
+  }
+  var payload = {};
+  if (d.payloadJson) {
+    try { payload = JSON.parse(d.payloadJson); } catch (e) { payload = {}; }
+  }
+  var regNo = String(d.stxt1 || d.regNo || payload.stxt1 || payload.regNo || "").trim();
+  var studentId = String(d.studentId || payload.studentId || "").trim();
+  var fullName = String(d.firstName || d.fullName || payload.firstName || payload.fullName || "").trim();
+  if (!fullName) {
+    return {status:"error", message:"विद्यार्थ्याचे संपूर्ण नाव आवश्यक आहे."};
+  }
+  var mergedForm = {
+    stxt1: regNo,
+    studentId: studentId,
+    firstName: fullName,
+    gender: String(d.gender || payload.gender || ""),
+    dob: String(d.dob || payload.dob || ""),
+    dobWords: String(d.dobWords || payload.dobWords || ""),
+    iyatta: String(d.iyatta || payload.iyatta || ""),
+    tukdi: String(d.tukdi || payload.tukdi || ""),
+    religion: String(d.religion || payload.religion || ""),
+    caste: String(d.caste || payload.caste || ""),
+    subcaste: String(d.subcaste || payload.subcaste || ""),
+    motherName: String(d.motherName || payload.motherName || ""),
+    birthPlace: String(d.birthPlace || payload.birthPlace || ""),
+    prevSchool: String(d.prevSchool || payload.prevSchool || ""),
+    aadhar: String(d.aadhar || payload.aadhar || ""),
+    pen: String(d.pen || payload.pen || ""),
+    bookNo: String(d.bookNo || payload.bookNo || ""),
+    nationality: String(d.nationality || payload.nationality || "भारतीय"),
+    motherTongue: String(d.motherTongue || payload.motherTongue || "मराठी"),
+    admissionDate: String(d.admissionDate || payload.admissionDate || ""),
+    admissionClass: String(d.admissionClass || payload.admissionClass || ""),
+    lcLeaveDate: String(d.lcLeaveDate || payload.lcLeaveDate || ""),
+    lcLeaveClass: String(d.lcLeaveClass || payload.lcLeaveClass || ""),
+    classStartDate: String(d.classStartDate || payload.classStartDate || ""),
+    lcDate: String(d.lcDate || payload.lcDate || ""),
+    conduct: String(d.conduct || payload.conduct || "चांगली"),
+    progress: String(d.progress || payload.progress || "चांगली"),
+    stxt75: String(d.stxt75 || payload.stxt75 || ""),
+    stxt76: String(d.stxt76 || payload.stxt76 || ""),
+    remarks: String(d.remarks || payload.remarks || ""),
+    medium: String(d.medium || payload.medium || ""),
+    nextSchool: String(d.nextSchool || payload.nextSchool || ""),
+    lcCount: String(d.lcCount || payload.lcCount || "1"),
+    feeStatus: String(d.feeStatus || payload.feeStatus || ""),
+    stxt60: String(d.stxt60 || payload.stxt60 || ""),
+    stxt61: String(d.stxt61 || payload.stxt61 || ""),
+    stxt62: String(d.stxt62 || payload.stxt62 || ""),
+    stxt63: String(d.stxt63 || payload.stxt63 || ""),
+    stxt67: String(d.stxt67 || payload.stxt67 || ""),
+    stxt68: String(d.stxt68 || payload.stxt68 || ""),
+    stxt69: String(d.stxt69 || payload.stxt69 || ""),
+    stxt70: String(d.stxt70 || payload.stxt70 || ""),
+    nationalityType: String(d.nationalityType || payload.nationalityType || "जन्माने")
+  };
+  // Never store a pre-generated LC serial in draft request
+  mergedForm.lcNo = "";
+
+  var resolved = resolveStudentClassForLc_(regNo, studentId, mergedForm.iyatta || mergedForm.lcLeaveClass, mergedForm.tukdi, fullName);
+  mergedForm.stxt1 = resolved.regNo || regNo;
+  mergedForm.studentId = resolved.studentId || studentId;
+  mergedForm.firstName = resolved.fullName || fullName;
+  mergedForm.iyatta = resolved.iyatta || mergedForm.iyatta;
+  mergedForm.tukdi = resolved.tukdi || mergedForm.tukdi;
+
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lockWaitTimed_(lock, 20000); locked = true;
+    var sh = getLcRequestSheet_(true);
+    var reqId = String(d.requestId || "").trim();
+    var rowNum = reqId ? findRowByKey(sh, 1, reqId) : 0;
+    var ts = istTimestamp_();
+    var creator = resolveUserDisplayName_(d.requesterUser) || role || "cert";
+    var payloadStr = JSON.stringify(mergedForm);
+
+    if (rowNum) {
+      var existing = sh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).getValues()[0];
+      var curStatus = String(existing[9] || "").trim();
+      if (curStatus === "Issued") {
+        return {status:"error", message:"हा LC आधीच Issue झाला आहे (लि.स.क्र. " + (existing[14] || "") + "). नवीन LC साठी Clear करून नवीन माहिती भरा."};
+      }
+      var updatedRow = [
+        existing[0], ts, existing[2] || creator, existing[3] || role,
+        mergedForm.stxt1, mergedForm.studentId, mergedForm.firstName,
+        mergedForm.iyatta, mergedForm.tukdi,
+        "Pending", "", "", "", "", "", "", "", payloadStr
+      ];
+      sh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).setValues([updatedRow]);
+      var objU = lcRequestRowToObj_(updatedRow);
+      return {
+        rowIndex: rowNum,
+        mode: "updated",
+        serial: String(existing[0]),
+        ref: mergedForm.stxt1 + " " + mergedForm.firstName,
+        extra: {request: objU},
+        message: "✅ LC माहिती अपडेट होऊन परवानगीसाठी पाठवली (Request ID: " + existing[0] + "). परवानगी मिळाल्यानंतर 'Issue LC' सक्रिय होईल."
+      };
+    }
+
+    var newReqId = "LCR" + Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyyMMddHHmmss") + Math.floor(100 + Math.random() * 900);
+    var newRow = [
+      newReqId, ts, creator, role,
+      mergedForm.stxt1, mergedForm.studentId, mergedForm.firstName,
+      mergedForm.iyatta, mergedForm.tukdi,
+      "Pending", "", "", "", "", "", "", "", payloadStr
+    ];
+    ensureRows_(sh, sh.getLastRow() + 1);
+    sh.appendRow(newRow);
+    var objN = lcRequestRowToObj_(newRow);
+    return {
+      rowIndex: sh.getLastRow(),
+      mode: "created",
+      serial: newReqId,
+      ref: mergedForm.stxt1 + " " + mergedForm.firstName,
+      extra: {request: objN},
+      message: "✅ LC माहिती Save झाली! Super Master / Master / वर्गशिक्षक (" + (mergedForm.iyatta || "—") + " " + (mergedForm.tukdi || "") + ") यांच्या परवानगीसाठी पाठवली."
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function doGetLcRequests(p, cb) {
+  try {
+    var role = normRole_(p.requesterRole);
+    if (p._authed && !isMasterOrClerk_(role) && role !== "teacher") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"LC परवानगी यादी पाहण्याचा अधिकार Super / Master / लिपिक / वर्गशिक्षकांना आहे."});
+    }
+    var statusFilter = String(p.status || "").trim().toLowerCase();
+    var tc = (role === "teacher") ? scholarClassOf_(p._tClass) : null;
+    if (role === "teacher" && (!tc || !tc.iyatta)) {
+      return wrap(cb, {status:"ok", data:[], pendingCount:0, approvedCount:0, myClassLabel:""});
+    }
+
+    var sh = getLcRequestSheet_(false);
+    var out = [];
+    if (sh && sh.getLastRow() > 1) {
+      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, LC_REQUEST_HEADERS.length).getValues();
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        if (!r[0]) continue;
+        if (role === "teacher") {
+          var rIya = String(r[7] || "").trim();
+          var rTuk = String(r[8] || "").trim();
+          if (rIya !== tc.iyatta) continue;
+          if (tc.tukdi && rTuk && rTuk !== tc.tukdi) continue;
+        }
+        var obj = lcRequestRowToObj_(r);
+        if (statusFilter && statusFilter !== "all" && obj.status.toLowerCase() !== statusFilter) continue;
+        out.push(obj);
+      }
+    }
+    var prio = {pending: 0, approved: 1, rejected: 2, issued: 3};
+    out.sort(function(a, b) {
+      var pa = prio[a.status.toLowerCase()]; if (pa === undefined) pa = 9;
+      var pb = prio[b.status.toLowerCase()]; if (pb === undefined) pb = 9;
+      if (pa !== pb) return pa - pb;
+      return a.requestId > b.requestId ? -1 : 1;
+    });
+    var pendC = out.filter(function(x) { return x.status.toLowerCase() === "pending"; }).length;
+    var appC = out.filter(function(x) { return x.status.toLowerCase() === "approved"; }).length;
+    return wrap(cb, {
+      status: "ok",
+      data: out,
+      pendingCount: pendC,
+      approvedCount: appC,
+      myClassLabel: tc ? (tc.iyatta + (tc.tukdi ? (" " + tc.tukdi) : "")) : ""
+    });
+  } catch (err) {
+    return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+function doReviewLcRequest(d) {
+  var role = normRole_(d.requesterRole);
+  if (!canApproveLcRole_(role)) {
+    return {status:"error", code:"forbidden", message:"LC परवानगी देण्याचा अधिकार फक्त Super Master, Master किंवा संबंधित वर्गशिक्षकांना आहे. लिपिक (Certificate User) स्वतः परवानगी देऊ शकत नाहीत."};
+  }
+  var reqId = String(d.requestId || "").trim();
+  var decision = String(d.decision || d.status || "").trim();
+  if (decision.toLowerCase() === "approved" || decision.toLowerCase() === "approve") decision = "Approved";
+  else if (decision.toLowerCase() === "rejected" || decision.toLowerCase() === "reject") decision = "Rejected";
+  else return {status:"error", message:"RequestId व वैध निर्णय (Approved / Rejected) आवश्यक आहे."};
+  if (!reqId) return {status:"error", message:"RequestId आवश्यक आहे."};
+
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lockWaitTimed_(lock, 20000); locked = true;
+    var sh = getLcRequestSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return {status:"error", message:"LC परवानगी विनंती सापडली नाही."};
+    var rowNum = findRowByKey(sh, 1, reqId);
+    if (!rowNum) return {status:"error", message:"LC विनंती सापडली नाही (" + reqId + ")."};
+    var row = sh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).getValues()[0];
+    if (String(row[9] || "").trim() === "Issued") {
+      return {status:"error", message:"हा LC आधीच Issue झाला आहे (लि.स.क्र. " + (row[14] || "") + ")."};
+    }
+    if (role === "teacher") {
+      var tc = scholarClassOf_(d._tClass);
+      if (!tc.iyatta) return {status:"error", code:"forbidden", message:"तुमच्या User ला वर्ग नेमलेला नाही."};
+      var rIya = String(row[7] || "").trim();
+      var rTuk = String(row[8] || "").trim();
+      if (rIya !== tc.iyatta || (tc.tukdi && rTuk && rTuk !== tc.tukdi)) {
+        return {status:"error", code:"forbidden", message:"आपण फक्त स्वतःच्या वर्गाच्या (" + tc.iyatta + " " + tc.tukdi + ") विद्यार्थ्यांच्या LC ला परवानगी देऊ शकता."};
+      }
+    }
+    var approverName = resolveUserDisplayName_(d.requesterUser) || (role === "teacher" ? "वर्ग शिक्षक" : role);
+    var approvedAt = istTimestamp_();
+    var remark = String(d.remark || d.remarks || "").trim();
+    row[9] = decision;
+    row[10] = approverName;
+    row[11] = role;
+    row[12] = approvedAt;
+    row[13] = remark;
+    sh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).setValues([row]);
+    var obj = lcRequestRowToObj_(row);
+    var msg = decision === "Approved"
+      ? ("✅ LC परवानगी मंजूर झाली! (" + approverName + ") — आता लिपिक 'Issue LC' करून क्रमांक काढू शकतात.")
+      : ("❌ LC विनंती नामंजूर केली (" + approverName + ").");
+    return {
+      rowIndex: rowNum,
+      mode: "updated",
+      serial: reqId,
+      ref: reqId + ":" + decision,
+      extra: {request: obj},
+      message: msg
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function doIssueLcFromRequest(d) {
+  var role = normRole_(d.requesterRole);
+  if (d._authed && !isMasterOrClerk_(role)) {
+    return {status:"error", code:"forbidden", message:"LC Issue करण्याचा अधिकार Super / Master / लिपिक यांना आहे."};
+  }
+  var reqId = String(d.requestId || "").trim();
+  if (!reqId) return {status:"error", message:"RequestId आवश्यक आहे. प्रथम LC माहिती Save करा आणि परवानगी घ्या."};
+
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lockWaitTimed_(lock, 25000); locked = true;
+    var reqSh = getLcRequestSheet_(false);
+    if (!reqSh || reqSh.getLastRow() < 2) return {status:"error", message:"LC विनंती सापडली नाही."};
+    var rowNum = findRowByKey(reqSh, 1, reqId);
+    if (!rowNum) return {status:"error", message:"LC विनंती सापडली नाही (" + reqId + ")."};
+    var reqRow = reqSh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).getValues()[0];
+    var statusNow = String(reqRow[9] || "").trim();
+    if (statusNow === "Issued") {
+      return {status:"error", message:"हा LC आधीच Issue झाला आहे (लि.स.क्र. " + (reqRow[14] || "") + ")."};
+    }
+    if (statusNow === "Rejected") {
+      return {status:"error", code:"rejected", message:"ही LC विनंती नामंजूर आहे (" + (reqRow[10] || "") + "). कृपया माहिती दुरुस्त करून पुन्हा Save करा."};
+    }
+    var appBy = String(reqRow[10] || "").trim();
+    var appRole = String(reqRow[11] || "").trim();
+    var appAt = String(reqRow[12] || "").trim();
+    if (statusNow !== "Approved") {
+      if (role === "super" || role === "master") {
+        appBy = resolveUserDisplayName_(d.requesterUser) || role;
+        appRole = role;
+        appAt = istTimestamp_();
+      } else {
+        return {
+          status: "error",
+          code: "approval_required",
+          message: "⏳ अद्याप Super Master / Master / वर्गशिक्षक यांची परवानगी मिळालेली नाही. परवानगी मिळाल्यानंतरच 'Issue LC' व क्रमांक तयार होईल."
+        };
+      }
+    }
+
+    var form = {};
+    try { form = JSON.parse(String(reqRow[17] || "{}")); } catch (e) { form = {}; }
+    if (d.payloadJson) {
+      try {
+        var latestP = JSON.parse(d.payloadJson);
+        Object.keys(latestP).forEach(function(k) {
+          if (k !== "lcNo" && latestP[k] !== undefined && latestP[k] !== null) form[k] = latestP[k];
+        });
+      } catch (e2) {}
+    }
+
+    var lcSh = getOrCreateSheet("LC", LC_HEADERS);
+    var lcSerial = getNextSerial(lcSh);
+    var issuedAt = istTimestamp_();
+    var issuedBy = resolveUserDisplayName_(d.requesterUser) || role;
+    var lcRow = [
+      issuedAt,
+      lcSerial,
+      form.stxt1 || reqRow[4] || "",
+      form.firstName || reqRow[6] || "",
+      form.gender || "",
+      form.dob || "",
+      form.dobWords || "",
+      form.iyatta || reqRow[7] || "",
+      form.religion || "",
+      form.caste || "",
+      form.nationality || "भारतीय",
+      form.motherTongue || "मराठी",
+      form.admissionDate || "",
+      form.admissionClass || "",
+      form.lcLeaveDate || "",
+      form.lcLeaveClass || "",
+      form.classStartDate || "",
+      String(lcSerial),
+      form.lcDate || todayStr(),
+      form.conduct || "चांगली",
+      form.progress || "चांगली",
+      form.stxt75 || "",
+      form.stxt76 || "",
+      form.remarks || "",
+      form.medium || "",
+      form.nextSchool || "",
+      form.lcCount || "1",
+      form.feeStatus || "",
+      form.stxt60 || "",
+      form.stxt61 || "",
+      form.stxt62 || "",
+      form.stxt63 || "",
+      form.stxt67 || "",
+      form.stxt68 || form.lcLeaveDate || "",
+      form.stxt69 || "",
+      form.stxt70 || "",
+      form.nationalityType || "जन्माने",
+      appBy,
+      appRole,
+      appAt,
+      issuedBy
+    ];
+    var wRes = writeRow(lcSh, 0, lcRow);
+
+    form.lcNo = String(lcSerial);
+    reqRow[9] = "Issued";
+    reqRow[10] = appBy;
+    reqRow[11] = appRole;
+    reqRow[12] = appAt;
+    reqRow[14] = String(lcSerial);
+    reqRow[15] = issuedAt;
+    reqRow[16] = issuedBy;
+    reqRow[17] = JSON.stringify(form);
+    reqSh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).setValues([reqRow]);
+    var objOut = lcRequestRowToObj_(reqRow);
+
+    return {
+      rowIndex: wRes.rowIndex,
+      mode: "issued",
+      serial: String(lcSerial),
+      ref: "LC#" + lcSerial + " (" + (reqRow[6] || "") + ")",
+      extra: {request: objOut},
+      message: "✅ LC Issue झाला! (लि.स.क्र. " + lcSerial + ") | मंजुरी: " + appBy + " — आता Print / PDF / Word उपलब्ध आहे."
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
   }
 }
 
@@ -2012,7 +2536,7 @@ function auditTimeText_(v) {
 }
 function authSuperMaster_(p, what) {
   if (!p._authed) return "Token सह Login आवश्यक आहे — कृपया पुन्हा Login करा.";
-  if (p.requesterRole !== "super" && p.requesterRole !== "master") return what + " पाहण्याचा अधिकार Super / Master ला आहे.";
+  if (!isMasterOrClerk_(p.requesterRole)) return what + " पाहण्याचा अधिकार Super / Master / लिपिक यांना आहे.";
   return "";
 }
 function authSuperOnly_(p, what) {
@@ -2299,8 +2823,8 @@ function diagTimings() {
 //        cumulative TotalFee/FeePaid/PendingFee सह लॉग केली जाते — V19.33) -----
 function doSaveFees(d) {
   try {
-    if (d.requesterRole !== "super" && d.requesterRole !== "master" && d.requesterRole !== "teacher") {
-      return {status:"error", message:"Fees माहिती Save करण्याचा अधिकार Super Master / Master / Class Teacher ला आहे."};
+    if (!isMasterOrClerk_(d.requesterRole) && d.requesterRole !== "teacher") {
+      return {status:"error", message:"Fees माहिती Save करण्याचा अधिकार Super Master / Master / लिपिक / Class Teacher ला आहे."};
     }
     // Class Teacher फक्त स्वतःच्या वर्गाच्याच विद्यार्थ्यांची Fees नोंद करू शकतो
     if (d.requesterRole === "teacher") {
@@ -2402,8 +2926,8 @@ function doGetFees(p, cb) {
 // ----- विद्यार्थी Delete करणे — पूर्ण माहिती आधी DeletedStudents Sheet मध्ये जतन करूनच (V19.32) -----
 function doDeleteStudent(p, cb) {
   try {
-    if (p.requesterRole !== "super" && p.requesterRole !== "master") {
-      return wrap(cb, {status:"error", message:"विद्यार्थी Delete करण्याचा अधिकार फक्त Super Master / Master User ला आहे."});
+    if (!isMasterOrClerk_(p.requesterRole)) {
+      return wrap(cb, {status:"error", message:"विद्यार्थी Delete करण्याचा अधिकार Super Master / Master / लिपिक यांना आहे."});
     }
     var regNo = (p.regNo||"").toString().trim();
     if (!regNo) return wrap(cb, {status:"error", message:"Reg No आवश्यक आहे."});
@@ -2429,7 +2953,7 @@ function doDeleteStudent(p, cb) {
 // ----- वर्ग/तुकडी बदल — मेंटेनन्स (V19.20) -----
 function doUpdateClassDivision(d) {
   try {
-    if (d.requesterRole !== "super" && d.requesterRole !== "master" && d.requesterRole !== "teacher") {
+    if (!isMasterOrClerk_(d.requesterRole) && d.requesterRole !== "teacher") {
       return {status:"error", message:"अधिकार नाही."};
     }
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
@@ -2460,8 +2984,8 @@ function doUpdateClassDivision(d) {
 // ===== शाळेची एकूण फी ठरवणे — फक्त Super Master / Master (Maintenance पान) =====
 function doSaveTotalFee(d) {
   try {
-    if (d.requesterRole !== "super" && d.requesterRole !== "master") {
-      return {status:"error", message:"एकूण फी ठरवण्याचा अधिकार फक्त Super Master / Master ला आहे."};
+    if (!isMasterOrClerk_(d.requesterRole)) {
+      return {status:"error", message:"एकूण फी ठरवण्याचा अधिकार Super Master / Master / लिपिक यांना आहे."};
     }
     var amount = parseFloat(d.totalFee);
     if (isNaN(amount) || amount <= 0) {
@@ -2750,7 +3274,7 @@ function doGetTeacherDashboard(p, cb) {
     var tukdi = (p.tukdi||"").toString().trim();
     var date = (p.date||todayStr()).toString().trim();
     // V19.43: थोड्या वेळासाठी Cache (हजेरी Save / विद्यार्थी बदल झाल्यास आपोआप रद्द)
-    var ckey = "tdash_" + encodeURIComponent(iyatta + "|" + tukdi) + "_" + date + "_" + attVer_() + "_" + rosterVer_();
+    var ckey = "tdash_" + encodeURIComponent(iyatta + "|" + tukdi) + "_" + date + "_" + attVer_() + "_" + rosterVer_() + "_" + dashVer_();
     if (p.nocache !== "1") { var hit = cacheGetBig_(ckey); if (hit) { hit.cached = true; return wrap(cb, hit); } }
     var ss = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -2791,6 +3315,7 @@ function doGetTeacherDashboard(p, cb) {
       notices = notices.slice(0,5);
     }
 
+    var lcReqSummaryT = countLcRequestStats_(iyatta, tukdi);
     var res = {
       status:"ok",
       totalStudents: totalStudents,
@@ -2798,7 +3323,8 @@ function doGetTeacherDashboard(p, cb) {
       presentCount: totalStudents - absentList.length,
       absentList: absentList,
       birthdayStudents: birthdayStudents,
-      notices: notices
+      notices: notices,
+      pendingLcRequestsCount: lcReqSummaryT.pending
     };
     cachePutBig_(ckey, res, 90);
     return wrap(cb, res);
@@ -3312,7 +3838,7 @@ function scholarClassOf_(s) { var c = String(s || "").split("|"); return {iyatta
 function scholarAuth_(p, forWrite) {
   if (!p._authed) return {err: "शिष्यवृत्ती नोंदवहीसाठी Token सह Login आवश्यक आहे — कृपया पुन्हा Login करा."};
   var r = p.requesterRole;
-  if (r !== "super" && r !== "master" && r !== "teacher") return {err: "शिष्यवृत्ती नोंदवहीचा अधिकार Super / Master / वर्ग शिक्षकाला आहे."};
+  if (!isMasterOrClerk_(r) && r !== "teacher") return {err: "शिष्यवृत्ती नोंदवहीचा अधिकार Super / Master / लिपिक / वर्ग शिक्षकाला आहे."};
   if (r === "teacher") {
     var tc = scholarClassOf_(p._tClass);
     if (!tc.iyatta) return {err: "तुमच्या User ला वर्ग नेमलेला नाही — Master कडून Users मध्ये वर्ग भरून घ्या."};
@@ -3448,7 +3974,7 @@ function doGetScholarship(p, cb) {
     archYears.forEach(function(ay) { if (years.indexOf(ay) === -1) years.push(ay); });
     years.sort().reverse();
     var isArch = isArchivedYear_(year);
-    var resS = {status: "ok", year: year, data: out, years: years, statuses: SCHOLAR_STATUSES, canDelete: !isArch && (a.role === "super" || a.role === "master")};
+    var resS = {status: "ok", year: year, data: out, years: years, statuses: SCHOLAR_STATUSES, canDelete: !isArch && isMasterOrClerk_(a.role)};
     if (archYears.length) resS.archivedYears = archYears;
     if (isArch) resS.archived = true;
     return wrap(cb, resS);
@@ -3460,8 +3986,8 @@ function doGetScholarship(p, cb) {
 function doDeleteScholarship(p, cb) {
   var lock = null;
   try {
-    if (!p._authed || (p.requesterRole !== "super" && p.requesterRole !== "master")) {
-      return wrap(cb, {status: "error", message: "शिष्यवृत्ती नोंद मिटवण्याचा अधिकार फक्त Super / Master ला आहे (Token सह Login आवश्यक)."});
+    if (!p._authed || !isMasterOrClerk_(p.requesterRole)) {
+      return wrap(cb, {status: "error", message: "शिष्यवृत्ती नोंद मिटवण्याचा अधिकार Super / Master / लिपिक यांना आहे (Token सह Login आवश्यक)."});
     }
     var id = (p.id || "").toString().trim();
     if (!id) return wrap(cb, {status: "error", message: "Id आवश्यक आहे."});
@@ -4140,8 +4666,8 @@ function doUndoPromotion(d) {
 // ---------- 4. "आज कोणी हजेरी भरली नाही" — प्रशासकीय देखरेख ----------
 function doGetAttendancePending(p, cb) {
   try {
-    if (p.requesterRole !== "super" && p.requesterRole !== "master") {
-      return wrap(cb, {status:"error", message:"ही माहिती पाहण्याचा अधिकार Super Master / Master ला आहे."});
+    if (!isMasterOrClerk_(p.requesterRole)) {
+      return wrap(cb, {status:"error", message:"ही माहिती पाहण्याचा अधिकार Super Master / Master / लिपिक यांना आहे."});
     }
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var date = ISO_DATE_RE.test((p.date || "").toString().trim()) ? p.date.toString().trim() : todayStr();
@@ -4488,7 +5014,7 @@ function doGetSecurityStatus(p, cb) {
 function doGetAttendanceAnalytics(p, cb) {
   try {
     var role = p.requesterRole;
-    if (role !== "super" && role !== "master" && role !== "teacher") {
+    if (!isMasterOrClerk_(role) && role !== "teacher") {
       return wrap(cb, {status:"error", message:"हे विश्लेषण पाहण्याचा अधिकार नाही."});
     }
     var iyatta = (p.iyatta || "").toString().trim();
@@ -4951,7 +5477,7 @@ function elAbsentSet_(date, iyatta, tukdi) {
 function doGetEarlyLeave(p, cb) {
   try {
     var role = p.requesterRole;
-    if (role !== "super" && role !== "master" && role !== "teacher") return wrap(cb, {status:"error", message:"हे पान पाहण्याचा अधिकार नाही."});
+    if (!isMasterOrClerk_(role) && role !== "teacher") return wrap(cb, {status:"error", message:"हे पान पाहण्याचा अधिकार नाही."});
     var date = (p.date || todayStr()).toString().trim();
     if (!elDateValid_(date)) return wrap(cb, {status:"error", message:"तारीख YYYY-MM-DD स्वरूपात हवी."});
     var iyatta = (p.iyatta || "").toString().trim();
@@ -4979,7 +5505,7 @@ function doGetEarlyLeave(p, cb) {
 
 function doSaveEarlyLeave(d) {
   var role = d.requesterRole;
-  if (role !== "super" && role !== "master" && role !== "teacher") return {status:"error", message:"नोंद करण्याचा अधिकार नाही."};
+  if (!isMasterOrClerk_(role) && role !== "teacher") return {status:"error", message:"नोंद करण्याचा अधिकार नाही."};
   var date = (d.date || todayStr()).toString().trim();
   if (!elDateValid_(date)) return {status:"error", message:"तारीख YYYY-MM-DD स्वरूपात हवी."};
   if (date > todayStr()) return {status:"error", message:"भविष्यातील तारखेची नोंद करता येत नाही."};
@@ -5050,7 +5576,7 @@ function doSaveEarlyLeave(d) {
 function doGetEarlyLeavePeon(p, cb) {
   try {
     var role = p.requesterRole;
-    if (role !== "peon" && role !== "super" && role !== "master") return wrap(cb, {status:"error", message:"अधिकार नाही."});
+    if (role !== "peon" && !isMasterOrClerk_(role)) return wrap(cb, {status:"error", message:"अधिकार नाही."});
     var date = todayStr();
     elEnsureMigrated_();
     var stMap = elStudentMap_();
@@ -5069,7 +5595,7 @@ function doGetEarlyLeavePeon(p, cb) {
 // Peon: विद्यार्थी गेला / गेला नाही / पूर्ववत
 function doMarkEarlyLeaveOut(d) {
   var role = d.requesterRole;
-  if (role !== "peon" && role !== "super" && role !== "master") return {status:"error", message:"अधिकार नाही."};
+  if (role !== "peon" && !isMasterOrClerk_(role)) return {status:"error", message:"अधिकार नाही."};
   var status = (d.status || "").toString();
   if (["gone", "notgone", ""].indexOf(status) === -1) return {status:"error", message:"स्थिती चुकीची आहे."};
   var date = (role === "peon") ? todayStr() : (d.date || todayStr()).toString().trim();
@@ -5145,7 +5671,7 @@ function doGetPhotoData(p, cb) {
 function doGetClassTeachers(p, cb) {
   try {
     var role = p.requesterRole;
-    if (["super", "master", "deo", "peon"].indexOf(role) === -1) return wrap(cb, {status:"error", message:"वर्ग शिक्षक यादी पाहण्याचा अधिकार नाही."});
+    if (["super", "master", "cert", "deo", "peon"].indexOf(role) === -1) return wrap(cb, {status:"error", message:"वर्ग शिक्षक यादी पाहण्याचा अधिकार नाही."});
     var ctKey = "class_teachers_v1";
     if (p.nocache !== "1") {
       var hit = cacheGetBig_(ctKey);
@@ -5663,7 +6189,7 @@ function readAttendanceDateRows_(date) {
 // ---- Master/Super: सर्व वर्गांचा महिन्याचा उपस्थिती सारांश (फक्त AttMarks वाचतो) ----
 function doGetAttendanceOverview(p, cb) {
   try {
-    if (p.requesterRole !== "super" && p.requesterRole !== "master") return wrap(cb, {status:"error", message:"हे पाहण्याचा अधिकार Super Master / Master ला आहे."});
+    if (!isMasterOrClerk_(p.requesterRole)) return wrap(cb, {status:"error", message:"हे पाहण्याचा अधिकार Super Master / Master / लिपिक यांना आहे."});
     var month = (p.month || todayStr().slice(0, 7)).toString().trim();
     if (!/^\d{4}-\d{2}$/.test(month)) return wrap(cb, {status:"error", message:"महिना YYYY-MM स्वरूपात हवा."});
     var today = todayStr();
@@ -7160,37 +7686,31 @@ function readMonthSlipForEmployee_(sh, tabName, shalarthId, staticMap) {
   var info = parseMonthTabInfo_(tabName);
   var basicPay = gNum("BASIC PAY");
   var da = gNum("D.A");
-  var daArrears = gNum("DA ARREARS");
-  var seventhPayDiff = gNum("BASIC ARREARS");
   var hra = gNum("HRA");
   var ta = gNum("T.A");
-  var npsEmprAllow = gNum("NPS EMPR ALLOW");
   var taArrears = gNum("T.A ARREARS");
+  var daArrears = gNum("DA ARREARS");
   var hraArrears = gNum("HRA ARREARS");
-  var otherEarnings = gNum("CLA") + gNum("TRIBAL ALLOWANCE") + gNum("WASHING ALLOWANCE");
+  var npsEmprAllow = gNum("NPS EMPR ALLOW");
+  var seventhPayDiff = 0; // BASIC ARREARS ignored per sheet mapping
+  var otherEarnings = 0;  // TRIBAL ALLOWANCE, WASHING ALLOWANCE, CLA ignored per sheet mapping
   var totalPaySheet = gNum("TOTAL PAY");
-  var grossCalc = basicPay + da + daArrears + seventhPayDiff + hra + ta + npsEmprAllow + taArrears + hraArrears + otherEarnings;
-  if (totalPaySheet > grossCalc + 0.5) {
-    otherEarnings += (totalPaySheet - grossCalc);
-    grossCalc = totalPaySheet;
-  }
+  var grossCalc = basicPay + da + hra + ta + taArrears + daArrears + hraArrears + npsEmprAllow;
   var grossTotal = totalPaySheet > 0 ? totalPaySheet : grossCalc;
 
-  var provFund = gNum("GPF") + gNum("GPF ADV") + gNum("DCPS REGULAR") + gNum("DCPS DELAYED") +
-    gNum("DCPS PAY ARREARS RECOVERY") + gNum("DCPS DA ARREARS RECOVERY");
-  var npsEmprDed = gNum("NPS EMPR CONTRI") + gNum("NPS EMPR CONTRI ARR");
-  var npsEmpContri = gNum("NPS EMP CONTRI") + gNum("NPS EMP CONTRI ARR");
-  var incomeTax = gNum("INCOME TAX");
+  var provFund = gNum("GPF"); // GPF ADV, DCPS REGULAR/DELAYED/RECOVERIES ignored per sheet mapping
   var profTax = gNum("PT");
-  var society1 = gNum("CO-OP BANK");
-  var society2 = gNum("NGR(SOCIETY LOAN)");
-  var lic = gNum("NGR(LIC)");
   var revStamp = gNum("REVENUE STAMP");
-  var otherDeductions = gNum("F A") + gNum("GIS(ZP)") + gNum("GIS SCOUT") +
-    gNum("GROUP ACCIDENTAL POLICY") + gNum("NAA") + gNum("NGR(MISC)") +
-    gNum("NGR(OTHER RECOVERY)") + gNum("NGR(RD)") + gNum("NGR(OTHER DEDUCTION)");
-  var totalDeductions = provFund + npsEmprDed + npsEmpContri + incomeTax + profTax +
-    society1 + society2 + lic + revStamp + otherDeductions;
+  var npsEmprDed = gNum("NPS EMPR CONTRI"); // NPS EMPR CONTRI ARR ignored
+  var npsEmpContri = gNum("NPS EMP CONTRI"); // NPS EMP CONTRI ARR ignored
+  var society1 = gNum("CO-OP BANK");         // SOCIETY -I
+  var lic = gNum("NGR(LIC)");
+  var society2 = gNum("NGR(SOCIETY LOAN)");  // SOCIETY -II
+  var society3 = gNum("NGR(RD)");            // SOCIETY -III
+  var incomeTax = gNum("NGR(OTHER DEDUCTION)"); // INCOME TAX (sheet col), NGR(MISC), NGR(OTHER RECOVERY) ignored
+  var otherDeductions = 0;
+  var totalDeductions = provFund + profTax + revStamp + npsEmprDed + npsEmpContri +
+    society1 + lic + society2 + society3 + incomeTax;
 
   var netSheet = gNum("EMPLOYEE NET SALARY");
   var netSalary = netSheet > 0 ? netSheet : (grossTotal - totalDeductions);
@@ -7237,6 +7757,7 @@ function readMonthSlipForEmployee_(sh, tabName, shalarthId, staticMap) {
     profTax: profTax,
     society1: society1,
     society2: society2,
+    society3: society3,
     lic: lic,
     revStamp: revStamp,
     otherDeductions: otherDeductions,
@@ -7885,7 +8406,7 @@ function doGetStaffLeaves(p, cb) {
     if (VALID_ROLES.indexOf(role) === -1) {
       return wrap(cb, {status:"error", code:"forbidden", message:"अवैध भूमिका."});
     }
-    var isAdmin = (role === "super" || role === "master");
+    var isAdmin = isMasterOrClerk_(role);
     var selfIdentity = resolveLeaveSelfIdentity_(p);
     var sh = getStaffLeaveSheet_(false);
     var all = [];
@@ -7950,7 +8471,7 @@ function doApplyStaffLeave(d) {
   if (VALID_ROLES.indexOf(role) === -1) {
     return {status:"error", code:"forbidden", message:"अधिकार नाही."};
   }
-  var isAdmin = (role === "super" || role === "master");
+  var isAdmin = isMasterOrClerk_(role);
   var leaveType = salStr_(d.leaveType || "CL").toUpperCase();
   if (!VALID_LEAVE_TYPES_[leaveType]) {
     return {status:"error", message:"रजेचा प्रकार अमान्य आहे (CL / EL / ML / HPL / DUTY / LWP)."};
@@ -8027,8 +8548,8 @@ function doApplyStaffLeave(d) {
 
 function doReviewStaffLeave(d) {
   var role = normRole_(d.requesterRole);
-  if (role !== "super" && role !== "master") {
-    return {status:"error", code:"forbidden", message:"रजा मंजूर/नामंजूर करण्याचा अधिकार फक्त Master व Super Master ला आहे."};
+  if (!isMasterOrClerk_(role)) {
+    return {status:"error", code:"forbidden", message:"रजा मंजूर/नामंजूर करण्याचा अधिकार फक्त Super Master, Master व लिपिक यांना आहे."};
   }
   var leaveId = salStr_(d.leaveId);
   var decision = salStr_(d.status);
@@ -8068,8 +8589,8 @@ function doReviewStaffLeave(d) {
 
 function doDeleteStaffLeave(d) {
   var role = normRole_(d.requesterRole);
-  if (role !== "super" && role !== "master") {
-    return {status:"error", code:"forbidden", message:"रजा नोंद हटवण्याचा अधिकार फक्त Master व Super Master ला आहे."};
+  if (!isMasterOrClerk_(role)) {
+    return {status:"error", code:"forbidden", message:"रजा नोंद हटवण्याचा अधिकार फक्त Super Master, Master व लिपिक यांना आहे."};
   }
   var leaveId = salStr_(d.leaveId);
   if (!leaveId) return {status:"error", message:"LeaveId आवश्यक आहे."};

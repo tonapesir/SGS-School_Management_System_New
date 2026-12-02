@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyLMjtJhEPekUE25pKix5SKynaxDNfWX_BDtaJDceF6VKWF3xuLx8u6N83mEosld7Novw/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxnaFP2Jf5sMLKnZ3ygWZf1uqJq9rzEUMvhysOuBhs1TI8iUck_RqSWeacmh8jD2HONIg/exec';
 
 // =====================================================
 // 🔐 LOGIN + ROLE PERMISSIONS
@@ -176,7 +176,7 @@ function handleAuthExpired() {
 var USER_ALLOWED_PAGES = {
   master: ['dashboard','student','lc','bonafide','attendance','salarycert','staffleave','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
   deo:    ['student','salarycert','staffleave','search','history','users','profile','teacherlist','help'],
-  cert:   ['bonafide','attendance','salarycert','staffleave','search','history','users','profile','help'],
+  cert:   ['dashboard','student','lc','bonafide','attendance','salarycert','staffleave','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
   super:  ['dashboard','student','lc','bonafide','attendance','salarycert','staffleave','search','history','users','profile','stats','maintenance','classinfo','report','superadmin','attanalytics','earlyleave','scholarship','teacherlist','archive','dataqc','help'],
   teacher:['teacher','salarycert','staffleave','profile','report','earlyleave','scholarship','users','help'],
   peon:   ['search','profile','earlyleave','salarycert','staffleave','teacherlist','users','help'],   // शिपाई: विद्यार्थी शोध, प्रोफाइल, घरी जाणाऱ्यांची मार्क-आउट यादी, स्वतःचा पगार दाखला व रजा नोंदवही
@@ -189,7 +189,6 @@ var CERT_EDITABLE_FIELDS = {
 
 function defaultPageForRole(role) {
   if (role === 'deo') return 'student';
-  if (role === 'cert') return 'bonafide';
   if (role === 'teacher') return 'teacher';
   if (role === 'peon') return 'earlyleave';
   if (role === 'staff') return 'salarycert';
@@ -404,12 +403,16 @@ function logoutUser(opts) {
   }, 50);
 }
 
+function isMasterOrClerk() {
+  return !!(currentUser && (currentUser.role === 'master' || currentUser.role === 'super' || currentUser.role === 'cert'));
+}
+
 function canEdit() {
-  return currentUser && (currentUser.role === 'master' || currentUser.role === 'super');
+  return isMasterOrClerk();
 }
 
 function canEditStudent() {
-  return currentUser && (currentUser.role === 'master' || currentUser.role === 'super' || currentUser.role === 'deo');
+  return !!(currentUser && (currentUser.role === 'master' || currentUser.role === 'super' || currentUser.role === 'cert' || currentUser.role === 'deo'));
 }
 
 function canUsePage(name) {
@@ -422,13 +425,13 @@ function canSaveBFAT() {
 }
 function requireMaster(pfx) {
   if (canEdit()) return true;
-  showStatus(pfx || 'bf', '⚠️ माहिती Save/Update करण्याचा अधिकार फक्त Master User ला आहे.', 'err');
+  showStatus(pfx || 'bf', '⚠️ माहिती Save/Update करण्याचा अधिकार फक्त Master / लिपिक User ला आहे.', 'err');
   return false;
 }
 
 function requireStudentEditor(pfx) {
   if (canEditStudent()) return true;
-  showStatus(pfx || 's', '⚠️ विद्यार्थी माहिती Save/Update करण्याचा अधिकार फक्त Master User किंवा DEO User ला आहे.', 'err');
+  showStatus(pfx || 's', '⚠️ विद्यार्थी माहिती Save/Update करण्याचा अधिकार फक्त Master, लिपिक किंवा DEO User ला आहे.', 'err');
   return false;
 }
 
@@ -455,7 +458,7 @@ function isCertEditableField(id) {
 
 function applyFormPermissions() {
   if (!currentUser) return;
-  var isMaster = currentUser.role === 'master' || currentUser.role === 'super';
+  var isMaster = isMasterOrClerk();
   document.querySelectorAll('input,select,textarea').forEach(function(el){
     if (!el.id || el.id.indexOf('login') === 0 || el.type === 'hidden') return;
     if (el.id.indexOf('srch_') === 0) { el.disabled=false; el.classList.remove('locked-input'); return; }
@@ -482,12 +485,14 @@ function applyFormPermissions() {
     if (isMaster) {
       el.disabled = false;
       el.classList.remove('locked-input');
+      if (el.id === 'lc_stxt72' || el.id === 'lc_stxt___village_show') el.readOnly = true;
       return;
     }
     var allowed = currentUser.role === 'deo' ? el.id.indexOf('s_') === 0 : isCertEditableField(el.id);
     el.disabled = !allowed;
     el.classList.toggle('locked-input', !allowed);
   });
+  try { updateLcWorkflowButtons(); } catch (eLcUi) {}
 }
 
 // =====================================================
@@ -1801,7 +1806,7 @@ function fillModule(pfx,d) {
     set('lc_regNo',d.regNo||d.studentId); set('lc_stxt1',d.regNo||d.studentId);
     set('lc_stxt11',d.firstName);
     set('lc_stxt15',d.gender); set('lc_stxt19',d.dob); set('lc_stxt20',d.dobWords);
-    set('lc_stxt7',d.iyatta); set('lc_stxt16',d.religion); set('lc_stxt17',d.caste);
+    set('lc_stxt7',d.iyatta); set('lc_stxt8',d.tukdi||''); set('lc_stxt16',d.religion); set('lc_stxt17',d.caste);
     set('lc_stxt21',d.nationality||'Indian'); set('lc_stxt22',d.motherTongue);
     set('lc_stxt57',d.admissionDate); set('lc_stxt58',d.admissionClass);
     set('lc_stxt82_m',''); set('lc_stxt82_y',''); set('lc_stxt82',''); set('lc_stxt73','चांगला'); set('lc_stxt74','चांगली');   // V19.58
@@ -1812,6 +1817,10 @@ function fillModule(pfx,d) {
     set('lc_stxt___pen',d.pen); set('lc_stxt___bookNo',d.bookNo);
     set('lc_stxt___subcaste',d.subcaste); set('lc_stxt___country',d.country||'India');
     set('lc_stxt72',''); // नवीन student load — LC serial reset
+    window._activeLcRequest = (window._lcRequestsList || []).filter(function(req) {
+      return req.status !== 'Issued' && ((d.regNo && String(req.regNo) === String(d.regNo)) || (d.studentId && String(req.studentId) === String(d.studentId)));
+    })[0] || null;
+    try { updateLcWorkflowButtons(); } catch (eLc) {}
   } else if(pfx==='bf'){
     set('bf_regNo',d.regNo||d.studentId); set('bf_stxt1',d.regNo||d.studentId);
     set('bf_stxt11',d.firstName);
@@ -2228,8 +2237,10 @@ function handleSaveResult(pfx,r,successMsg){
 function collectLC() {
   function g(id){ var e=document.getElementById(id); return e?e.value:''; }
   return {
-    stxt1:g('lc_stxt1'),firstName:g('lc_stxt11'),gender:g('lc_stxt15'),dob:g('lc_stxt19'),dobWords:g('lc_stxt20'),
-    iyatta:g('lc_stxt7'),religion:g('lc_stxt16'),caste:g('lc_stxt17'),
+    stxt1:g('lc_stxt1'),studentId:g('lc_stxt1'),firstName:g('lc_stxt11'),gender:g('lc_stxt15'),dob:g('lc_stxt19'),dobWords:g('lc_stxt20'),
+    iyatta:g('lc_stxt7'),tukdi:g('lc_stxt8'),religion:g('lc_stxt16'),caste:g('lc_stxt17'),subcaste:g('lc_stxt___subcaste'),
+    motherName:g('lc_stxt___mother'),birthPlace:g('lc_stxt___village'),prevSchool:g('lc_stxt___prevSchool'),
+    aadhar:g('lc_stxt___aadhar'),pen:g('lc_stxt___pen'),bookNo:g('lc_stxt___bookNo'),
     nationality:g('lc_stxt21'),motherTongue:g('lc_stxt22'),
     admissionDate:g('lc_stxt57'),admissionClass:g('lc_stxt58'),
     lcLeaveDate:g('lc_stxt65'),lcLeaveClass:g('lc_stxt66'),classStartDate:g('lc_stxt82'),
@@ -2295,33 +2306,308 @@ function syncATPurposeUI(val) {
   }
 }
 
+// ===== LC APPROVAL WORKFLOW (Save -> Master/Super/Class Teacher Approval -> Issue LC -> Print/PDF/Word) =====
+window._lcRequestsList = window._lcRequestsList || [];
+window._activeLcRequest = window._activeLcRequest || null;
+
+function isLcReviewerRole_() {
+  return !!(currentUser && (currentUser.role === 'super' || currentUser.role === 'master'));
+}
+
+function canPrintOrDownloadLC_() {
+  if (!currentUser) return false;
+  if (currentUser.role !== 'cert') return true;
+  var req = window._activeLcRequest;
+  var serial = ((document.getElementById('lc_stxt72') || {}).value || '').trim();
+  return !!(req && req.status === 'Issued' && serial);
+}
+
+function lcReqBadgeHtml_(status) {
+  if (status === 'Issued') return '<span class="lc-req-badge is-issued">🎫 Issue पूर्ण</span>';
+  if (status === 'Approved') return '<span class="lc-req-badge is-approved">✅ मंजूर (Issue तयार)</span>';
+  if (status === 'Rejected') return '<span class="lc-req-badge is-rejected">❌ नाकारली</span>';
+  return '<span class="lc-req-badge is-pending">⏳ परवानगी प्रलंबित</span>';
+}
+
+function updateLcWorkflowButtons() {
+  var req = window._activeLcRequest;
+  var isClerk = !!(currentUser && currentUser.role === 'cert');
+  var isRev = isLcReviewerRole_();
+  var banner = document.getElementById('lc_reqBanner');
+  if (banner) {
+    if (req) {
+      banner.style.display = 'block';
+      var stCls = req.status === 'Issued' ? 'is-issued' : (req.status === 'Approved' ? 'is-approved' : (req.status === 'Rejected' ? 'is-rejected' : 'is-pending'));
+      var h = '<div class="lc-req-item ' + stCls + '" style="margin-bottom:0">';
+      h += '<div class="lc-req-top"><b>' + pmEsc(req.fullName || '') + ' (Reg: ' + pmEsc(req.regNo || '—') + ' • ' + pmEsc(classToMr(req.iyatta || '') + ' ' + (req.tukdi || '')) + ')</b>' + lcReqBadgeHtml_(req.status) + '</div>';
+      h += '<div style="font-size:11.5px;opacity:.85">नोंद: ' + pmEsc(req.requestedBy || '') + ' • ' + pmEsc(req.requestedAt || '') + '</div>';
+      if (req.approvedBy) {
+        h += '<div style="font-size:12px;color:#86efac;font-weight:600">परवानगी नोंद: ' + pmEsc(req.approvedBy) + ' (' + pmEsc(req.approvedRole || '') + ') • ' + pmEsc(req.approvedAt || '') + '</div>';
+      }
+      if (req.approvalRemark) {
+        h += '<div style="font-size:11.5px;color:#fca5a5">शेरा: ' + pmEsc(req.approvalRemark) + '</div>';
+      }
+      if (req.issuedSerial) {
+        h += '<div style="font-size:12px;color:#ffd26a;font-weight:700">लि.स.क्र.: ' + pmEsc(req.issuedSerial) + (req.issuedBy ? (' • Issued By: ' + pmEsc(req.issuedBy)) : '') + '</div>';
+      }
+      if (isRev && req.status === 'Pending') {
+        h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">'
+          + '<button type="button" class="btn btn-green btn-sm" onclick="reviewLcRequestWeb(\'' + pmEsc(req.requestId) + '\',true)">✅ परवानगी द्या</button>'
+          + '<button type="button" class="btn btn-red btn-sm" onclick="reviewLcRequestWeb(\'' + pmEsc(req.requestId) + '\',false)">❌ नाकारा</button>'
+          + '</div>';
+      }
+      h += '</div>';
+      banner.innerHTML = h;
+    } else {
+      banner.style.display = 'none';
+      banner.innerHTML = '';
+    }
+  }
+  var issueBtn = document.getElementById('lc_issueBtn');
+  if (issueBtn) {
+    var issueAllowed = isClerk ? !!(req && req.status === 'Approved') : !(req && req.status === 'Issued');
+    issueBtn.disabled = !issueAllowed;
+    issueBtn.classList.toggle('btn-locked', !issueAllowed);
+    issueBtn.textContent = (req && req.status === 'Issued') ? '🎫 Issue पूर्ण' : '🎫 Issue LC (क्रमांक मिळवा)';
+    issueBtn.title = issueAllowed ? 'LC क्रमांक जनरेट करून Issue करा' : 'आधी माहिती Save करून Super Master / Master / वर्गशिक्षकांची परवानगी घ्या';
+  }
+  var canPrint = canPrintOrDownloadLC_();
+  ['lc_previewBtn', 'lc_wordBtn', 'lc_pdfBtn'].forEach(function(id) {
+    var b = document.getElementById(id);
+    if (!b) return;
+    b.disabled = !canPrint;
+    b.classList.toggle('btn-locked', !canPrint);
+    b.title = canPrint ? '' : 'आधी परवानगी व Issue LC पूर्ण झाल्यावरच Print / Download सुरू होईल';
+  });
+}
+
 function saveLCData() {
-  if(!requireMaster('lc')) return;
-  var url=getUrl(); if(!url){showStatus('lc','⚠️ URL टाका!','err');return;}
-  // नवीन save = नवीन serial → आधी field clear करा
+  if (!isMasterOrClerk()) { requireMaster('lc'); return; }
+  var url = getUrl(); if (!url) { showStatus('lc', '⚠️ URL टाका!', 'err'); return; }
   var lcNoEl = document.getElementById('lc_stxt72');
-  var prevLcNo = lcNoEl ? lcNoEl.value : '';
-  if(lcNoEl) lcNoEl.value = '';
-  var data=collectLC(); data.action='upsert_lc';
-  showStatus('lc','⏳ Saving...','ok');
-  smartSave(data,function(r){
-    handleSaveResult('lc',r,'✅ LC Save झाला! (लि.स.क्र. '+(r.serial||'')+')');
-    if(r && r.status==='ok' && r.serial) {
-      if(lcNoEl) lcNoEl.value = r.serial;
-      if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('LC', r.serial, data.regNo || data.stxt1 || '', data.firstName || '', data.leaveClass || data.iyatta || '', data.tukdi || '', data.lcDate || '', 'LC No: ' + r.serial);
-      if(typeof showSaveNotif==='function') showSaveNotif('📋','LC Save झाला!',r.serial,'लि.स.क्र.','LC Sheet मध्ये नोंद झाली.');
-    } else if(r && r.status==='error') {
-      if(lcNoEl) lcNoEl.value = prevLcNo;
-      if(typeof showSaveError==='function') showSaveError(r.message||'LC Save झाले नाही.');
+  if (lcNoEl) lcNoEl.value = '';
+  var data = collectLC();
+  if (!String(data.firstName || '').trim()) { showStatus('lc', '⚠️ विद्यार्थ्याचे संपूर्ण नाव आवश्यक आहे.', 'err'); return; }
+  var active = window._activeLcRequest;
+  var reqId = (active && active.status !== 'Issued') ? (active.requestId || '') : '';
+  showStatus('lc', '⏳ LC माहिती परवानगीसाठी जतन होत आहे...', 'ok');
+  var reqData = Object.assign({}, data, {
+    action: 'saveLcRequest',
+    requestId: reqId,
+    payloadJson: JSON.stringify(data),
+    requesterUser: currentUser ? currentUser.username : '',
+    requesterRole: currentUser ? currentUser.role : ''
+  });
+  smartSaveRaw(reqData, function(r) {
+    if (r && r.status === 'ok') {
+      window._activeLcRequest = r.request || (r.extra && r.extra.request) || null;
+      if (lcNoEl) lcNoEl.value = '';
+      showStatus('lc', r.message || '✅ LC माहिती जतन झाली! Super Master / Master किंवा वर्गशिक्षकांच्या परवानगीची प्रतीक्षा आहे.', 'ok');
+      updateLcWorkflowButtons();
+      loadLcRequests('all', true);
+    } else {
+      showStatus('lc', errTxt(r), 'err');
+      if (typeof showSaveError === 'function') showSaveError((r && r.message) || 'LC विनंती जतन झाली नाही.');
     }
   });
 }
+
+function issueApprovedLC() {
+  if (!isMasterOrClerk()) { requireMaster('lc'); return; }
+  var url = getUrl(); if (!url) { showStatus('lc', '⚠️ URL टाका!', 'err'); return; }
+  var req = window._activeLcRequest;
+  if (currentUser && currentUser.role === 'cert' && (!req || req.status !== 'Approved')) {
+    showStatus('lc', '🔒 आधी माहिती Save करा आणि Super Master / Master / वर्गशिक्षकांची परवानगी घ्या. त्यानंतरच Issue LC करता येईल.', 'err');
+    return;
+  }
+  var data = collectLC();
+  if (!String(data.firstName || '').trim()) { showStatus('lc', '⚠️ विद्यार्थ्याचे संपूर्ण नाव आवश्यक आहे.', 'err'); return; }
+  var lcNoEl = document.getElementById('lc_stxt72');
+  // Master/Super थेट Issue करत असल्यास आधी request नसेल तर upsert_lc वापरा
+  if (!req && !isCertRole_()) {
+    if (lcNoEl) lcNoEl.value = '';
+    data.action = 'upsert_lc';
+    showStatus('lc', '⏳ LC Issue होत आहे...', 'ok');
+    smartSave(data, function(r) {
+      handleSaveResult('lc', r, '✅ LC Issue झाला! (लि.स.क्र. ' + (r.serial || '') + ')');
+      if (r && r.status === 'ok' && r.serial) {
+        if (lcNoEl) lcNoEl.value = r.serial;
+        if (typeof recordMonthlyCertSaved_ === 'function') recordMonthlyCertSaved_('LC', r.serial, data.stxt1 || '', data.firstName || '', data.lcLeaveClass || data.iyatta || '', data.tukdi || '', data.lcDate || '', 'LC No: ' + r.serial);
+        if (typeof showSaveNotif === 'function') showSaveNotif('📋', 'LC Issue झाला!', r.serial, 'लि.स.क्र.', 'LC Sheet मध्ये नोंद झाली.');
+        updateLcWorkflowButtons();
+      }
+    });
+    return;
+  }
+  if (!req || !req.requestId) { showStatus('lc', '⚠️ कृपया प्रथम LC माहिती Save करा.', 'err'); return; }
+  showStatus('lc', '⏳ LC क्रमांक जनरेट करून Issue होत आहे...', 'ok');
+  smartSaveRaw({
+    action: 'issueLcFromRequest',
+    requestId: req.requestId,
+    payloadJson: JSON.stringify(data),
+    requesterUser: currentUser ? currentUser.username : '',
+    requesterRole: currentUser ? currentUser.role : ''
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      var resReq = r.request || (r.extra && r.extra.request) || null;
+      var serial = r.serial || (resReq && resReq.issuedSerial) || '';
+      if (lcNoEl) lcNoEl.value = serial;
+      window._activeLcRequest = resReq || Object.assign({}, req, { status: 'Issued', issuedSerial: serial });
+      var appInfo = (window._activeLcRequest && (window._activeLcRequest.approvedBy || window._activeLcRequest.approvedRole)) || '';
+      showStatus('lc', '🎫 LC Issue झाला! (लि.स.क्र. ' + serial + (appInfo ? ' | मंजुरी: ' + appInfo : '') + ')', 'ok');
+      if (typeof recordMonthlyCertSaved_ === 'function') recordMonthlyCertSaved_('LC', serial, data.stxt1 || '', data.firstName || '', data.lcLeaveClass || data.iyatta || '', data.tukdi || '', data.lcDate || '', 'LC No: ' + serial);
+      if (typeof showSaveNotif === 'function') showSaveNotif('🎫', 'LC Issue झाला!', serial, 'लि.स.क्र.', 'मंजुरी: ' + (appInfo || 'मंजूर'));
+      updateLcWorkflowButtons();
+      loadLcRequests('all', true);
+    } else {
+      showStatus('lc', errTxt(r), 'err');
+      if (typeof showSaveError === 'function') showSaveError((r && r.message) || 'LC Issue झाले नाही.');
+    }
+  });
+}
+
+function isCertRole_() {
+  return !!(currentUser && currentUser.role === 'cert');
+}
+
+function reviewLcRequestWeb(requestId, approve) {
+  if (!currentUser) return;
+  if (!(currentUser.role === 'super' || currentUser.role === 'master' || currentUser.role === 'teacher')) {
+    alert('⚠️ परवानगी देण्याचा अधिकार फक्त Super Master, Master किंवा वर्गशिक्षकांना आहे.');
+    return;
+  }
+  var remark = '';
+  if (!approve) {
+    remark = prompt('LC विनंती नाकारण्याचे कारण / शेरा (ऐच्छिक):', '') || '';
+  }
+  smartSaveRaw({
+    action: 'reviewLcRequest',
+    requestId: requestId,
+    decision: approve ? 'Approved' : 'Rejected',
+    remark: remark,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      var revReq = r.request || (r.extra && r.extra.request) || null;
+      if (window._activeLcRequest && window._activeLcRequest.requestId === requestId && revReq) {
+        window._activeLcRequest = revReq;
+        updateLcWorkflowButtons();
+      }
+      loadLcRequests('all', true);
+      try { showCacheToast(approve ? '✅ LC परवानगी मंजूर केली!' : '❌ LC विनंती नाकारली.', approve ? '#144d2a' : '#5a2020', '#fff'); } catch (e) {}
+    } else {
+      alert('❌ ' + friendlyMsg((r && r.message) || 'परवानगी नोंद अयशस्वी.'));
+    }
+  });
+}
+
+function openLcRequestInForm(requestId, navigate) {
+  var req = (window._lcRequestsList || []).filter(function(x) { return x.requestId === requestId; })[0];
+  if (!req) return;
+  window._activeLcRequest = req;
+  if (navigate) showPage('lc', document.querySelector('.navbtn[data-page="lc"]'));
+  var f = req.form || {};
+  lcResetSpecific();
+  lcFillFromRecord(f);
+  lcSetVal('lc_regNo', f.stxt1 || req.regNo || req.studentId || '');
+  lcSetVal('lc_stxt1', f.stxt1 || req.regNo || req.studentId || '');
+  lcSetVal('lc_stxt11', f.firstName || req.fullName || '');
+  lcSetVal('lc_stxt15', f.gender || '');
+  lcSetVal('lc_stxt19', lcIsoDate(f.dob || ''));
+  lcSetVal('lc_stxt20', f.dobWords || '');
+  lcSetSelectLoose('lc_stxt7', f.iyatta || req.iyatta || '');
+  lcSetVal('lc_stxt8', f.tukdi || req.tukdi || '');
+  lcSetVal('lc_stxt16', f.religion || '');
+  lcSetVal('lc_stxt17', f.caste || '');
+  lcSetVal('lc_stxt21', f.nationality || 'भारतीय');
+  lcSetVal('lc_stxt22', f.motherTongue || 'मराठी');
+  lcSetVal('lc_stxt___aadhar', f.aadhar || '');
+  lcSetVal('lc_stxt___mother', f.motherName || '');
+  lcSetVal('lc_stxt___village', f.birthPlace || '');
+  lcSetVal('lc_stxt___village_show', f.birthPlace || '');
+  lcSetVal('lc_stxt___prevSchool', f.prevSchool || '');
+  lcSetVal('lc_stxt___pen', f.pen || '');
+  lcSetVal('lc_stxt___bookNo', f.bookNo || '');
+  lcSetVal('lc_stxt___subcaste', f.subcaste || '');
+  lcSetVal('lc_stxt72', req.issuedSerial || '');
+  applyFormPermissions();
+  updateLcWorkflowButtons();
+  showStatus('lc', req.status === 'Approved' ? '✅ परवानगी मंजूर (' + (req.approvedBy || req.approvedRole) + ') — आता Issue LC दाबा.' : (req.status === 'Issued' ? '🎫 Issue पूर्ण (लि.स.क्र. ' + (req.issuedSerial || '') + ')' : (req.status === 'Rejected' ? '❌ नाकारली — माहिती दुरुस्त करून पुन्हा Save करा.' : '⏳ परवानगी प्रलंबित आहे.')), req.status === 'Rejected' ? 'err' : 'ok');
+}
+
+function renderLcReqQueue() {
+  var list = window._lcRequestsList || [];
+  var dashEl = document.getElementById('dashLcReqBody');
+  var lcEl = document.getElementById('lc_reqQueueBody');
+  var tchEl = document.getElementById('tch_lcReqBody');
+  var digEl = document.getElementById('digest_lcPend');
+  var pendCnt = list.filter(function(x) { return x.status === 'Pending'; }).length;
+  var appCnt = list.filter(function(x) { return x.status === 'Approved'; }).length;
+  if (digEl) {
+    digEl.textContent = pendCnt + ' प्रलंबित' + (appCnt > 0 ? (' / ' + appCnt + ' तयार') : '');
+    digEl.className = 'digest-val ' + (pendCnt > 0 ? 'is-warn' : 'is-ok');
+  }
+  function cardHtml(items, mode) {
+    if (!items.length) return '<div style="opacity:.75">✅ या स्थितीतील कोणत्याही LC विनंत्या नाहीत.</div>';
+    return items.slice(0, 20).map(function(req) {
+      var stCls = req.status === 'Issued' ? 'is-issued' : (req.status === 'Approved' ? 'is-approved' : (req.status === 'Rejected' ? 'is-rejected' : 'is-pending'));
+      var canRev = (mode === 'teacher' && currentUser && currentUser.role === 'teacher') || (mode !== 'teacher' && isLcReviewerRole_());
+      var h = '<div class="lc-req-item ' + stCls + '">';
+      h += '<div class="lc-req-top"><b>' + pmEsc(req.fullName || '—') + '</b>' + lcReqBadgeHtml_(req.status) + '</div>';
+      h += '<div style="font-size:12px;opacity:.9">Reg: ' + pmEsc(req.regNo || '—') + ' • ' + pmEsc(classToMr(req.iyatta || '') + ' ' + (req.tukdi || '')) + ' • Save: ' + pmEsc(req.requestedBy || '') + '</div>';
+      if (req.approvedBy) h += '<div style="font-size:11.5px;color:#86efac">मंजुरी: ' + pmEsc(req.approvedBy) + ' (' + pmEsc(req.approvedRole || '') + ') • ' + pmEsc(req.approvedAt || '') + '</div>';
+      if (req.approvalRemark) h += '<div style="font-size:11.5px;color:#fca5a5">शेरा: ' + pmEsc(req.approvalRemark) + '</div>';
+      if (req.issuedSerial) h += '<div style="font-size:11.5px;color:#ffd26a;font-weight:700">लि.स.क्र.: ' + pmEsc(req.issuedSerial) + '</div>';
+      h += '<div style="display:flex;gap:6px;flex-wrap:wrap">';
+      if (mode !== 'teacher') {
+        h += '<button type="button" class="btn btn-gray btn-sm" onclick="openLcRequestInForm(\'' + pmEsc(req.requestId) + '\',' + (mode === 'dash' ? 'true' : 'false') + ')">📋 LC मध्ये उघडा</button>';
+      }
+      if (canRev && req.status === 'Pending') {
+        h += '<button type="button" class="btn btn-green btn-sm" onclick="reviewLcRequestWeb(\'' + pmEsc(req.requestId) + '\',true)">✅ परवानगी द्या</button>';
+        h += '<button type="button" class="btn btn-red btn-sm" onclick="reviewLcRequestWeb(\'' + pmEsc(req.requestId) + '\',false)">❌ नाकारा</button>';
+      }
+      h += '</div></div>';
+      return h;
+    }).join('');
+  }
+  if (dashEl) dashEl.innerHTML = cardHtml(list.filter(function(x) { return x.status !== 'Issued'; }), 'dash');
+  if (tchEl) tchEl.innerHTML = cardHtml(list, 'teacher');
+  if (lcEl) {
+    var filt = (document.getElementById('lc_reqFilter') || {}).value || 'ALL';
+    var filtered = list.filter(function(x) { return filt === 'ALL' || x.status === filt; });
+    lcEl.innerHTML = cardHtml(filtered, 'lc');
+  }
+}
+
+function loadLcRequests(target, nocache, done) {
+  var fin = typeof done === 'function' ? done : function() {};
+  if (!currentUser || !getUrl()) { fin(); return; }
+  var params = {
+    action: 'getLcRequests',
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  };
+  if (currentUser.role === 'teacher') {
+    params.iyatta = currentUser.iyatta || '';
+    params.tukdi = currentUser.tukdi || '';
+  }
+  if (nocache) params.nocache = '1';
+  jsonpRequest(params, function(r) {
+    fin();
+    if (!r || r.status !== 'ok') return;
+    window._lcRequestsList = r.records || [];
+    if (window._activeLcRequest && window._activeLcRequest.requestId) {
+      var found = window._lcRequestsList.filter(function(x) { return x.requestId === window._activeLcRequest.requestId; })[0];
+      if (found) window._activeLcRequest = found;
+    }
+    renderLcReqQueue();
+    try { updateLcWorkflowButtons(); } catch (e) {}
+  });
+}
+
 function updateLCRecord() {
-  if(!requireMaster('lc')) return;
-  var url=getUrl(); if(!url){showStatus('lc','⚠️ URL टाका!','err');return;}
-  var data=collectLC(); data.action='upsert_lc';
-  showStatus('lc','⏳ Updating...','ok');
-  smartSave(data,function(r){ handleSaveResult('lc',r,'✅ LC Update झाला!'); });
+  saveLCData();
 }
 
 function saveBFData() {
@@ -2399,7 +2685,7 @@ function clearForm(pfx) {
     var dupB = document.getElementById('s_dupWarnBox');
     if (dupB) { dupB.innerHTML = ''; dupB.style.display = 'none'; }
   }
-  if (pfx === 'lc') lcApplyDefaults();   // V19.59: राष्ट्रीयत्व/मातृभाषा/Conduct/Progress = फॉर्म पहिल्यांदा उघडल्यासारखे डीफॉल्ट
+  if (pfx === 'lc') { window._activeLcRequest = null; lcApplyDefaults(); try { updateLcWorkflowButtons(); } catch (eLc) {} }   // V19.59
   rowTracker[pfx]=null;
   var ub=document.getElementById(pfx==='s'?'s_updateBtn':pfx+'_updateBtn');
   if(ub) ub.style.display='none';
@@ -2715,6 +3001,10 @@ function schoolHeaderHTML(lcNo, regNo, isMul) {
 
 // ===== LC CERTIFICATE (unchanged — keeps border) =====
 function showLCCert() {
+  if (!canPrintOrDownloadLC_()) {
+    alert('🔒 आधी LC माहिती Save करून Super Master / Master / वर्गशिक्षकांची परवानगी घ्या आणि \'Issue LC\' करून क्रमांक जनरेट करा. त्यानंतरच Print / PDF सुरू होईल.');
+    return;
+  }
   function g(id){ var e=document.getElementById(id); return e?e.value.trim():''; }
   var fn = g('lc_stxt11');
   var fullName = fn;
@@ -3268,6 +3558,7 @@ function exportStudentPDF(){
 
 function exportLCPDF() {
   if(!requireMaster('lc')) return;
+  if(!canPrintOrDownloadLC_()) { alert('🔒 आधी परवानगी व \'Issue LC\' पूर्ण करा.'); return; }
   showLCCert();
   setTimeout(function(){
     var reg = ((document.getElementById('lc_stxt1')||{}).value||'').replace(/[^a-zA-Z0-9]/g,'');
@@ -3518,6 +3809,7 @@ function exportLCWordFromCertificate(filename) {
 
 function exportLCWord() {
   if(!requireMaster('lc')) return;
+  if(!canPrintOrDownloadLC_()) { alert('🔒 आधी परवानगी व \'Issue LC\' पूर्ण करा.'); return; }
   var data = buildLCWordData();
   var fname = lcWordFilename(data);
   if (wordTemplates.lc) {
@@ -4445,7 +4737,7 @@ function dashInitHeader() {
 function dashLoadPendingLeavesDigest(done) {
   var el = document.getElementById('digest_leaves');
   var fin = (typeof done === 'function') ? done : function() {};
-  if (!el || !currentUser || (currentUser.role !== 'super' && currentUser.role !== 'master')) { fin(); return; }
+  if (!el || !isMasterOrClerk()) { fin(); return; }
   jsonpRequest({
     action: 'getStaffLeaves',
     shalarthId: 'ALL',
@@ -4488,8 +4780,9 @@ function dashRefreshAll() {
   try { capCheck(); } catch (e) {}
   loadDashboardStats();
   fetchMonthlyCertsData(true);
-  if (currentUser && (currentUser.role === 'super' || currentUser.role === 'master')) {
+  if (isMasterOrClerk()) {
     dashLoadPendingLeavesDigest();
+    loadLcRequests('dash', true);
     mstLoadAttendancePending();
     dsLoad();
     mstLoadTodayBirthdays();
@@ -4808,12 +5101,16 @@ showPage = function(name, btn) {
     if (stat && !stat.textContent) runSearch();
     renderRecentSearches();
   }
+  if (name === 'lc') {
+    try { loadLcRequests('lc', false); updateLcWorkflowButtons(); } catch (eLc) {}
+  }
   if (name === 'dashboard') {
     // V19.50: सर्व कार्ड्स एकदम नाही — दिसू लागल्यावर, रांगेतून (एकावेळी जास्तीत जास्त २ विनंत्या)
     var dashCards = [];
     dashCards.push({el: 'dashStatsLoading', load: loadDashboardStats, eager: true});
-    if (currentUser && (currentUser.role === 'master' || currentUser.role === 'super')) {
+    if (isMasterOrClerk()) {
       dashCards.push({el: 'digest_leaves', load: dashLoadPendingLeavesDigest, eager: true});
+      dashCards.push({el: 'dashLcReqBody', load: function(d) { loadLcRequests('dash', false, d); }, eager: true});
       dashCards.push({el: 'mst_attPending', load: mstLoadAttendancePending, eager: true});   // आजची हजेरी — सर्वात महत्त्वाचे, लगेच (जुना डेटा आधी)
       dashCards.push({el: 'ds_body', load: dsLoad});   // V19.63: रोजचा सारांश
       dashCards.push({el: 'mst_birthdaysToday', load: mstLoadTodayBirthdays});
@@ -5351,7 +5648,7 @@ function mstLoadTodayBirthdays(done) {
 
 
 function mstSaveNotice() {
-  if (!currentUser || (currentUser.role !== 'master' && currentUser.role !== 'super')) return;
+  if (!isMasterOrClerk()) return;
   var title = document.getElementById('mst_noticeTitle').value.trim();
   var msg = document.getElementById('mst_noticeMsg').value.trim();
   var targetClass = document.getElementById('mst_noticeTargetClass').value;
@@ -5668,6 +5965,7 @@ function tchLoadDashboard() {
     document.getElementById('tch_absentTotal2').textContent = r.absentCount;
   });
   tchRenderCatAge();
+  try { loadLcRequests('teacher', false); } catch (eLc) {}
 }
 // वर्ग प्रवर्ग (Category) व वयानुरूप तक्ते — tchRoster वापरून (roster आधीच Load झालेला असतो)
 function tchRenderCatAge() {
@@ -8511,7 +8809,7 @@ function verShowIfNeeded() {
   if (!_srvVer) return;
   var c = verCmp(_srvVer, APP_VERSION);
   if (c > 0) verBanner('🔄 नवी आवृत्ती (' + pmEsc(_srvVer) + ') उपलब्ध आहे; तुमचे ॲप ' + pmEsc(APP_VERSION) + ' आहे. <button class="btn btn-gold btn-sm" onclick="verRefreshNow()">Refresh करा</button>');
-  else if (c < 0 && verMinorCmp(_srvVer, APP_VERSION) < 0 && currentUser && (currentUser.role === 'super' || currentUser.role === 'master')) verBanner('⚠️ सर्व्हर (Apps Script) जुना आहे: ' + pmEsc(_srvVer) + ' (ॲप ' + pmEsc(APP_VERSION) + '). Apps Script मध्ये Deploy → New version करा. <button class="btn btn-gray btn-sm" onclick="document.getElementById(\'verBanner\').remove()">ठीक</button>');
+  else if (c < 0 && verMinorCmp(_srvVer, APP_VERSION) < 0 && isMasterOrClerk()) verBanner('⚠️ सर्व्हर (Apps Script) जुना आहे: ' + pmEsc(_srvVer) + ' (ॲप ' + pmEsc(APP_VERSION) + '). Apps Script मध्ये Deploy → New version करा. <button class="btn btn-gray btn-sm" onclick="document.getElementById(\'verBanner\').remove()">ठीक</button>');
 }
 function verCheck() {
   if (_verAsked) { verShowIfNeeded(); return; }
@@ -8575,8 +8873,11 @@ function lcLoadSaved(sd, q, mainMsg) {
     if (!r || r.status !== 'ok') { showStatus('lc', mainMsg + ' | ⚠️ LC नोंद तपासता आली नाही: ' + friendlyMsg((r && r.message) || 'Failed'), 'err'); return; }
     if (!r.found) { showStatus('lc', mainMsg + ' | ℹ️ या Reg No ची LC नोंद नाही — LC विशेष माहिती रिकामी आहे.', 'ok'); return; }
     lcFillFromRecord(r.data || {});
+    if (isCertRole_()) lcSetVal('lc_stxt72', '');
     applyFormPermissions();
-    showStatus('lc', mainMsg + ' | 📄 पूर्वीची LC नोंद भरली' + (r.data && r.data.lcNo ? ' (LC क्र. ' + r.data.lcNo + ')' : '') + (r.count > 1 ? ' — एकूण ' + r.count + ' नोंदी, शेवटची वापरली' : ''), 'ok');
+    updateLcWorkflowButtons();
+    var appTxt = (r.data && r.data.approvedBy) ? (' | मंजुरी: ' + r.data.approvedBy) : '';
+    showStatus('lc', mainMsg + ' | 📄 पूर्वीची LC नोंद भरली' + (r.data && r.data.lcNo ? ' (LC क्र. ' + r.data.lcNo + ')' : '') + appTxt + (r.count > 1 ? ' — एकूण ' + r.count + ' नोंदी, शेवटची वापरली' : ''), 'ok');
   });
 }
 
@@ -8953,8 +9254,8 @@ function dsPdf() {
 // ===== V19.64 (ब-१२) — ❓ मदत: भूमिकेनुसार वापरकर्ता-मार्गदर्शिका =====
 // मजकूर index.html मधील <template id="help_tpl"> मध्ये (स्थिर HTML; स्रोत tools/help_content.html). इतर भूमिकांचे विभाग DOM मध्ये कधीच येत नाहीत.
 // =====================================================================
-var HELP_ROLE_VIEW = {teacher: ['teacher'], deo: ['deo'], cert: ['cert'], peon: ['peon'], staff: ['staff'], master: ['master'], super: ['master', 'super']};
-var HELP_ROLE_NAME = {teacher: 'वर्ग शिक्षक', deo: 'DEO', cert: 'प्रमाणपत्र-वापरकर्ता (Cert)', peon: 'शिपाई', staff: 'कर्मचारी (Staff)', master: 'मुख्याध्यापक / Master', super: 'Super Admin'};
+var HELP_ROLE_VIEW = {teacher: ['teacher'], deo: ['deo'], cert: ['cert', 'master'], peon: ['peon'], staff: ['staff'], master: ['master'], super: ['master', 'super']};
+var HELP_ROLE_NAME = {teacher: 'वर्ग शिक्षक', deo: 'DEO', cert: 'लिपिक / प्रमाणपत्र वापरकर्ता (Clerk / Cert)', peon: 'शिपाई', staff: 'कर्मचारी (Staff)', master: 'मुख्याध्यापक / Master', super: 'Super Admin'};
 function helpRender() {
   var tpl = document.getElementById('help_tpl'), body = document.getElementById('help_body');
   if (!tpl || !body || !currentUser) return;
@@ -8970,13 +9271,13 @@ function helpRender() {
 }
 // =====================================================================
 // ===== V19.65 — 📅 चालू शैक्षणिक वर्ष (डॅशबोर्ड बॅज) + Students column B जुळवणी =====
-// बॅज डॅशबोर्ड (Super/Master) व वर्ग शिक्षक पानाच्या उजव्या कोपऱ्यात; वर्ष ping मधून (सर्वांना), जुळवणी-माहिती Super/Master ला (getAcYearInfo).
+// बॅज डॅशबोर्ड (Super/Master/Clerk) व वर्ग शिक्षक पानाच्या उजव्या कोपऱ्यात; वर्ष ping मधून (सर्वांना), जुळवणी-माहिती Super/Master/Clerk ला (getAcYearInfo).
 // Students चा column B सर्व्हर Save करताना चालू वर्ष ठेवतो; विद्यमान जुने/वेगळे वर्ष Super "जुळवा" ने (Backup सह) चालू वर्षाशी करतो.
 // =====================================================================
 var _srvAcYear = '', _ayInfo = null, _ayMsg = {}, AY_KEY = 'sgs_acyear_v1';
 try { _srvAcYear = localStorage.getItem(AY_KEY) || ''; } catch (e) {}
 function acYearSet(y) { if (!y) return; _srvAcYear = String(y); try { localStorage.setItem(AY_KEY, _srvAcYear); } catch (e) {} ayRenderBadges(); try { ayFillForm(); } catch (e) {} }
-function ayIsAdmin() { return !!(currentUser && (currentUser.role === 'super' || currentUser.role === 'master')); }
+function ayIsAdmin() { return isMasterOrClerk(); }
 function ayRenderBadges() {
   var y = _srvAcYear || '—', i = _ayInfo, warn = '', cls = 'ay-badge', title = 'चालू शैक्षणिक वर्ष';
   if (i && i.current === y) {
@@ -9151,7 +9452,7 @@ function dqLoadCap(seq, nocache) {
 // ---- मुख्यपृष्ठावर इशारा (Super/Master) — दर १० मिनिटांत एकदाच तपासतो ----
 var _capAt = 0;
 function capCheck() {
-  if (!currentUser || (currentUser.role !== 'super' && currentUser.role !== 'master')) return;
+  if (!isMasterOrClerk()) return;
   if (Date.now() - _capAt < 10 * 60 * 1000) return;
   _capAt = Date.now();
   jsonpRequest({action: 'getSheetCapacity', requesterRole: currentUser.role}, function(r) {
@@ -9245,7 +9546,7 @@ var _au = {reg: '', seq: 0};
 function auReset(d) {
   _au.reg = (d && d.regNo) ? String(d.regNo) : ''; _au.seq++;
   var card = document.getElementById('auCard'); if (!card) return;
-  card.style.display = (currentUser && (currentUser.role === 'super' || currentUser.role === 'master') && _au.reg) ? '' : 'none';
+  card.style.display = (isMasterOrClerk() && _au.reg) ? '' : 'none';
   var o = document.getElementById('au_out'); if (o) o.innerHTML = '';
   var s = document.getElementById('au_status'); if (s) s.textContent = '';
   var b = document.getElementById('auBtn'); if (b) b.disabled = false;
@@ -9651,49 +9952,68 @@ function salUpdateIssueDate(iso) {
 
 function salNormalizeSlip(raw) {
   var o = raw || {};
-  var basicPay = salNum(o.basicPay), da = salNum(o.da), daArrears = salNum(o.daArrears);
-  var seventhPayDiff = salNum(o.seventhPayDiff), hra = salNum(o.hra), ta = salNum(o.ta);
-  var npsEmprAllow = salNum(o.npsEmprAllow), taArrears = salNum(o.taArrears);
-  var hraArrears = salNum(o.hraArrears), otherEarnings = salNum(o.otherEarnings);
-  var grossRaw = salNum(o.grossTotal);
-  var computedGross = grossRaw > 0 ? grossRaw : (basicPay + da + daArrears + seventhPayDiff + hra + ta + npsEmprAllow + taArrears + hraArrears + otherEarnings);
+  function pick(k1, k2) {
+    var v = (o[k1] !== undefined && o[k1] !== null && o[k1] !== '') ? o[k1] : o[k2];
+    return salNum(v);
+  }
+  var basicPay = pick('basicPay', 'BASIC PAY');
+  var da = pick('da', 'D.A');
+  var hra = pick('hra', 'HRA');
+  var ta = pick('ta', 'T.A');
+  var taArrears = pick('taArrears', 'T.A ARREARS');
+  var daArrears = pick('daArrears', 'DA ARREARS');
+  var hraArrears = pick('hraArrears', 'HRA ARREARS');
+  var npsEmprAllow = pick('npsEmprAllow', 'NPS EMPR ALLOW');
+  var grossRaw = pick('grossTotal', 'TOTAL PAY');
+  var computedGross = grossRaw > 0 ? grossRaw : (basicPay + da + hra + ta + taArrears + daArrears + hraArrears + npsEmprAllow);
 
-  var provFund = salNum(o.provFund), npsEmprDed = salNum(o.npsEmprDed), npsEmpContri = salNum(o.npsEmpContri);
-  var incomeTax = salNum(o.incomeTax), profTax = salNum(o.profTax), society1 = salNum(o.society1);
-  var society2 = salNum(o.society2), lic = salNum(o.lic), revStamp = salNum(o.revStamp);
-  var otherDeductions = salNum(o.otherDeductions);
+  var provFund = pick('provFund', 'GPF');
+  var profTax = pick('profTax', 'PT');
+  var revStamp = pick('revStamp', 'REVENUE STAMP');
+  var npsEmprDed = pick('npsEmprDed', 'NPS EMPR CONTRI');
+  var npsEmpContri = pick('npsEmpContri', 'NPS EMP CONTRI');
+  var society1 = pick('society1', 'CO-OP BANK');
+  var lic = pick('lic', 'NGR(LIC)');
+  var society2 = pick('society2', 'NGR(SOCIETY LOAN)');
+  var society3 = pick('society3', 'NGR(RD)');
+  // Sheet's raw "INCOME TAX" is ignored; certificate INCOME TAX comes from NGR(OTHER DEDUCTION)
+  var incomeTax = (o.incomeTax !== undefined && o.incomeTax !== null && o.incomeTax !== '')
+    ? salNum(o.incomeTax)
+    : salNum(o['NGR(OTHER DEDUCTION)']);
+
+  var dedSum = provFund + profTax + revStamp + npsEmprDed + npsEmpContri + society1 + lic + society2 + society3 + incomeTax;
   var dedRaw = salNum(o.totalDeductions);
-  var computedTotalDeductions = dedRaw > 0 ? dedRaw : (provFund + npsEmprDed + npsEmpContri + incomeTax + profTax + society1 + society2 + lic + revStamp + otherDeductions);
+  var computedTotalDeductions = dedRaw > 0 ? dedRaw : dedSum;
 
-  var netRaw = salNum(o.netSalary);
+  var netRaw = pick('netSalary', 'EMPLOYEE NET SALARY');
   var computedNet = (netRaw > 0 || computedGross === 0) ? netRaw : (computedGross - computedTotalDeductions);
 
   return {
-    shalarthId: String(o.shalarthId || '').trim(),
-    employeeName: String(o.employeeName || o.name || '').trim(),
-    designation: String(o.designation || '').trim(),
+    shalarthId: String(o.shalarthId || o['SHALARTH ID'] || '').trim(),
+    employeeName: String(o.employeeName || o.name || o['EMPLOYEE NAME'] || '').trim(),
+    designation: String(o.designation || o['DESIGNATION'] || '').trim(),
     schoolName: String(o.schoolName || '').trim() || 'S.G.S. HIGH SCH., PACHORA',
     udiseCode: String(o.udiseCode || '').trim() || '27031201718',
     ddoCode: String(o.ddoCode || '').trim(),
     monthTab: String(o.monthTab || o.tabName || '').trim(),
     monthLabel: String(o.monthLabel || o.label || '').trim() || salMonthLabel(o.monthTab || o.tabName),
-    payMatrix: String(o.payMatrix || '').trim(),
-    panNo: String(o.panNo || '').trim(),
-    adharNo: String(o.adharNo || '').trim(),
-    pfAcNo: String(o.pfAcNo || '').trim(),
-    pranNo: String(o.pranNo || '').trim(),
-    mobile: String(o.mobile || '').trim(),
-    bankName: String(o.bankName || '').trim(),
-    branchName: String(o.branchName || '').trim(),
-    bankAccountNo: String(o.bankAccountNo || '').trim(),
-    bankIfsc: String(o.bankIfsc || '').trim(),
-    basicPay: basicPay, da: da, daArrears: daArrears, seventhPayDiff: seventhPayDiff,
+    payMatrix: String(o.payMatrix || o['PAY MATRIX'] || '').trim(),
+    panNo: String(o.panNo || o['PAN NO.'] || o['PAN NO'] || '').trim(),
+    adharNo: String(o.adharNo || o['ADHAR NO'] || '').trim(),
+    pfAcNo: String(o.pfAcNo || o['PF A/C NO.'] || '').trim(),
+    pranNo: String(o.pranNo || o['PRAN NO.'] || '').trim(),
+    mobile: String(o.mobile || o['MOBILE'] || '').trim(),
+    bankName: String(o.bankName || o['BANK NAME'] || '').trim(),
+    branchName: String(o.branchName || o['BRANCH NAME'] || '').trim(),
+    bankAccountNo: String(o.bankAccountNo || o['BANK ACCOUNT NO'] || '').trim(),
+    bankIfsc: String(o.bankIfsc || o['BANK IFSC'] || '').trim(),
+    basicPay: basicPay, da: da, daArrears: daArrears, seventhPayDiff: 0,
     hra: hra, ta: ta, npsEmprAllow: npsEmprAllow, taArrears: taArrears,
-    hraArrears: hraArrears, otherEarnings: otherEarnings,
+    hraArrears: hraArrears, otherEarnings: 0,
     computedGross: computedGross,
     provFund: provFund, npsEmprDed: npsEmprDed, npsEmpContri: npsEmpContri,
-    incomeTax: incomeTax, profTax: profTax, society1: society1, society2: society2,
-    lic: lic, revStamp: revStamp, otherDeductions: otherDeductions,
+    incomeTax: incomeTax, profTax: profTax, society1: society1, society2: society2, society3: society3,
+    lic: lic, revStamp: revStamp, otherDeductions: 0,
     computedTotalDeductions: computedTotalDeductions,
     computedNet: computedNet
   };
@@ -9992,28 +10312,26 @@ function salRenderSlipPreview() {
   if (title) title.textContent = '💼 पगार तपशील — ' + (slip.monthLabel || slip.monthTab) + ' (' + slip.employeeName + ')';
 
   var earnRows = [
-    ['Basic Pay', slip.basicPay],
+    ['BASIC PAY', slip.basicPay],
     ['D.A', slip.da],
-    ['DA ARREARS', slip.daArrears],
-    ['7 Pay Diff', slip.seventhPayDiff],
-    ['H.R.A', slip.hra],
+    ['HRA', slip.hra],
     ['T.A', slip.ta],
-    ['NPS EMPR ALLOW', slip.npsEmprAllow],
     ['T.A ARREARS', slip.taArrears],
+    ['DA ARREARS', slip.daArrears],
     ['HRA ARREARS', slip.hraArrears],
-    ['Other', slip.otherEarnings]
+    ['NPS EMPR ALLOW', slip.npsEmprAllow]
   ];
   var dedRows = [
-    ['Prov.Fund', slip.provFund],
-    ['NPS EMPR ALLOW', slip.npsEmprDed],
+    ['GPF', slip.provFund],
+    ['PT', slip.profTax],
+    ['REVENUE STAMP', slip.revStamp],
+    ['NPS EMPR CONTRI', slip.npsEmprDed],
     ['NPS EMP CONTRI', slip.npsEmpContri],
-    ['IN-COME TAX', slip.incomeTax],
-    ['PROF TAX', slip.profTax],
-    ['Socity I', slip.society1],
-    ['Socity II', slip.society2],
-    ['L.I.C.', slip.lic],
-    ['REV STAMP', slip.revStamp],
-    ['Other', slip.otherDeductions]
+    ['SOCIETY -I', slip.society1],
+    ['NGR(LIC)', slip.lic],
+    ['SOCIETY -II', slip.society2],
+    ['SOCIETY -III', slip.society3],
+    ['INCOME TAX', slip.incomeTax]
   ];
 
   function buildRowsHtml(rows, totLbl, totVal) {
@@ -10029,7 +10347,7 @@ function salRenderSlipPreview() {
   body.innerHTML =
     '<div class="sal-net-box">' +
       '<div class="sal-net-top">' +
-        '<span class="sal-net-lbl">निव्वळ देय रक्कम (Net Receiving)</span>' +
+        '<span class="sal-net-lbl">EMPLOYEE NET SALARY (निव्वळ पगार)</span>' +
         '<span class="sal-net-val">' + pmEsc(salRs(slip.computedNet)) + '</span>' +
       '</div>' +
       '<div class="sal-net-words">In Words: <b>Rupees ' + pmEsc(netWords) + ' Only</b></div>' +
@@ -10037,7 +10355,7 @@ function salRenderSlipPreview() {
     '</div>' +
     '<div class="sal-grid2">' +
       '<div class="sal-box"><div class="sal-box-title earn">EARNINGS (मिळकत)</div><table class="sal-tbl"><tbody>' +
-        buildRowsHtml(earnRows, 'Gross Total', slip.computedGross) +
+        buildRowsHtml(earnRows, 'TOTAL PAY', slip.computedGross) +
       '</tbody></table></div>' +
       '<div class="sal-box"><div class="sal-box-title ded">DEDUCTIONS (कपात)</div><table class="sal-tbl"><tbody>' +
         buildRowsHtml(dedRows, 'Total Deductions', slip.computedTotalDeductions) +
@@ -10085,16 +10403,23 @@ function salLoadAnnual() {
 
 function salComputeAnnualTotals(slips) {
   var t = {
-    basic: 0, da: 0, hra: 0, ta: 0, arrOth: 0, npsEa: 0, gross: 0,
-    pf: 0, npsEmp: 0, pt: 0, it: 0, lic: 0, socLic: 0, ded: 0, net: 0
+    basic: 0, da: 0, hra: 0, ta: 0, taArr: 0, daArr: 0, hraArr: 0, arr: 0, npsEa: 0, gross: 0,
+    pf: 0, pt: 0, revStamp: 0, npsEmprDed: 0, npsEmp: 0, npsCnt: 0,
+    soc1: 0, lic: 0, soc2: 0, soc3: 0, socAll: 0, licRev: 0, it: 0, ded: 0, net: 0
   };
   (slips || []).forEach(function(m) {
-    var arrOth = m.daArrears + m.seventhPayDiff + m.taArrears + m.hraArrears + m.otherEarnings;
-    var socLic = m.society1 + m.society2 + m.lic + m.revStamp + m.otherDeductions + m.npsEmprDed;
+    var arr = m.taArrears + m.daArrears + m.hraArrears;
+    var npsCnt = m.npsEmprDed + m.npsEmpContri;
+    var socAll = m.society1 + m.society2 + m.society3;
+    var licRev = m.lic + m.revStamp;
     t.basic += m.basicPay; t.da += m.da; t.hra += m.hra; t.ta += m.ta;
-    t.arrOth += arrOth; t.npsEa += m.npsEmprAllow; t.gross += m.computedGross;
-    t.pf += m.provFund; t.npsEmp += m.npsEmpContri; t.pt += m.profTax;
-    t.it += m.incomeTax; t.lic += m.lic; t.socLic += socLic; t.ded += m.computedTotalDeductions;
+    t.taArr += m.taArrears; t.daArr += m.daArrears; t.hraArr += m.hraArrears; t.arr += arr;
+    t.npsEa += m.npsEmprAllow; t.gross += m.computedGross;
+    t.pf += m.provFund; t.pt += m.profTax; t.revStamp += m.revStamp;
+    t.npsEmprDed += m.npsEmprDed; t.npsEmp += m.npsEmpContri; t.npsCnt += npsCnt;
+    t.soc1 += m.society1; t.lic += m.lic; t.soc2 += m.society2; t.soc3 += m.society3;
+    t.socAll += socAll; t.licRev += licRev; t.it += m.incomeTax;
+    t.ded += m.computedTotalDeductions;
     t.net += m.computedNet;
   });
   return t;
@@ -10126,8 +10451,6 @@ function salRenderAnnualPreview() {
 
   var t = salComputeAnnualTotals(slips);
   var rowsHtml = slips.map(function(m) {
-    var arrOth = m.daArrears + m.seventhPayDiff + m.taArrears + m.hraArrears + m.otherEarnings;
-    var socLic = m.society1 + m.society2 + m.lic + m.revStamp + m.otherDeductions + m.npsEmprDed;
     var tabArg = pmEsc(JSON.stringify(m.monthTab));
     return '<tr title="या महिन्याचा पगार दाखला पाहण्यासाठी क्लिक करा" onclick="salOpenMonthFromAnnual(' + tabArg + ')">' +
       '<td>' + pmEsc(m.monthLabel || salMonthLabel(m.monthTab)) + '</td>' +
@@ -10135,14 +10458,21 @@ function salRenderAnnualPreview() {
       '<td>' + salComma(m.da) + '</td>' +
       '<td>' + salComma(m.hra) + '</td>' +
       '<td>' + salComma(m.ta) + '</td>' +
-      '<td>' + salComma(arrOth) + '</td>' +
+      '<td>' + salComma(m.taArrears) + '</td>' +
+      '<td>' + salComma(m.daArrears) + '</td>' +
+      '<td>' + salComma(m.hraArrears) + '</td>' +
       '<td>' + salComma(m.npsEmprAllow) + '</td>' +
       '<td><b>' + salComma(m.computedGross) + '</b></td>' +
       '<td>' + salComma(m.provFund) + '</td>' +
-      '<td>' + salComma(m.npsEmpContri) + '</td>' +
       '<td>' + salComma(m.profTax) + '</td>' +
+      '<td>' + salComma(m.revStamp) + '</td>' +
+      '<td>' + salComma(m.npsEmprDed) + '</td>' +
+      '<td>' + salComma(m.npsEmpContri) + '</td>' +
+      '<td>' + salComma(m.society1) + '</td>' +
+      '<td>' + salComma(m.lic) + '</td>' +
+      '<td>' + salComma(m.society2) + '</td>' +
+      '<td>' + salComma(m.society3) + '</td>' +
       '<td>' + salComma(m.incomeTax) + '</td>' +
-      '<td>' + salComma(socLic) + '</td>' +
       '<td><b>' + salComma(m.computedTotalDeductions) + '</b></td>' +
       '<td><b>' + salComma(m.computedNet) + '</b></td>' +
     '</tr>';
@@ -10154,28 +10484,35 @@ function salRenderAnnualPreview() {
     '<td>' + salComma(t.da) + '</td>' +
     '<td>' + salComma(t.hra) + '</td>' +
     '<td>' + salComma(t.ta) + '</td>' +
-    '<td>' + salComma(t.arrOth) + '</td>' +
+    '<td>' + salComma(t.taArr) + '</td>' +
+    '<td>' + salComma(t.daArr) + '</td>' +
+    '<td>' + salComma(t.hraArr) + '</td>' +
     '<td>' + salComma(t.npsEa) + '</td>' +
     '<td>' + salComma(t.gross) + '</td>' +
     '<td>' + salComma(t.pf) + '</td>' +
-    '<td>' + salComma(t.npsEmp) + '</td>' +
     '<td>' + salComma(t.pt) + '</td>' +
+    '<td>' + salComma(t.revStamp) + '</td>' +
+    '<td>' + salComma(t.npsEmprDed) + '</td>' +
+    '<td>' + salComma(t.npsEmp) + '</td>' +
+    '<td>' + salComma(t.soc1) + '</td>' +
+    '<td>' + salComma(t.lic) + '</td>' +
+    '<td>' + salComma(t.soc2) + '</td>' +
+    '<td>' + salComma(t.soc3) + '</td>' +
     '<td>' + salComma(t.it) + '</td>' +
-    '<td>' + salComma(t.socLic) + '</td>' +
     '<td>' + salComma(t.ded) + '</td>' +
     '<td>' + salComma(t.net) + '</td>' +
   '</tr>';
 
   body.innerHTML =
     '<div class="sal-kpi-grid">' +
-      '<div class="sal-kpi earn"><span>एकूण पगार (Gross)</span><b>' + pmEsc(salRs(t.gross)) + '</b></div>' +
-      '<div class="sal-kpi ded"><span>एकूण कपात (Deductions)</span><b>' + pmEsc(salRs(t.ded)) + '</b></div>' +
-      '<div class="sal-kpi"><span>निव्वळ जमा (Net Pay)</span><b>' + pmEsc(salRs(t.net)) + '</b></div>' +
-      '<div class="sal-kpi"><span>आयकर / व्यवसाय कर (TDS / PT)</span><b>' + pmEsc(salRs(t.it) + ' / ' + salRs(t.pt)) + '</b></div>' +
+      '<div class="sal-kpi earn"><span>TOTAL PAY (एकूण पगार)</span><b>' + pmEsc(salRs(t.gross)) + '</b></div>' +
+      '<div class="sal-kpi ded"><span>Total Deductions (कपात)</span><b>' + pmEsc(salRs(t.ded)) + '</b></div>' +
+      '<div class="sal-kpi"><span>EMPLOYEE NET SALARY</span><b>' + pmEsc(salRs(t.net)) + '</b></div>' +
+      '<div class="sal-kpi"><span>INCOME TAX / PT</span><b>' + pmEsc(salRs(t.it) + ' / ' + salRs(t.pt)) + '</b></div>' +
     '</div>' +
     '<div style="font-size:11.5px;color:rgba(240,232,216,.78);margin-bottom:6px">💡 महिन्याच्या ओळीवर क्लिक केल्यास त्या महिन्याचे मासिक सर्टिफिकेट लगेच उघडेल.</div>' +
     '<div class="sal-ann-wrap"><table class="sal-ann-tbl">' +
-      '<thead><tr><th>Month</th><th>Basic</th><th>D.A.</th><th>H.R.A.</th><th>T.A.</th><th>Arr/Oth</th><th>NPS EA</th><th>Gross</th><th>PF/DCPS</th><th>NPS Emp</th><th>P.T.</th><th>Inc.Tax</th><th>Soc/LIC</th><th>Tot Ded</th><th>Net Pay</th></tr></thead>' +
+      '<thead><tr><th>Month</th><th>BASIC PAY</th><th>D.A</th><th>HRA</th><th>T.A</th><th>T.A Arr</th><th>DA Arr</th><th>HRA Arr</th><th>NPS Allow</th><th>TOTAL PAY</th><th>GPF</th><th>PT</th><th>Rev.St</th><th>NPS Empr</th><th>NPS Emp</th><th>SOCIETY -I</th><th>NGR(LIC)</th><th>SOCIETY -II</th><th>SOCIETY -III</th><th>INCOME TAX</th><th>Tot Ded</th><th>NET SALARY</th></tr></thead>' +
       '<tbody>' + rowsHtml + totRow + '</tbody>' +
     '</table></div>';
 }
@@ -10199,15 +10536,26 @@ function salOpenMonthlyCert(autoPdf) {
   if (!slip) { alert('⚠️ आधी पगार तपशील लोड करा (💼 पगार पहा).'); return; }
   var dateStr = salFmtDisplayDate(salState.issueDateIso);
   var earnRows = [
-    ['Basic Pay', slip.basicPay], ['D.A', slip.da], ['DA ARREARS', slip.daArrears],
-    ['7 Pay Diff', slip.seventhPayDiff], ['H.R.A', slip.hra], ['T.A', slip.ta],
-    ['NPS EMPR ALLOW', slip.npsEmprAllow], ['T.A ARREARS', slip.taArrears],
-    ['HRA ARREARS', slip.hraArrears], ['Other', slip.otherEarnings]
+    ['BASIC PAY', slip.basicPay],
+    ['D.A', slip.da],
+    ['HRA', slip.hra],
+    ['T.A', slip.ta],
+    ['T.A ARREARS', slip.taArrears],
+    ['DA ARREARS', slip.daArrears],
+    ['HRA ARREARS', slip.hraArrears],
+    ['NPS EMPR ALLOW', slip.npsEmprAllow]
   ];
   var dedRows = [
-    ['Prov.Fund', slip.provFund], ['NPS EMPR ALLOW', slip.npsEmprDed], ['NPS EMP CONTRI', slip.npsEmpContri],
-    ['IN-COME TAX', slip.incomeTax], ['PROF TAX', slip.profTax], ['Socity I', slip.society1],
-    ['Socity II', slip.society2], ['L.I.C.', slip.lic], ['REV STAMP', slip.revStamp], ['Other', slip.otherDeductions]
+    ['GPF', slip.provFund],
+    ['PT', slip.profTax],
+    ['REVENUE STAMP', slip.revStamp],
+    ['NPS EMPR CONTRI', slip.npsEmprDed],
+    ['NPS EMP CONTRI', slip.npsEmpContri],
+    ['SOCIETY -I', slip.society1],
+    ['NGR(LIC)', slip.lic],
+    ['SOCIETY -II', slip.society2],
+    ['SOCIETY -III', slip.society3],
+    ['INCOME TAX', slip.incomeTax]
   ];
   var metaRows = [
     ['This to certify that', slip.employeeName || '—', true],
@@ -10226,13 +10574,17 @@ function salOpenMonthlyCert(autoPdf) {
     return '<tr><td class="k">' + pmEsc(r[0]) + '</td><td class="sep">:</td><td class="v' + (r[2] ? ' hi' : '') + '">' + pmEsc(r[1]) + '</td></tr>';
   }).join('');
 
+  var rowMax = Math.max(earnRows.length, dedRows.length);
+  while (earnRows.length < rowMax) earnRows.push(['', null]);
+  while (dedRows.length < rowMax) dedRows.push(['', null]);
+
   var earnBody = earnRows.map(function(r) {
-    return '<tr><td>' + pmEsc(r[0]) + '</td><td class="amt">' + pmEsc(salComma(r[1])) + '</td></tr>';
-  }).join('') + '<tr class="tot"><td>Gross Total</td><td class="amt">' + pmEsc(salComma(slip.computedGross)) + '</td></tr>';
+    return '<tr><td>' + pmEsc(r[0]) + '</td><td class="amt">' + (r[1] === null ? '' : pmEsc(salComma(r[1]))) + '</td></tr>';
+  }).join('') + '<tr class="tot"><td>TOTAL PAY</td><td class="amt">' + pmEsc(salComma(slip.computedGross)) + '</td></tr>';
 
   var dedBody = dedRows.map(function(r) {
-    return '<tr><td>' + pmEsc(r[0]) + '</td><td class="amt">' + pmEsc(salComma(r[1])) + '</td></tr>';
-  }).join('') + '<tr class="tot"><td>Total deductions</td><td class="amt">' + pmEsc(salComma(slip.computedTotalDeductions)) + '</td></tr>';
+    return '<tr><td>' + pmEsc(r[0]) + '</td><td class="amt">' + (r[1] === null ? '' : pmEsc(salComma(r[1]))) + '</td></tr>';
+  }).join('') + '<tr class="tot"><td>Total Deductions</td><td class="amt">' + pmEsc(salComma(slip.computedTotalDeductions)) + '</td></tr>';
 
   var netWords = salAmountToWords(slip.computedNet);
   var bankLine = [slip.bankName, slip.branchName, slip.bankAccountNo ? ('A/c No.: ' + slip.bankAccountNo) : ''].filter(Boolean).join('  |  ');
@@ -10247,7 +10599,7 @@ function salOpenMonthlyCert(autoPdf) {
       '<table class="sal-ed-tbl"><thead><tr><th colspan="2">DEDUCTIONS</th></tr></thead><tbody>' + dedBody + '</tbody></table>' +
     '</div>' +
     '<div class="sal-net-cert-box">' +
-      '<div><b>Net Receiving &nbsp;:&nbsp; ₹ ' + pmEsc(salComma(slip.computedNet)) + '</b></div>' +
+      '<div><b>EMPLOYEE NET SALARY &nbsp;:&nbsp; ₹ ' + pmEsc(salComma(slip.computedNet)) + '</b></div>' +
       '<div><b>In Word &nbsp;:&nbsp; Rupees ' + pmEsc(netWords) + ' Only</b></div>' +
     '</div>' +
     '<div class="sal-bank-note">Net salary to be credited to the individual Bank Account of employee' +
@@ -10285,22 +10637,25 @@ function salOpenAnnualCert(autoPdf) {
   var netWords = salAmountToWords(t.net);
 
   var rowsHtml = slips.map(function(m) {
-    var arrOth = m.daArrears + m.seventhPayDiff + m.taArrears + m.hraArrears + m.otherEarnings;
-    var socLic = m.society1 + m.society2 + m.lic + m.revStamp + m.otherDeductions + m.npsEmprDed;
+    var arr = m.taArrears + m.daArrears + m.hraArrears;
+    var npsCnt = m.npsEmprDed + m.npsEmpContri;
+    var socAll = m.society1 + m.society2 + m.society3;
+    var licRev = m.lic + m.revStamp;
     return '<tr>' +
       '<td>' + pmEsc(m.monthLabel || salMonthLabel(m.monthTab)) + '</td>' +
       '<td>' + salComma(m.basicPay) + '</td>' +
       '<td>' + salComma(m.da) + '</td>' +
       '<td>' + salComma(m.hra) + '</td>' +
       '<td>' + salComma(m.ta) + '</td>' +
-      '<td>' + salComma(arrOth) + '</td>' +
+      '<td>' + salComma(arr) + '</td>' +
       '<td>' + salComma(m.npsEmprAllow) + '</td>' +
       '<td><b>' + salComma(m.computedGross) + '</b></td>' +
       '<td>' + salComma(m.provFund) + '</td>' +
-      '<td>' + salComma(m.npsEmpContri) + '</td>' +
       '<td>' + salComma(m.profTax) + '</td>' +
+      '<td>' + salComma(npsCnt) + '</td>' +
+      '<td>' + salComma(socAll) + '</td>' +
+      '<td>' + salComma(licRev) + '</td>' +
       '<td>' + salComma(m.incomeTax) + '</td>' +
-      '<td>' + salComma(socLic) + '</td>' +
       '<td><b>' + salComma(m.computedTotalDeductions) + '</b></td>' +
       '<td><b>' + salComma(m.computedNet) + '</b></td>' +
     '</tr>';
@@ -10312,14 +10667,15 @@ function salOpenAnnualCert(autoPdf) {
     '<td>' + salComma(t.da) + '</td>' +
     '<td>' + salComma(t.hra) + '</td>' +
     '<td>' + salComma(t.ta) + '</td>' +
-    '<td>' + salComma(t.arrOth) + '</td>' +
+    '<td>' + salComma(t.arr) + '</td>' +
     '<td>' + salComma(t.npsEa) + '</td>' +
     '<td>' + salComma(t.gross) + '</td>' +
     '<td>' + salComma(t.pf) + '</td>' +
-    '<td>' + salComma(t.npsEmp) + '</td>' +
     '<td>' + salComma(t.pt) + '</td>' +
+    '<td>' + salComma(t.npsCnt) + '</td>' +
+    '<td>' + salComma(t.socAll) + '</td>' +
+    '<td>' + salComma(t.licRev) + '</td>' +
     '<td>' + salComma(t.it) + '</td>' +
-    '<td>' + salComma(t.socLic) + '</td>' +
     '<td>' + salComma(t.ded) + '</td>' +
     '<td>' + salComma(t.net) + '</td>' +
   '</tr>';
@@ -10335,14 +10691,14 @@ function salOpenAnnualCert(autoPdf) {
       '<div>School: S.G.S. High School, Pachora &nbsp;|&nbsp; PAN: ' + pmEsc(pan) + ' &nbsp;|&nbsp; PF/DCPS: ' + pmEsc(pfNo) + ' &nbsp;|&nbsp; PRAN: ' + pmEsc(pran) + ' &nbsp;|&nbsp; Bank: ' + pmEsc(bank) + '</div>' +
     '</div>' +
     '<table class="sal-ann-print-tbl">' +
-      '<thead><tr class="sal-th-dark"><th>Month</th><th>Basic</th><th>D.A.</th><th>H.R.A.</th><th>T.A.</th><th>Arr/Oth</th><th>NPS EA</th><th>Gross</th><th>PF/DCPS</th><th>NPS Emp</th><th>P.T.</th><th>Inc.Tax</th><th>Soc/LIC</th><th>Tot Ded</th><th>Net Pay</th></tr></thead>' +
+      '<thead><tr class="sal-th-dark"><th>Month</th><th>Basic</th><th>D.A</th><th>HRA</th><th>T.A</th><th>Arrears</th><th>NPS Alw</th><th>TOTAL PAY</th><th>GPF</th><th>PT</th><th>NPS Cnt</th><th>Soc I-III</th><th>LIC/St</th><th>Inc.Tax</th><th>Tot Ded</th><th>Net Sal</th></tr></thead>' +
       '<tbody>' + rowsHtml + totRow + '</tbody>' +
     '</table>' +
     '<div class="sal-cert-foot" style="margin-top:4mm">' +
       '<div class="sal-ann-foot-sum" style="margin-top:0;flex:1">' +
-        '<div><b>Annual Gross:</b> ' + pmEsc(salRs(t.gross)) + ' &nbsp;|&nbsp; <b>Total Deductions:</b> ' + pmEsc(salRs(t.ded)) + ' &nbsp;|&nbsp; <b>Income Tax (TDS):</b> ' + pmEsc(salRs(t.it)) + ' &nbsp;|&nbsp; <b>Prof. Tax:</b> ' + pmEsc(salRs(t.pt)) + ' &nbsp;|&nbsp; <b>GPF/DCPS:</b> ' + pmEsc(salRs(t.pf)) + '</div>' +
-        '<div><b>Annual Net Credited : ' + pmEsc(salRs(t.net)) + '</b> &nbsp;(Rupees ' + pmEsc(netWords) + ' Only)</div>' +
-        '<div style="font-size:7.3pt;color:#444;margin-top:1mm">Note: *Soc/LIC includes Society I/II, LIC, Rev.Stamp, GIS &amp; NPS Employer Contribution.</div>' +
+        '<div><b>TOTAL PAY:</b> ' + pmEsc(salRs(t.gross)) + ' &nbsp;|&nbsp; <b>Total Deductions:</b> ' + pmEsc(salRs(t.ded)) + ' &nbsp;|&nbsp; <b>Income Tax:</b> ' + pmEsc(salRs(t.it)) + ' &nbsp;|&nbsp; <b>PT:</b> ' + pmEsc(salRs(t.pt)) + ' &nbsp;|&nbsp; <b>GPF:</b> ' + pmEsc(salRs(t.pf)) + ' &nbsp;|&nbsp; <b>Society I-III:</b> ' + pmEsc(salRs(t.socAll)) + '</div>' +
+        '<div><b>EMPLOYEE NET SALARY : ' + pmEsc(salRs(t.net)) + '</b> &nbsp;(Rupees ' + pmEsc(netWords) + ' Only)</div>' +
+        '<div style="font-size:7.3pt;color:#444;margin-top:1mm">Note: Arrears = T.A + D.A + HRA Arrears; NPS Cnt = NPS Empr + Emp Contri; Soc I-III = CO-OP BANK + Society Loan + RD; LIC/St = NGR(LIC) + Rev.Stamp; Income Tax = NGR(Other Deduction).</div>' +
       '</div>' +
       '<div class="sal-cert-sig">Head Master<br>S.G.S. High School, Pachora</div>' +
     '</div>' +

@@ -320,8 +320,21 @@
           <span class="digest-emoji">☁️</span>
           <span class="digest-meta"><span class="digest-lbl">ऑफलाइन Save</span><span class="digest-val" id="digest_pending">0 प्रलंबित</span></span>
         </button>
+        <button type="button" class="digest-tile" onclick="dashScrollTo('dashLcReqCard')">
+          <span class="digest-emoji">📜</span>
+          <span class="digest-meta"><span class="digest-lbl">प्रलंबित LC परवानगी</span><span class="digest-val" id="digest_lcPend">— विनंत्या</span></span>
+        </button>
       </div>
     </div>
+  </div>
+
+  <!-- 📜 LC परवानगी विनंत्या (Clerk Save -> Super / Master / वर्गशिक्षक Approval -> Issue LC) -->
+  <div class="card master-only dash-sec-card" id="dashLcReqCard">
+    <div class="card-header">
+      <div>📜 LC परवानगी विनंत्या (Super / Master / वर्गशिक्षक Approval)</div>
+      <button type="button" class="btn btn-blue btn-sm" onclick="loadLcRequests('dash',true)">🔄 ताजे करा</button>
+    </div>
+    <div class="card-body" id="dashLcReqBody" style="font-size:13px">⏳ LC विनंत्या Load होत आहेत...</div>
   </div>
 
   <!-- ===== LIVE STATISTICS (KPI Cards — Top Parity with Android) ===== -->
@@ -693,6 +706,11 @@
     </div>
     <div class="card-body">
 
+      <div class="lc-wf-banner" id="lc_wfGuide">
+        📜 <b>LC प्रक्रिया:</b> 1) प्रथम माहिती Save करा → 2) Super Master / Master किंवा संबंधित वर्गशिक्षकांची परवानगी घ्या → 3) परवानगी मिळाल्यानंतरच <b>'🎫 Issue LC'</b> करून क्रमांक जनरेट होईल व Print / PDF / Word डाउनलोड सुरू होईल.
+      </div>
+      <div id="lc_reqBanner" style="display:none;margin-bottom:12px"></div>
+
       <div class="searchbox">
         <label>🔍 विद्यार्थी शोधा (Reg No):</label>
         <input type="text" id="lc_regNo" placeholder="रजिस्टर नंबर" onkeydown="if(event.key==='Enter')searchStudent('lc')">
@@ -711,6 +729,7 @@
         <div class="fg w150"><label>जन्म दिनांक</label><input type="date" id="lc_stxt19"></div>
         <div class="fg wf"><label>जन्म दिनांक (अक्षरी)</label><input id="lc_stxt20" placeholder="DOB in words"></div>
         <div class="fg w100"><label>इयत्ता</label><select id="lc_stxt7"><option value="">-</option><option>5th</option><option>6th</option><option>7th</option><option>8th</option><option>9th</option><option>10th</option></select></div>
+        <div class="fg w80"><label>तुकडी</label><input id="lc_stxt8" placeholder="अ/ब"></div>
       </div>
       <div class="frow">
         <div class="fg wf"><label>जन्मस्थळ (Birth Place) <span style="font-size:11px;color:#aaa">— auto filled</span></label>
@@ -735,7 +754,7 @@
 <input type="hidden" id="lc_stxt82"></div>
       </div>
       <div class="frow">
-        <div class="fg w180"><label>LC क्रमांक (LC No.)</label><input id="lc_stxt72" placeholder="LC Number"></div>
+        <div class="fg w180"><label>LC क्रमांक (LC No.)</label><input id="lc_stxt72" readonly placeholder="Issue नंतर आपोआप"></div>
         <div class="fg w150"><label>LC दिनांक</label><input type="date" id="lc_stxt71"></div>
         <div class="fg w180"><label>TC / Conduct (वर्तणूक)</label><input id="lc_stxt73" value="चांगला"></div>
       </div>
@@ -769,14 +788,31 @@
       </div>
 
       <div class="abtns">
-        <button class="btn btn-green edit-only master-only" onclick="saveLCData()">💾 Save LC Data</button>
+        <button class="btn btn-green edit-only master-only" id="lc_saveReqBtn" onclick="saveLCData()">💾 Save LC माहिती (परवानगीसाठी)</button>
+        <button class="btn btn-gold edit-only master-only" id="lc_issueBtn" onclick="issueApprovedLC()">🎫 Issue LC (क्रमांक मिळवा)</button>
         <button class="btn btn-orange edit-only master-only" id="lc_updateBtn" onclick="updateLCRecord()" style="display:none">✏️ Update करा</button>
-        <button class="btn btn-gold" onclick="showLCCert()">📋 LC दाखला पाहा / Print</button>
-        <button class="btn btn-blue master-only" onclick="exportLCWord()">📝 LC Word (.docx)</button>
-        <button class="btn btn-red master-only" onclick="exportLCPDF()">📥 LC PDF Export</button>
+        <button class="btn btn-gold" id="lc_previewBtn" onclick="showLCCert()">📋 LC दाखला पाहा / Print</button>
+        <button class="btn btn-blue master-only" id="lc_wordBtn" onclick="exportLCWord()">📝 LC Word (.docx)</button>
+        <button class="btn btn-red master-only" id="lc_pdfBtn" onclick="exportLCPDF()">📥 LC PDF Export</button>
         <button class="btn btn-gray" onclick="clearForm('lc')">🗑️ Clear</button>
       </div>
       <div class="status" id="lc_status"></div>
+      <div class="card" style="margin-top:16px" id="lc_reqQueueCard">
+        <div class="card-header">
+          <div>📜 LC परवानगी विनंत्या व स्थिती</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <select id="lc_reqFilter" onchange="renderLcReqQueue()" style="background:#0d1b35;color:#f0e8d8;border:1px solid #d4902a;border-radius:6px;padding:4px 8px;font-size:12px">
+              <option value="ALL">सर्व विनंत्या</option>
+              <option value="Pending">⏳ प्रलंबित</option>
+              <option value="Approved">✅ मंजूर (Issue तयार)</option>
+              <option value="Issued">🎫 Issue पूर्ण</option>
+              <option value="Rejected">❌ नाकारल्या</option>
+            </select>
+            <button type="button" class="btn btn-blue btn-sm" onclick="loadLcRequests('lc',true)">🔄 ताजे करा</button>
+          </div>
+        </div>
+        <div class="card-body" id="lc_reqQueueBody" style="font-size:13px">⏳ LC विनंत्या Load होत आहेत...</div>
+      </div>
       <!-- Hidden cache for certificate generation -->
       <input type="hidden" id="lc_stxt___aadhar">
       <input type="hidden" id="lc_stxt___mother">
@@ -2364,6 +2400,13 @@
       <div class="tch-stat" style="border-top-color:#ff9090"><b id="tch_absentGirls">—</b><span>आज गैरहजर — मुली</span></div>
       <div class="tch-stat" style="border-top-color:#90c0ff"><b id="tch_absentBoys">—</b><span>आज गैरहजर — मुले</span></div>
       <div class="tch-stat" style="border-top-color:#ffb84d"><b id="tch_absentTotal2">—</b><span>आज गैरहजर — एकूण</span></div>
+    </div>
+    <div class="card" id="tch_lcReqCard" style="margin-bottom:14px">
+      <div class="card-header">
+        <div>📜 माझ्या वर्गाच्या LC परवानगी विनंत्या (पूर्व-परवानगी)</div>
+        <button type="button" class="btn btn-blue btn-sm" onclick="loadLcRequests('teacher',true)">🔄 ताजे करा</button>
+      </div>
+      <div class="card-body" id="tch_lcReqBody" style="font-size:13px">⏳ Load होत आहे...</div>
     </div>
     <div class="card" style="margin-bottom:14px">
       <div class="card-header"><div>🎂 आजचे वाढदिवस</div></div>

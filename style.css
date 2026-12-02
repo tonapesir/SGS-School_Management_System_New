@@ -686,20 +686,8 @@
   body.role-deo .navbtn:not([data-page="help"]):not([data-page="student"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="search"]):not([data-page="history"]):not([data-page="users"]):not([data-page="profile"]):not([data-page="teacherlist"]),
   body.role-deo .dcard:not([data-page="student"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="search"]):not([data-page="history"]):not([data-page="users"]):not([data-page="profile"]):not([data-page="teacherlist"]){display:none!important}
 
-  body.role-cert .master-only,
-  body.role-cert .edit-only,
-  body.role-cert .user-hidden,
-  body.role-cert .money-only{display:none!important}
   body.role-cert .cert-save{display:inline-flex!important}
-  body.role-cert .navbtn[data-page="dashboard"],
-  body.role-cert .navbtn[data-page="student"],
-  body.role-cert .navbtn[data-page="lc"],
-  body.role-cert .navbtn[data-page="earlyleave"],
-  body.role-cert .navbtn[data-page="teacherlist"],
-  body.role-cert .dcard[data-page="student"],
-  body.role-cert .dcard[data-page="lc"],
-  body.role-cert .dcard[data-page="earlyleave"],
-  body.role-cert .dcard[data-page="teacherlist"]{display:none!important}
+  body.role-cert .super-only{display:none!important}
 
   body.role-teacher .navbtn:not([data-page="help"]):not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="earlyleave"]):not([data-page="report"]):not([data-page="scholarship"]):not([data-page="users"]),
   body.role-teacher .dcard:not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="earlyleave"]):not([data-page="report"]){display:none!important}
@@ -732,13 +720,13 @@
   body.role-staff #bulkLoadBtn,
   body.role-staff #cacheStatusBar{display:none!important}
 
-  body.role-deo .navbtn[data-page="scholarship"],body.role-cert .navbtn[data-page="scholarship"],body.role-peon .navbtn[data-page="scholarship"],body.role-staff .navbtn[data-page="scholarship"],
-  body.role-deo #pg-scholarship,body.role-cert #pg-scholarship,body.role-peon #pg-scholarship,body.role-staff #pg-scholarship,
-  body.role-deo .dcard[data-page="scholarship"],body.role-cert .dcard[data-page="scholarship"],body.role-peon .dcard[data-page="scholarship"],body.role-staff .dcard[data-page="scholarship"]{display:none!important}
+  body.role-deo .navbtn[data-page="scholarship"],body.role-peon .navbtn[data-page="scholarship"],body.role-staff .navbtn[data-page="scholarship"],
+  body.role-deo #pg-scholarship,body.role-peon #pg-scholarship,body.role-staff #pg-scholarship,
+  body.role-deo .dcard[data-page="scholarship"],body.role-peon .dcard[data-page="scholarship"],body.role-staff .dcard[data-page="scholarship"]{display:none!important}
 
-  body.role-deo #pg-archive,body.role-cert #pg-archive,body.role-teacher #pg-archive,body.role-peon #pg-archive,body.role-staff #pg-archive,
-  body.role-deo .navbtn[data-page="archive"],body.role-cert .navbtn[data-page="archive"],body.role-teacher .navbtn[data-page="archive"],body.role-peon .navbtn[data-page="archive"],body.role-staff .navbtn[data-page="archive"],
-  body.role-deo .dcard[data-page="archive"],body.role-cert .dcard[data-page="archive"],body.role-teacher .dcard[data-page="archive"],body.role-peon .dcard[data-page="archive"],body.role-staff .dcard[data-page="archive"]{display:none!important}
+  body.role-deo #pg-archive,body.role-teacher #pg-archive,body.role-peon #pg-archive,body.role-staff #pg-archive,
+  body.role-deo .navbtn[data-page="archive"],body.role-teacher .navbtn[data-page="archive"],body.role-peon .navbtn[data-page="archive"],body.role-staff .navbtn[data-page="archive"],
+  body.role-deo .dcard[data-page="archive"],body.role-teacher .dcard[data-page="archive"],body.role-peon .dcard[data-page="archive"],body.role-staff .dcard[data-page="archive"]{display:none!important}
 }
 
 /* ==================== 8. PRINT MEDIA & PAGE SIZES ==================== */
@@ -807,4 +795,18 @@
 .fr-table th{background:#f1f5f9;color:#102344}
 .fr-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:12px;gap:10px}
 @media print{.idcards-a4-sheet{page:cert-a4}}
+
+/* LC Approval Workflow */
+.lc-wf-banner{border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;border:1px solid rgba(212,144,42,.45);background:rgba(212,144,42,.12);color:#ffe29a;line-height:1.5}
+.lc-req-item{background:rgba(13,27,53,.72);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
+.lc-req-item.is-pending{border-color:rgba(244,185,66,.55)}
+.lc-req-item.is-approved,.lc-req-item.is-issued{border-color:rgba(74,222,128,.55)}
+.lc-req-item.is-rejected{border-color:rgba(248,113,113,.55)}
+.lc-req-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.lc-req-badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700}
+.lc-req-badge.is-pending{background:rgba(244,185,66,.18);color:#ffd26a;border:1px solid rgba(244,185,66,.4)}
+.lc-req-badge.is-approved,.lc-req-badge.is-issued{background:rgba(74,222,128,.16);color:#86efac;border:1px solid rgba(74,222,128,.4)}
+.lc-req-badge.is-rejected{background:rgba(248,113,113,.16);color:#fca5a5;border:1px solid rgba(248,113,113,.4)}
+.btn-locked{opacity:.48!important;cursor:not-allowed!important}
+
 

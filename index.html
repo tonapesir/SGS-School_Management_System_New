@@ -1572,10 +1572,7 @@
   </div>
 
   <div class="card" style="margin-bottom:16px">
-    <div class="card-header">
-      <div>🏷️ वर्गनिहाय प्रवर्ग (Category) अहवाल</div>
-      <button type="button" class="btn btn-gold btn-sm" id="stats_catPdfBtn" onclick="statsExportCategoryPdf()">📥 प्रवर्गनिहाय गोषवारा PDF</button>
-    </div>
+    <div class="card-header"><div>🏷️ वर्गनिहाय प्रवर्ग (Category) अहवाल</div></div>
     <div class="card-body" id="stats_categoryBody" style="overflow-x:auto">⏳ Load होत आहे...</div>
   </div>
 
@@ -2107,18 +2104,6 @@
       <div id="atta_out" style="font-size:13px">वर्ग व महिना निवडून "विश्लेषण पहा" दाबा.</div>
     </div>
   </div>
-  <div class="card" style="margin-top:16px">
-    <div class="card-header">
-      <div><h2>📅 मासिक हजेरी रजिस्टर (Muster १–३१)</h2><p>वर्ग व महिना निवडून १ ते ३१ तारखेचे संपूर्ण Muster पहा व A4 Landscape PDF काढा</p></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" class="btn btn-blue btn-sm" onclick="attaLoadMuster()">📅 रजिस्टर पहा</button>
-        <button type="button" class="btn btn-green btn-sm" id="atta_musterPdfBtn" onclick="musterExportPdf('atta')" disabled>📥 Muster A4 PDF</button>
-      </div>
-    </div>
-    <div class="card-body">
-      <div id="atta_musterOut" style="font-size:12.5px;overflow-x:auto">वर वर्ग व महिना निवडून "📅 रजिस्टर पहा" दाबा.</div>
-    </div>
-  </div>
 </div>
 
 <!-- ==================== SUPER ADMIN PAGE (V19.35 — फक्त Super Master) ==================== -->
@@ -2432,10 +2417,7 @@
       <div class="card-body" id="tch_dashNotices" style="font-size:13px">—</div>
     </div>
     <div class="card" style="margin-bottom:14px">
-      <div class="card-header">
-        <div>🏷️ वर्ग प्रवर्ग (Category) अहवाल</div>
-        <button type="button" class="btn btn-gold btn-sm" id="tch_catPdfBtn" onclick="tchExportCategoryPdf()">📥 प्रवर्ग गोषवारा PDF</button>
-      </div>
+      <div class="card-header"><div>🏷️ वर्ग प्रवर्ग (Category) अहवाल</div></div>
       <div class="card-body" id="tch_categoryBody" style="overflow-x:auto;font-size:13px">⏳ Load होत आहे...</div>
     </div>
     <div class="card">
@@ -2461,36 +2443,24 @@
 
   <!-- ✅ ATTENDANCE -->
   <div class="tch-panel" id="tchp-att">
-    <div class="frow" style="gap:10px;margin-bottom:10px;align-items:flex-end;flex-wrap:wrap">
-      <div class="fg w150"><label>तारीख</label><input id="tch_attDate" type="date" onchange="tchLoadAttendanceForDate()"></div>
-      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-blue" onclick="tchLoadAttendanceForDate()">📅 यादी उघडा</button></div>
-      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-green" id="tch_attAllPresentBtn" onclick="tchMarkAllPresentAndSave()">✅ सर्व हजर (All Present)</button></div>
-      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold" onclick="tchSaveAttendance()">💾 Save करा</button></div>
+    <div class="frow" style="gap:10px;margin-bottom:10px;align-items:flex-end">
+      <div class="fg w150"><label>तारीख</label><input id="tch_attDate" type="date"></div>
+      <div class="fg" style="flex:0 0 auto"><button class="btn btn-blue" onclick="tchLoadAttendanceForDate()">📅 त्या दिवसाची यादी उघडा</button></div>
     </div>
-    <div class="frow" style="gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap">
-      <div class="fg" style="min-width:190px;flex:1"><input id="tch_attSearch" placeholder="🔍 नाव / Roll नं. / Reg शोधा..." oninput="tchRenderAttendanceFiltered()"></div>
-      <button type="button" class="btn btn-blue btn-sm" id="tch_attOnlyAbsentBtn" onclick="tchToggleOnlyAbsent()">फक्त गैरहजर (0)</button>
-      <button type="button" class="btn btn-orange btn-sm" id="tch_attCopyPrevBtn" onclick="tchCopyPrevAbsent()">📋 कालचे गैरहजर कॉपी</button>
-    </div>
-    <div id="tch_attYestHint" style="display:none;font-size:12px;margin-bottom:8px;padding:6px 10px;border-radius:6px;background:rgba(240,180,50,.15);border:1px solid rgba(240,180,50,.4);color:#ffd27a"></div>
-    <p style="font-size:12px;opacity:.85;margin-bottom:8px">फक्त <b>अनुपस्थित</b> विद्यार्थ्यांवर ✅ टिक करा — बाकी सर्व आपोआप उपस्थित धरले जातील. सर्व जण हजर असतील तर थेट <b>"✅ सर्व हजर (All Present)"</b> दाबा.</p>
+    <p style="font-size:12px;opacity:.8;margin-bottom:10px">फक्त <b>अनुपस्थित</b> विद्यार्थ्यांवर ✅ टिक करा — बाकी सर्व आपोआप उपस्थित धरले जातील.</p>
     <div style="overflow-x:auto">
       <table class="hist-table">
         <thead><tr><th>Roll</th><th>नाव</th><th>अनुपस्थित?</th><th>कारण (ऐच्छिक)</th></tr></thead>
         <tbody id="tch_attTbody"><tr><td colspan="4">⏳ Load होत आहे...</td></tr></tbody>
       </table>
     </div>
-    <div class="frow" style="gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap">
-      <button type="button" class="btn btn-gold" onclick="tchSaveAttendance()">💾 Attendance Save करा</button>
-      <span id="tch_attStatus" style="font-size:12.5px;color:#7ef7a0"></span>
-      <span id="tch_attSyncBadge" style="display:none;font-size:11.5px;padding:3px 9px;border-radius:12px;background:rgba(50,120,220,.25);color:#9cd0ff;border:1px solid rgba(156,208,255,.35)">⏳ सर्व्हरशी Sync सुरू...</span>
+    <div class="frow" style="gap:10px;margin-top:12px;align-items:center">
+      <button class="btn btn-gold" onclick="tchSaveAttendance()">💾 Attendance Save करा</button>
+      <span id="tch_attStatus" style="font-size:12.5px;color:#555"></span>
     </div>
 
     <div class="card" style="margin-top:20px">
-      <div class="card-header">
-        <div>💬 अनुपस्थित विद्यार्थ्यांना Call / SMS / WhatsApp</div>
-        <button type="button" class="btn btn-green btn-sm" id="tch_attGuidedWaBtn" onclick="tchOpenGuidedWaQueue()" disabled>📢 क्रमवार WhatsApp (0)</button>
-      </div>
+      <div class="card-header"><div>💬 अनुपस्थित विद्यार्थ्यांना Call / SMS / WhatsApp</div></div>
       <div class="card-body" id="tch_attContactList" style="font-size:13px">आधी वरील तारखेची यादी उघडा.</div>
     </div>
 
@@ -2511,10 +2481,7 @@
       </div>
     </div>
     <div class="card" style="margin-top:16px">
-      <div class="card-header">
-        <div>📊 Attendance Summary — चालू महिना</div>
-        <button type="button" class="btn btn-green btn-sm" onclick="tchTab('ana');tchLoadMuster();">📅 संपूर्ण Muster १–३१ पहा</button>
-      </div>
+      <div class="card-header"><div>📊 Attendance Summary — चालू महिना</div></div>
       <div class="card-body">
         <p style="font-size:12px;opacity:.8;margin-bottom:10px">या महिन्यात कमीत कमी १ दिवस अनुपस्थित असलेल्या विद्यार्थ्यांची यादी — अनुपस्थित दिनांक (महिन्यातील दिवस क्रमांक, स्वल्पविरामाने वेगळे).</p>
         <div style="overflow-x:auto">
@@ -2527,7 +2494,7 @@
     </div>
   </div>
 
-  <!-- 📈 ANALYTICS & MUSTER -->
+  <!-- 📔 STUDENT DIARY -->
   <div class="tch-panel" id="tchp-ana">
     <div class="card">
       <div class="card-header"><div><h2>📈 माझ्या वर्गाची मासिक उपस्थिती</h2><p>उपस्थिती %, सलग गैरहजर विद्यार्थी — पालकांना WhatsApp व PDF</p></div></div>
@@ -2539,18 +2506,6 @@
           <div class="fg" style="flex:0 0 auto"><button class="btn btn-green" id="tchana_pdfBtn" onclick="attaExportPdf('tchana')" disabled>📥 PDF</button></div>
         </div>
         <div id="tchana_out" style="font-size:13px">महिना निवडून "विश्लेषण पहा" दाबा.</div>
-      </div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <div class="card-header">
-        <div><h2>📅 मासिक हजेरी रजिस्टर (Muster १–३१)</h2><p>निवडलेल्या महिन्याचे १ ते ३१ तारखेचे Muster — P (हजर), A (गैरहजर), र (रविवार), सु (सुट्टी)</p></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-blue btn-sm" onclick="tchLoadMuster()">📅 Muster पहा</button>
-          <button type="button" class="btn btn-green btn-sm" id="tch_musterPdfBtn" onclick="musterExportPdf('tch')" disabled>📥 Muster A4 PDF</button>
-        </div>
-      </div>
-      <div class="card-body">
-        <div id="tch_musterOut" style="font-size:12.5px;overflow-x:auto">महिना निवडून "📅 Muster पहा" दाबा.</div>
       </div>
     </div>
   </div>
@@ -3667,40 +3622,6 @@ function getPhotoUrlByRegNo(regNo) {
         <button type="button" class="btn btn-blue btn-sm" onclick="feeReceiptShareWhatsApp()">📤 WhatsApp पावती शेअर</button>
       </div>
       <div id="feeReceiptStatus" style="font-size:12px;text-align:center;margin-top:8px;color:#cfe0ff"></div>
-    </div>
-  </div>
-</div>
-
-<!-- ===== GUIDED 1-BY-1 ABSENT WHATSAPP QUEUE MODAL ===== -->
-<div id="attWaModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeAttWaModal()">
-  <div class="mc-box" style="max-width:560px" role="dialog" aria-modal="true">
-    <div class="mc-head">
-      <div>
-        <h3 id="attWaTitle">📢 क्रमवार WhatsApp (1 / 1)</h3>
-        <div class="mc-sub" id="attWaSentSub">✅ पाठवले: 0 / 0</div>
-      </div>
-      <button type="button" class="cert-close" onclick="closeAttWaModal()">✕ बंद करा</button>
-    </div>
-    <div style="padding:14px;display:flex;flex-direction:column;gap:10px">
-      <div style="width:100%;height:7px;background:rgba(255,255,255,.12);border-radius:6px;overflow:hidden">
-        <div id="attWaProgressBar" style="height:100%;width:0%;background:#25d366;transition:width .2s"></div>
-      </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <div id="attWaStuName" style="font-size:15px;font-weight:700;color:var(--gold2)">—</div>
-        <div id="attWaSentTag" style="font-size:11.5px;color:#7ef7a0;font-weight:700"></div>
-      </div>
-      <div id="attWaPhoneInfo" style="font-size:12.5px;color:#b8d0f0">—</div>
-      <div id="attWaTplRow" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-      <textarea id="attWaMsgText" rows="4" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(10,20,40,.65);color:#fff;font-family:inherit;font-size:13px"></textarea>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center">
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="btn btn-blue btn-sm" id="attWaPrevBtn" onclick="tchGuidedWaNav(-1)">⬅️ मागील</button>
-          <button type="button" class="btn btn-gray btn-sm" id="attWaSkipBtn" onclick="tchGuidedWaNav(1)">पुढे (Skip)</button>
-          <a id="attWaCallLink" href="#" class="btn btn-orange btn-sm" style="text-decoration:none;display:none">📞 कॉल</a>
-          <a id="attWaSmsLink" href="#" class="btn btn-blue btn-sm" style="text-decoration:none;display:none" onclick="tchGuidedWaMarkSent()">💬 SMS</a>
-        </div>
-        <button type="button" class="btn btn-green" id="attWaSendNextBtn" onclick="tchGuidedWaSend()">🟢 WhatsApp पाठवा व पुढे</button>
-      </div>
     </div>
   </div>
 </div>

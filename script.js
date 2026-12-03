@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxnaFP2Jf5sMLKnZ3ygWZf1uqJq9rzEUMvhysOuBhs1TI8iUck_RqSWeacmh8jD2HONIg/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycby8tD4GS1yJrjo4s0XcMoTZ6vJwzk_vdxO1BWPl9a6IIQnmo0AJ5jsTccAhaAasuWYjlg/exec';
 
 // =====================================================
 // 🔐 LOGIN + ROLE PERMISSIONS
@@ -5981,7 +5981,21 @@ function tchRenderCatAge() {
   }
 }
 
-// ---- Attendance ----
+// ---- Attendance (तत्काळ Optimistic Save + १-टॅप सर्व हजर + फिल्टर + क्रमवार WhatsApp) ----
+var tchAttMap = {};
+var tchAttOnlyAbsent = false;
+var tchAttYestMap = {};
+var tchAttYestDate = '';
+var tchAttDateCache = {};
+
+function tchPrevDateIso(iso) {
+  var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  d.setDate(d.getDate() - 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 function tchInitAttendanceTab() {
   if (!tchRoster.length) { tchLoadRoster(function(){ tchLoadAttendanceForDate(); }); }
   else tchLoadAttendanceForDate();
@@ -5995,6 +6009,7 @@ function tchLoadSummary() {
   var today = now.toISOString().slice(0,10);
   jsonpRequest({action:'getAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, dateFrom: monthStart, dateTo: today}, function(r) {
     var tbody = document.getElementById('tch_summaryTbody');
+    if (!tbody) return;
     if (!r || r.status !== 'ok' || !r.data.length) { tbody.innerHTML = '<tr><td colspan="3">या महिन्यात कोणीही अनुपस्थित नाही. 🎉</td></tr>'; return; }
     var dayMap = {};
     r.data.forEach(function(a) {
@@ -6015,66 +6030,263 @@ function tchLoadSummary() {
   });
 }
 
-function tchLoadAttendanceForDate() {
-  var date = document.getElementById('tch_attDate').value || new Date().toISOString().slice(0,10);
-  jsonpRequest({action:'getAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: date}, function(r) {
-    var absentMap = {};
-    if (r && r.status === 'ok') {
-      (r.data||[]).forEach(function(a){ absentMap[a.regNo] = a.reason || ''; });
-    }
-    tchRenderAttendanceTable(absentMap);
+function tchUpdateOnlyAbsentBtn() {
+  var btn = document.getElementById('tch_attOnlyAbsentBtn');
+  var cnt = Object.keys(tchAttMap).length;
+  if (!btn) return;
+  btn.textContent = 'फक्त गैरहजर (' + cnt + ')';
+  btn.className = 'btn btn-sm ' + (tchAttOnlyAbsent ? 'btn-gold' : 'btn-blue');
+}
+
+function tchBuildAbsentListFromMap() {
+  return tchRoster.filter(function(s) {
+    return Object.prototype.hasOwnProperty.call(tchAttMap, String(s.regNo));
+  }).map(function(s) {
+    var regNo = String(s.regNo);
+    return { regNo: regNo, studentId: s.studentId || '', fullName: s.fullName || '', reason: tchAttMap[regNo] || '' };
   });
 }
 
+function tchLoadAttendanceForDate() {
+  var dateEl = document.getElementById('tch_attDate');
+  var date = (dateEl && dateEl.value) || new Date().toISOString().slice(0,10);
+  if (dateEl && !dateEl.value) dateEl.value = date;
+  if (Object.prototype.hasOwnProperty.call(tchAttDateCache, date)) {
+    tchAttMap = JSON.parse(JSON.stringify(tchAttDateCache[date] || {}));
+    tchRenderAttendanceFiltered();
+    var cachedList = tchBuildAbsentListFromMap();
+    tchAbsentToday = cachedList;
+    tchRenderAttContactList(cachedList);
+  }
+  jsonpRequest({action:'getAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: date}, function(r) {
+    var absentMap = {};
+    if (r && r.status === 'ok') {
+      (r.data||[]).forEach(function(a){ absentMap[String(a.regNo)] = a.reason || ''; });
+    }
+    tchAttMap = absentMap;
+    tchAttDateCache[date] = JSON.parse(JSON.stringify(absentMap));
+    tchRenderAttendanceFiltered();
+    var list = tchBuildAbsentListFromMap();
+    tchAbsentToday = list;
+    tchRenderAttContactList(list);
+  });
+  var prev = tchPrevDateIso(date);
+  var yestHint = document.getElementById('tch_attYestHint');
+  if (prev && prev !== tchAttYestDate) {
+    tchAttYestDate = prev;
+    tchAttYestMap = {};
+    if (yestHint) yestHint.style.display = 'none';
+    jsonpRequest({action:'getAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: prev}, function(rPrev) {
+      var ym = {};
+      if (rPrev && rPrev.status === 'ok') {
+        (rPrev.data || []).forEach(function(a) { ym[String(a.regNo)] = a.reason || ''; });
+      }
+      tchAttYestMap = ym;
+      var yCnt = Object.keys(ym).length;
+      if (yestHint) {
+        if (yCnt > 0) {
+          yestHint.style.display = 'block';
+          yestHint.textContent = '⚠️ काल (' + tchFmtDate(prev) + '): ' + yCnt + ' विद्यार्थी गैरहजर होते (हवी असल्यास "कालचे गैरहजर कॉपी" दाबा).';
+        } else {
+          yestHint.style.display = 'none';
+        }
+      }
+      tchRenderAttendanceFiltered();
+    });
+  }
+}
+
 function tchRenderAttendanceTable(absentMap) {
+  tchAttMap = JSON.parse(JSON.stringify(absentMap || {}));
+  tchRenderAttendanceFiltered();
+}
+
+function tchRenderAttendanceFiltered() {
   var tbody = document.getElementById('tch_attTbody');
+  if (!tbody) return;
+  tchUpdateOnlyAbsentBtn();
   if (!tchRoster.length) { tbody.innerHTML = '<tr><td colspan="4">विद्यार्थी यादी उपलब्ध नाही.</td></tr>'; return; }
-  tbody.innerHTML = tchRoster.map(function(s) {
-    var isAbsent = absentMap.hasOwnProperty(s.regNo);
-    var reason = absentMap[s.regNo] || '';
-    return '<tr>' +
-      '<td>' + (s.rollNo||'') + '</td><td>' + (s.fullName||'') + '</td>' +
-      '<td><input type="checkbox" data-regno="' + s.regNo + '" class="tch-absent-chk" ' + (isAbsent?'checked':'') + ' onchange="tchToggleReasonBox(this)"></td>' +
-      '<td><input type="text" class="tch-reason-box" data-regno="' + s.regNo + '" value="' + reason.replace(/"/g,'&quot;') + '" style="width:100%;padding:4px 6px;font-size:12px" ' + (isAbsent?'':'disabled') + '></td>' +
+  var q = ((document.getElementById('tch_attSearch') || {}).value || '').trim().toLowerCase();
+  var filtered = tchRoster.filter(function(s) {
+    var regKey = String(s.regNo);
+    var okAbs = !tchAttOnlyAbsent || Object.prototype.hasOwnProperty.call(tchAttMap, regKey);
+    if (!okAbs) return false;
+    if (!q) return true;
+    return String(s.fullName || '').toLowerCase().indexOf(q) !== -1 ||
+      String(s.rollNo || '').toLowerCase().indexOf(q) !== -1 ||
+      regKey.toLowerCase().indexOf(q) !== -1;
+  });
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="4">' + (tchAttOnlyAbsent ? '✅ सध्या कोणीही गैरहजर निवडलेले नाही.' : '🔍 शोधलेल्या नावाचा विद्यार्थी सापडला नाही.') + '</td></tr>';
+    return;
+  }
+  tbody.innerHTML = filtered.map(function(s) {
+    var regKey = String(s.regNo);
+    var isAbsent = Object.prototype.hasOwnProperty.call(tchAttMap, regKey);
+    var reason = isAbsent ? (tchAttMap[regKey] || '') : '';
+    var yestAbsent = Object.prototype.hasOwnProperty.call(tchAttYestMap, regKey);
+    var yestNote = yestAbsent ? ('<div style="font-size:11px;color:' + (isAbsent ? '#ff9a9a' : '#ffd27a') + '">' + (isAbsent ? '🔁 कालही गैरहजर' : '⚠️ काल गैरहजर') + (tchAttYestMap[regKey] ? ' • ' + pmEsc(tchAttYestMap[regKey]) : '') + '</div>') : '';
+    return '<tr style="' + (isAbsent ? 'background:rgba(220,60,60,.14)' : '') + '">' +
+      '<td>' + pmEsc(s.rollNo||'') + '</td>' +
+      '<td>' + pmEsc(s.fullName||'') + yestNote + '</td>' +
+      '<td><input type="checkbox" data-regno="' + pmEsc(regKey) + '" class="tch-absent-chk" ' + (isAbsent?'checked':'') + ' onchange="tchToggleReasonBox(this)"></td>' +
+      '<td><input type="text" class="tch-reason-box" data-regno="' + pmEsc(regKey) + '" value="' + pmEsc(reason) + '" oninput="tchUpdateAbsentReason(this)" style="width:100%;padding:4px 6px;font-size:12px" ' + (isAbsent?'':'disabled') + '></td>' +
       '</tr>';
   }).join('');
 }
 
 function tchToggleReasonBox(chk) {
+  var regNo = String(chk.getAttribute('data-regno') || '');
   var row = chk.closest('tr');
-  var box = row.querySelector('.tch-reason-box');
-  box.disabled = !chk.checked;
-  if (!chk.checked) box.value = '';
+  var box = row ? row.querySelector('.tch-reason-box') : null;
+  if (chk.checked) {
+    tchAttMap[regNo] = box ? box.value : (tchAttMap[regNo] || '');
+    if (box) box.disabled = false;
+    if (row) row.style.background = 'rgba(220,60,60,.14)';
+  } else {
+    delete tchAttMap[regNo];
+    if (box) { box.value = ''; box.disabled = true; }
+    if (row) row.style.background = '';
+  }
+  tchUpdateOnlyAbsentBtn();
+  if (tchAttOnlyAbsent && !chk.checked) tchRenderAttendanceFiltered();
+}
+
+function tchUpdateAbsentReason(inp) {
+  var regNo = String(inp.getAttribute('data-regno') || '');
+  if (Object.prototype.hasOwnProperty.call(tchAttMap, regNo)) {
+    tchAttMap[regNo] = inp.value || '';
+  }
+}
+
+function tchToggleOnlyAbsent() {
+  tchAttOnlyAbsent = !tchAttOnlyAbsent;
+  tchRenderAttendanceFiltered();
+}
+
+function tchCopyPrevAbsent() {
+  var date = (document.getElementById('tch_attDate') || {}).value || new Date().toISOString().slice(0,10);
+  var prev = tchPrevDateIso(date);
+  var stEl = document.getElementById('tch_attStatus');
+  function applyPrev(ym) {
+    var added = 0;
+    tchRoster.forEach(function(s) {
+      var rk = String(s.regNo);
+      if (Object.prototype.hasOwnProperty.call(ym, rk)) {
+        tchAttMap[rk] = ym[rk] || '';
+        added++;
+      }
+    });
+    tchRenderAttendanceFiltered();
+    if (stEl) {
+      stEl.style.color = '#ffd27a';
+      stEl.textContent = added > 0
+        ? ('📋 काल (' + tchFmtDate(prev) + ') चे ' + added + ' गैरहजर कॉपी केले — तपासल्यावर Save करा.')
+        : ('✅ काल (' + tchFmtDate(prev) + ') कोणीही गैरहजर नव्हते.');
+    }
+  }
+  if (tchAttYestDate === prev && Object.keys(tchAttYestMap).length > 0) {
+    applyPrev(tchAttYestMap);
+    return;
+  }
+  if (stEl) stEl.textContent = '⏳ कालची यादी तपासत आहे...';
+  jsonpRequest({action:'getAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: prev}, function(rPrev) {
+    var ym = {};
+    if (rPrev && rPrev.status === 'ok') {
+      (rPrev.data || []).forEach(function(a) { ym[String(a.regNo)] = a.reason || ''; });
+    }
+    tchAttYestDate = prev;
+    tchAttYestMap = ym;
+    applyPrev(ym);
+  });
+}
+
+function tchMarkAllPresentAndSave() {
+  var dateEl = document.getElementById('tch_attDate');
+  if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0,10);
+  tchAttMap = {};
+  tchAttOnlyAbsent = false;
+  var srch = document.getElementById('tch_attSearch');
+  if (srch) srch.value = '';
+  tchRenderAttendanceFiltered();
+  tchSaveAttendance();
+}
+
+function tchApplyOptimisticDashboardStats(absentList, date) {
+  var today = new Date().toISOString().slice(0,10);
+  if (date !== today) return;
+  var tot = tchRoster.length;
+  var absCnt = absentList.length;
+  var girls = 0, boys = 0;
+  absentList.forEach(function(a) {
+    var s = tchRoster.filter(function(x){ return String(x.regNo) === String(a.regNo); })[0];
+    if (s && (s.gender === 'Female' || String(s.gender || '').indexOf('मुलगी') !== -1)) girls++;
+    else if (s) boys++;
+  });
+  var setTxt = function(id, val) { var e = document.getElementById(id); if (e) e.textContent = val; };
+  if (tot > 0) {
+    setTxt('tch_totalStudents', tot);
+    setTxt('tch_presentToday', Math.max(0, tot - absCnt));
+  }
+  setTxt('tch_absentToday', absCnt);
+  setTxt('tch_absentGirls', girls);
+  setTxt('tch_absentBoys', boys);
+  setTxt('tch_absentTotal2', absCnt);
 }
 
 function tchSaveAttendance() {
-  var date = document.getElementById('tch_attDate').value;
-  if (!date) { document.getElementById('tch_attStatus').textContent = '⚠️ तारीख निवडा.'; return; }
-  var absentList = [];
-  document.querySelectorAll('.tch-absent-chk:checked').forEach(function(chk) {
-    var regNo = chk.getAttribute('data-regno');
-    var s = tchRoster.filter(function(x){ return String(x.regNo) === String(regNo); })[0] || {};
-    var reasonBox = document.querySelector('.tch-reason-box[data-regno="' + regNo + '"]');
-    absentList.push({regNo: regNo, studentId: s.studentId||'', fullName: s.fullName||'', reason: reasonBox ? reasonBox.value : ''});
-  });
-  document.getElementById('tch_attStatus').textContent = '⏳ Saving...';
+  var date = (document.getElementById('tch_attDate') || {}).value;
+  var stEl = document.getElementById('tch_attStatus');
+  var syncEl = document.getElementById('tch_attSyncBadge');
+  if (!date) { if (stEl) stEl.textContent = '⚠️ तारीख निवडा.'; return; }
+  var absentList = tchBuildAbsentListFromMap();
+
+  // ⚡ Optimistic UI + Local Cache Update (तत्काळ सेव्ह)
+  tchAttDateCache[date] = JSON.parse(JSON.stringify(tchAttMap));
+  tchAbsentToday = absentList;
+  tchRenderAttContactList(absentList);
+  tchApplyOptimisticDashboardStats(absentList, date);
+  if (stEl) {
+    stEl.style.color = '#7ef7a0';
+    stEl.textContent = absentList.length === 0
+      ? '⚡ तत्काळ जतन झाले: सर्व हजर (All Present)! पार्श्वभूमीवर सर्व्हरशी Sync सुरू...'
+      : ('⚡ तत्काळ जतन झाले (' + absentList.length + ' अनुपस्थित)! पार्श्वभूमीवर सर्व्हरशी Sync सुरू...');
+  }
+  if (syncEl) syncEl.style.display = 'inline-block';
+
   var data = { action:'saveAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: date,
     absentJson: JSON.stringify(absentList), markedBy: currentUser.username };
   smartSave(data, function(r) {
+    if (syncEl) syncEl.style.display = 'none';
     if (r && r.status === 'ok') {
-      document.getElementById('tch_attStatus').textContent = '✅ Attendance Save झाली (' + absentList.length + ' अनुपस्थित).';
-      tchAbsentToday = absentList;
-      tchRenderAttContactList(absentList);
+      if (stEl) {
+        stEl.style.color = '#7ef7a0';
+        stEl.textContent = '✅ सर्व्हरवर पक्के जतन झाले (' + absentList.length + ' अनुपस्थित).';
+      }
       tchLoadDashboard();
       tchLoadSummary();
+    } else if (r && r.queued) {
+      if (stEl) {
+        stEl.style.color = '#ffd27a';
+        stEl.textContent = '📡 ऑफलाइन जतन झाले (नेटवर्क आल्यावर आपोआप सर्व्हरला जाईल).';
+      }
     } else {
-      document.getElementById('tch_attStatus').textContent = errTxt(r);
+      if (stEl) {
+        stEl.style.color = '#ff9a9a';
+        stEl.textContent = errTxt(r);
+      }
     }
   });
 }
 
 function tchRenderAttContactList(list) {
   var el = document.getElementById('tch_attContactList');
+  var qBtn = document.getElementById('tch_attGuidedWaBtn');
+  if (qBtn) {
+    qBtn.disabled = !list.length;
+    qBtn.textContent = '📢 क्रमवार WhatsApp (' + list.length + ')';
+  }
+  if (!el) return;
   if (!list.length) { el.innerHTML = 'आज सर्व विद्यार्थी उपस्थित आहेत. 🎉'; return; }
   el.innerHTML = list.map(function(a) {
     var s = tchRoster.filter(function(x){ return String(x.regNo) === String(a.regNo); })[0] || {};
@@ -12279,5 +12491,573 @@ function feeReceiptShareWhatsApp() {
     }, 'image/png');
   });
 }
+
+// =====================================================================
+// 📢 GUIDED 1-BY-1 ABSENT WHATSAPP QUEUE (WEB PARITY)
+// =====================================================================
+var _attWaQueue = { list: [], idx: 0, sent: {}, tplId: 'default', date: '' };
+
+function tchOpenGuidedWaQueue() {
+  var absList = tchBuildAbsentListFromMap();
+  if (!absList.length && Array.isArray(tchAbsentToday) && tchAbsentToday.length) {
+    absList = tchAbsentToday.slice();
+  }
+  if (!absList.length) {
+    alert('⚠️ प्रथम गैरहजर विद्यार्थी निवडा.');
+    return;
+  }
+  var date = (document.getElementById('tch_attDate') || {}).value || new Date().toISOString().slice(0, 10);
+  _attWaQueue = {
+    list: absList.map(function(a) {
+      var s = tchRoster.filter(function(x) { return String(x.regNo) === String(a.regNo); })[0] || {};
+      var phone = String(s.whatsappMobile || s.alternateMobile || s.contact || '').replace(/\D/g, '');
+      if (phone.length > 10) phone = phone.slice(-10);
+      return { regNo: String(a.regNo), rollNo: s.rollNo || '', fullName: a.fullName || s.fullName || '', reason: a.reason || '', phone: phone };
+    }),
+    idx: 0,
+    sent: {},
+    tplId: 'default',
+    date: date
+  };
+  var modal = document.getElementById('attWaModal');
+  if (modal) modal.style.display = 'flex';
+  tchRenderGuidedWaModal();
+}
+
+function closeAttWaModal() {
+  var modal = document.getElementById('attWaModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function tchGuidedWaBuildMsg(stu, tplId) {
+  var dStr = tchFmtDate(_attWaQueue.date);
+  var sender = (currentUser && currentUser.label) || 'वर्ग शिक्षक';
+  var rStr = stu.reason ? (' कारण: ' + stu.reason + '.') : '';
+  if (tplId === 'followup') {
+    return 'नमस्कार, श्री. गो. से. हायस्कूल, पाचोरा. विद्यार्थी ' + stu.fullName + ' (Roll ' + (stu.rollNo || '-') + ') दिनांक ' + dStr + ' रोजी अनुपस्थित आहे. कृपया पालकांनी वर्ग शिक्षकांशी संपर्क साधावा. - ' + sender;
+  }
+  if (tplId === 'regular') {
+    return 'नमस्कार, श्री. गो. से. हायस्कूल, पाचोरा. आपला पाल्य ' + stu.fullName + ' आज (' + dStr + ') गैरहजर आहे. नियमित अभ्यासासाठी दररोज शाळेत पाठवावे ही विनंती. - ' + sender;
+  }
+  return 'नमस्कार, श्री. गो. से. हायस्कूल, पाचोरा. आपला पाल्य ' + stu.fullName + ' (Roll ' + (stu.rollNo || '-') + ') आज दिनांक ' + dStr + ' रोजी शाळेत अनुपस्थित आहे.' + rStr + ' कृपया कारण कळवा. - ' + sender;
+}
+
+function tchGuidedWaSelectTpl(tplId) {
+  _attWaQueue.tplId = tplId;
+  tchRenderGuidedWaModal();
+}
+
+function tchRenderGuidedWaModal() {
+  var q = _attWaQueue;
+  if (!q.list.length) { closeAttWaModal(); return; }
+  var stu = q.list[q.idx];
+  var total = q.list.length;
+  var sentCnt = Object.keys(q.sent).length;
+  document.getElementById('attWaTitle').textContent = '📢 क्रमवार WhatsApp (' + (q.idx + 1) + ' / ' + total + ')';
+  document.getElementById('attWaSentSub').textContent = '✅ पाठवले: ' + sentCnt + ' / ' + total;
+  document.getElementById('attWaProgressBar').style.width = Math.round(((q.idx + 1) / total) * 100) + '%';
+  document.getElementById('attWaStuName').textContent = (stu.rollNo ? stu.rollNo + '. ' : '') + stu.fullName;
+  document.getElementById('attWaSentTag').textContent = q.sent[stu.regNo] ? '✅ Sent' : '';
+  var pEl = document.getElementById('attWaPhoneInfo');
+  if (stu.phone) {
+    pEl.style.color = '#7ef7a0';
+    pEl.textContent = '📱 मोबाईल: ' + stu.phone + (stu.reason ? '  |  कारण: ' + stu.reason : '');
+  } else {
+    pEl.style.color = '#ffd27a';
+    pEl.textContent = '⚠️ मोबाईल नोंद नाही — WhatsApp उघडल्यावर Contact निवडावा लागेल.';
+  }
+  var tpls = [
+    { id: 'default', label: '✨ मूळ संदेश' },
+    { id: 'followup', label: '📞 संपर्क विनंती' },
+    { id: 'regular', label: '🏫 नियमित उपस्थिती' }
+  ];
+  document.getElementById('attWaTplRow').innerHTML = tpls.map(function(t) {
+    var active = q.tplId === t.id;
+    return '<button type="button" class="btn btn-sm ' + (active ? 'btn-gold' : 'btn-blue') + '" onclick="tchGuidedWaSelectTpl(\'' + t.id + '\')">' + t.label + '</button>';
+  }).join('');
+  var msg = tchGuidedWaBuildMsg(stu, q.tplId);
+  document.getElementById('attWaMsgText').value = msg;
+  var prevBtn = document.getElementById('attWaPrevBtn');
+  var skipBtn = document.getElementById('attWaSkipBtn');
+  if (prevBtn) prevBtn.style.display = q.idx > 0 ? 'inline-block' : 'none';
+  if (skipBtn) skipBtn.style.display = (q.idx + 1 < total) ? 'inline-block' : 'none';
+  var callLink = document.getElementById('attWaCallLink');
+  var smsLink = document.getElementById('attWaSmsLink');
+  if (stu.phone) {
+    callLink.href = 'tel:' + stu.phone;
+    callLink.style.display = 'inline-block';
+    smsLink.href = 'sms:' + stu.phone + '?body=' + encodeURIComponent(msg);
+    smsLink.style.display = 'inline-block';
+  } else {
+    callLink.style.display = 'none';
+    smsLink.style.display = 'none';
+  }
+  document.getElementById('attWaSendNextBtn').textContent = (q.idx + 1 < total) ? '🟢 WhatsApp पाठवा व पुढे' : '🟢 WhatsApp पाठवा व पूर्ण';
+}
+
+function tchGuidedWaNav(delta) {
+  var next = _attWaQueue.idx + delta;
+  if (next >= 0 && next < _attWaQueue.list.length) {
+    _attWaQueue.idx = next;
+    tchRenderGuidedWaModal();
+  }
+}
+
+function tchGuidedWaMarkSent() {
+  var stu = _attWaQueue.list[_attWaQueue.idx];
+  if (stu) _attWaQueue.sent[stu.regNo] = true;
+  tchRenderGuidedWaModal();
+}
+
+function tchGuidedWaSend() {
+  var q = _attWaQueue;
+  var stu = q.list[q.idx];
+  if (!stu) { closeAttWaModal(); return; }
+  var msg = (document.getElementById('attWaMsgText').value || '').trim() || tchGuidedWaBuildMsg(stu, q.tplId);
+  window.open(waHref(stu.phone, msg), '_blank', 'noopener');
+  q.sent[stu.regNo] = true;
+  if (q.idx + 1 < q.list.length) {
+    q.idx++;
+    tchRenderGuidedWaModal();
+  } else {
+    closeAttWaModal();
+  }
+}
+
+// =====================================================================
+// 📅 MONTHLY ATTENDANCE REGISTER (MUSTER 1-31) + A4 LANDSCAPE PDF
+// =====================================================================
+var _musterLast = {};
+
+function sgsFixedHolidaysMap(year) {
+  var map = {};
+  map[year + '-01-26'] = 'प्रजासत्ताक दिन';
+  map[year + '-02-19'] = 'छत्रपती शिवाजी महाराज जयंती';
+  map[year + '-05-01'] = 'महाराष्ट्र दिन';
+  map[year + '-08-15'] = 'स्वातंत्र्य दिन';
+  map[year + '-10-02'] = 'महात्मा गांधी जयंती';
+  try {
+    var saved = JSON.parse(localStorage.getItem('sgs_holidays_v1') || '[]');
+    if (Array.isArray(saved)) {
+      saved.forEach(function(h) {
+        if (h && h.dateIso) map[String(h.dateIso).trim()] = String(h.title || 'सुट्टी');
+      });
+    }
+  } catch (e) {}
+  return map;
+}
+
+function buildMonthlyMusterData(monthIso, iyatta, tukdi, roster, attRows) {
+  var mMatch = String(monthIso || '').trim().match(/^(\d{4})-(\d{2})$/);
+  var now = new Date();
+  var yr = mMatch ? Number(mMatch[1]) : now.getFullYear();
+  var mo = mMatch ? Number(mMatch[2]) : (now.getMonth() + 1);
+  var normMonth = yr + '-' + String(mo).padStart(2, '0');
+  var daysInMonth = new Date(yr, mo, 0).getDate();
+  var holidays = sgsFixedHolidaysMap(yr);
+  var offDayMap = {};
+  var workingDays = 0;
+  for (var d = 1; d <= daysInMonth; d++) {
+    var dt = new Date(yr, mo - 1, d);
+    var iso = normMonth + '-' + String(d).padStart(2, '0');
+    if (dt.getDay() === 0) offDayMap[d] = { code: 'र', title: 'रविवार' };
+    else if (holidays[iso]) offDayMap[d] = { code: 'सु', title: holidays[iso] };
+    else workingDays++;
+  }
+  var absByReg = {}, absByName = {};
+  (attRows || []).forEach(function(rec) {
+    var rDate = String(rec.date || '').trim().slice(0, 10);
+    if (rDate.indexOf(normMonth + '-') !== 0) return;
+    var dayNum = parseInt(rDate.slice(8, 10), 10);
+    if (!dayNum || dayNum < 1 || dayNum > daysInMonth || offDayMap[dayNum]) return;
+    var rg = String(rec.regNo || '').trim();
+    if (rg) (absByReg[rg] = absByReg[rg] || {})[dayNum] = true;
+    else if (rec.fullName) (absByName[String(rec.fullName).trim().toLowerCase()] = absByName[String(rec.fullName).trim().toLowerCase()] || {})[dayNum] = true;
+  });
+  var sorted = (roster || []).slice().sort(function(a, b) {
+    var ra = parseInt(a.rollNo, 10), rb = parseInt(b.rollNo, 10);
+    if (!isNaN(ra) && !isNaN(rb) && ra !== rb) return ra - rb;
+    return String(a.fullName || '').localeCompare(String(b.fullName || ''));
+  });
+  var sumPct = 0, cntPct = 0;
+  var rows = sorted.map(function(s) {
+    var absSet = absByReg[String(s.regNo || '').trim()] || absByName[String(s.fullName || '').trim().toLowerCase()] || {};
+    var statuses = [];
+    var pCount = 0, aCount = 0;
+    for (var day = 1; day <= daysInMonth; day++) {
+      if (offDayMap[day]) statuses.push(offDayMap[day].code);
+      else if (absSet[day]) { statuses.push('A'); aCount++; }
+      else { statuses.push('P'); pCount++; }
+    }
+    var pct = workingDays > 0 ? Math.round((pCount * 1000) / workingDays) / 10 : null;
+    if (pct !== null) { sumPct += pct; cntPct++; }
+    return { rollNo: s.rollNo || '', regNo: s.regNo || '', fullName: s.fullName || '', statuses: statuses, presentCount: pCount, absentCount: aCount, pct: pct };
+  });
+  return {
+    monthIso: normMonth,
+    iyatta: iyatta || '',
+    tukdi: tukdi || '',
+    daysInMonth: daysInMonth,
+    workingDays: workingDays,
+    offDayMap: offDayMap,
+    rows: rows,
+    avgPct: cntPct > 0 ? Math.round((sumPct * 10) / cntPct) / 10 : null
+  };
+}
+
+function renderMonthlyMusterHtml(data) {
+  if (!data || !data.rows.length) {
+    return '<div style="padding:10px;opacity:.85">ℹ️ या वर्गातील विद्यार्थी माहिती उपलब्ध नाही.</div>';
+  }
+  var summary = '<div style="margin-bottom:8px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px">' +
+    '<span>वर्ग: <b>' + pmEsc(classToMr(data.iyatta) + (data.tukdi ? ' ' + data.tukdi : '')) + '</b></span>' +
+    '<span>महिना: <b>' + pmEsc(data.monthIso) + '</b></span>' +
+    '<span>कार्यदिवस: <b>' + data.workingDays + '</b></span>' +
+    '<span>सरासरी: <b>' + (data.avgPct == null ? '—' : data.avgPct + '%') + '</b></span>' +
+    '<span style="opacity:.85">P=हजर • A=गैरहजर • र=रविवार • सु=सुट्टी</span></div>';
+  var thDays = '';
+  for (var d = 1; d <= data.daysInMonth; d++) {
+    var off = data.offDayMap[d];
+    thDays += '<th style="min-width:22px;text-align:center;padding:3px 2px;' + (off ? 'color:#ffd27a' : '') + '" title="' + (off ? pmEsc(off.title) : '') + '">' + d + '</th>';
+  }
+  var body = data.rows.map(function(row) {
+    var tds = row.statuses.map(function(st) {
+      var stStyle = st === 'A'
+        ? 'color:#ff8080;font-weight:700;background:rgba(220,50,50,.18)'
+        : (st === 'P' ? 'color:#7ef7a0' : 'color:#a0b8d8;background:rgba(255,255,255,.05)');
+      return '<td style="text-align:center;padding:3px 2px;font-size:11px;' + stStyle + '">' + st + '</td>';
+    }).join('');
+    var pctCol = row.pct == null ? '' : (row.pct < 75 ? 'color:#ff9a9a;font-weight:700' : '');
+    return '<tr><td style="text-align:center">' + pmEsc(row.rollNo) + '</td>' +
+      '<td style="white-space:nowrap;min-width:130px">' + pmEsc(row.fullName) + '</td>' +
+      tds +
+      '<td style="text-align:center;color:#7ef7a0;font-weight:700">' + row.presentCount + '</td>' +
+      '<td style="text-align:center;color:#ff9a9a;font-weight:700">' + row.absentCount + '</td>' +
+      '<td style="text-align:center;' + pctCol + '">' + (row.pct == null ? '—' : row.pct + '%') + '</td></tr>';
+  }).join('');
+  return summary + '<div style="overflow-x:auto;max-height:460px;overflow-y:auto"><table class="hist-table" style="font-size:11.5px">' +
+    '<thead><tr><th>Roll</th><th>नाव</th>' + thDays + '<th>P</th><th>A</th><th>%</th></tr></thead>' +
+    '<tbody>' + body + '</tbody></table></div>';
+}
+
+function loadAndRenderMuster(prefix, iyatta, tukdi, monthIso, cachedRoster) {
+  var out = document.getElementById(prefix + '_musterOut');
+  var btn = document.getElementById(prefix + '_musterPdfBtn');
+  if (!out) return;
+  if (!iyatta || !monthIso) { out.innerHTML = '⚠️ वर्ग व महिना निवडा.'; return; }
+  out.innerHTML = '⏳ मासिक Muster (१–३१) तयार होत आहे...';
+  if (btn) btn.disabled = true;
+
+  var mMatch = monthIso.match(/^(\d{4})-(\d{2})$/);
+  var yr = mMatch ? Number(mMatch[1]) : new Date().getFullYear();
+  var mo = mMatch ? Number(mMatch[2]) : (new Date().getMonth() + 1);
+  var lastDay = new Date(yr, mo, 0).getDate();
+  var from = yr + '-' + String(mo).padStart(2, '0') + '-01';
+  var to = yr + '-' + String(mo).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
+
+  var rosterResult = Array.isArray(cachedRoster) && cachedRoster.length ? cachedRoster : null;
+  var attResult = null;
+  function maybeFinish() {
+    if (rosterResult === null || attResult === null) return;
+    var muster = buildMonthlyMusterData(monthIso, iyatta, tukdi, rosterResult, attResult);
+    _musterLast[prefix] = muster;
+    out.innerHTML = renderMonthlyMusterHtml(muster);
+    if (btn) btn.disabled = !muster.rows.length;
+  }
+
+  if (rosterResult === null) {
+    jsonpRequest({ action: 'getClassStudents', iyatta: iyatta, tukdi: tukdi || '' }, function(rStu) {
+      rosterResult = (rStu && rStu.status === 'ok' && Array.isArray(rStu.data)) ? rStu.data : [];
+      maybeFinish();
+    });
+  }
+  jsonpRequest({ action: 'getAttendance', iyatta: iyatta, tukdi: tukdi || '', dateFrom: from, dateTo: to }, function(rAtt) {
+    attResult = (rAtt && rAtt.status === 'ok' && Array.isArray(rAtt.data)) ? rAtt.data : [];
+    maybeFinish();
+  });
+}
+
+function tchLoadMuster() {
+  attaMonthDefault('tchana_month');
+  var monthIso = (document.getElementById('tchana_month') || {}).value || new Date().toISOString().slice(0, 7);
+  if (!tchRoster.length) {
+    tchLoadRoster(function() {
+      loadAndRenderMuster('tch', currentUser.iyatta, currentUser.tukdi, monthIso, tchRoster);
+    });
+  } else {
+    loadAndRenderMuster('tch', currentUser.iyatta, currentUser.tukdi, monthIso, tchRoster);
+  }
+}
+
+function attaLoadMuster() {
+  attaMonthDefault('atta_month');
+  var v = ((document.getElementById('atta_class') || {}).value || '').split('|');
+  var monthIso = (document.getElementById('atta_month') || {}).value || new Date().toISOString().slice(0, 7);
+  if (!v[0]) {
+    var out = document.getElementById('atta_musterOut');
+    if (out) out.innerHTML = '⚠️ आधी वर्ग निवडा.';
+    return;
+  }
+  loadAndRenderMuster('atta', v[0], v[1] || '', monthIso, null);
+}
+
+function musterExportPdf(prefix) {
+  var data = _musterLast[prefix];
+  if (!data || !data.rows.length) { alert('⚠️ आधी Muster पहा.'); return; }
+  var btn = document.getElementById(prefix + '_musterPdfBtn');
+  var orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ PDF तयार होत आहे...'; }
+
+  var ROWS = 18, pdfW = 297, pdfH = 210;
+  var container = document.createElement('div');
+  container.style.cssText = 'position:fixed;left:-99999px;top:0;';
+  document.body.appendChild(container);
+  var pages = [], nPages = Math.max(1, Math.ceil(data.rows.length / ROWS));
+  var clsTitle = classToMr(data.iyatta) + (data.tukdi ? ' ' + data.tukdi : '');
+
+  var thDayS = 'background:#1a2a4a;color:#fff;padding:1.2mm 0.4mm;border:0.25mm solid #888;text-align:center;font-size:6.5pt';
+  for (var p = 0; p < nPages; p++) {
+    var chunk = data.rows.slice(p * ROWS, (p + 1) * ROWS);
+    var dayHdrs = '';
+    for (var d = 1; d <= data.daysInMonth; d++) dayHdrs += '<th style="' + thDayS + '">' + d + '</th>';
+    var bodyRows = chunk.map(function(row, rIdx) {
+      var bg = rIdx % 2 === 1 ? 'background:#f5f7fb;' : '';
+      var cells = row.statuses.map(function(st) {
+        var cStyle = st === 'A' ? 'color:#b91c1c;font-weight:700;background:#fee2e2;' : (st === 'P' ? 'color:#15803d;' : 'color:#64748b;background:#f1f5f9;');
+        return '<td style="padding:1mm 0.3mm;border:0.25mm solid #cbd5e1;text-align:center;font-size:6.5pt;' + cStyle + '">' + st + '</td>';
+      }).join('');
+      return '<tr style="' + bg + '">' +
+        '<td style="padding:1mm;border:0.25mm solid #cbd5e1;text-align:center;font-size:7pt">' + escRpHtml(row.rollNo) + '</td>' +
+        '<td style="padding:1mm 1.5mm;border:0.25mm solid #cbd5e1;font-size:7pt;white-space:nowrap">' + escRpHtml(row.fullName) + '</td>' +
+        cells +
+        '<td style="padding:1mm;border:0.25mm solid #cbd5e1;text-align:center;font-weight:700;font-size:7pt;color:#15803d">' + row.presentCount + '</td>' +
+        '<td style="padding:1mm;border:0.25mm solid #cbd5e1;text-align:center;font-weight:700;font-size:7pt;color:#b91c1c">' + row.absentCount + '</td>' +
+        '<td style="padding:1mm;border:0.25mm solid #cbd5e1;text-align:center;font-weight:700;font-size:7pt">' + (row.pct == null ? '—' : row.pct + '%') + '</td></tr>';
+    }).join('');
+    var div = document.createElement('div');
+    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:9mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111;display:flex;flex-direction:column;justify-content:space-between';
+    div.innerHTML = '<div>' +
+      '<div style="text-align:center;margin-bottom:3mm">' +
+      '<div style="font-size:14pt;font-weight:800;color:#1a2a4a">श्री. गोविंदराम सेक्सरिया हायस्कूल, पाचोरा — मासिक हजेरी रजिस्टर (Muster)</div>' +
+      '<div style="font-size:8.5pt;color:#444;margin-top:0.8mm">वर्ग: <b>' + escRpHtml(clsTitle) + '</b> &nbsp;|&nbsp; महिना: <b>' + escRpHtml(data.monthIso) + '</b> &nbsp;|&nbsp; कार्यदिवस: <b>' + data.workingDays + '</b> &nbsp;|&nbsp; विद्यार्थी: <b>' + data.rows.length + '</b> &nbsp;|&nbsp; पान ' + (p + 1) + '/' + nPages + '</div>' +
+      '</div>' +
+      '<table style="width:100%;border-collapse:collapse"><thead><tr>' +
+      '<th style="' + thDayS + ';width:8mm">Roll</th><th style="' + thDayS + ';text-align:left;padding-left:1.5mm;min-width:34mm">विद्यार्थ्याचे नाव</th>' +
+      dayHdrs +
+      '<th style="' + thDayS + ';width:7mm">P</th><th style="' + thDayS + ';width:7mm">A</th><th style="' + thDayS + ';width:10mm">%</th>' +
+      '</tr></thead><tbody>' + bodyRows + '</tbody></table></div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end;font-size:8pt;color:#444;margin-top:4mm;padding-top:2mm;border-top:0.25mm solid #cbd5e1">' +
+      '<div>संकेतांक: P = हजर | A = गैरहजर | र = रविवार | सु = सुट्टी</div>' +
+      '<div style="display:flex;gap:28mm"><span>वर्ग शिक्षक सही</span><span>मुख्याध्यापक सही व शिक्का</span></div></div>';
+    container.appendChild(div);
+    pages.push(div);
+  }
+
+  var doc = null, idx = 0;
+  function done(err) {
+    if (container.parentNode) container.parentNode.removeChild(container);
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+    if (err) { alert('❌ Muster PDF त्रुटी: ' + err.message); return; }
+    doc.save('Muster_' + (data.iyatta || 'Class') + (data.tukdi ? '_' + data.tukdi : '') + '_' + data.monthIso + '.pdf');
+  }
+  function renderNext() {
+    if (idx >= pages.length) { done(null); return; }
+    html2canvas(pages[idx], { scale: 2.2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+      if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+      else doc.addPage('a4', 'landscape');
+      doc.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pdfW, pdfH);
+      idx++; renderNext();
+    }).catch(done);
+  }
+  var go = function() { requestAnimationFrame(function() { requestAnimationFrame(renderNext); }); };
+  if (document.fonts && document.fonts.ready) {
+    Promise.all([document.fonts.load('400 11pt "Noto Sans Devanagari"'), document.fonts.ready]).then(go).catch(go);
+  } else go();
+}
+
+// =====================================================================
+// 🧬 CATEGORY-WISE SUMMARY PDF (प्रवर्गनिहाय गोषवारा A4 LANDSCAPE PDF)
+// =====================================================================
+function buildClassCategorySummaryRow(iyatta, tukdi, roster) {
+  var female = {}, male = {};
+  CATEGORY_LIST.concat(['Minority']).forEach(function(c) { female[c] = 0; male[c] = 0; });
+  (roster || []).forEach(function(s) {
+    var g = String(s.gender || '').trim();
+    var isF = g.toLowerCase() === 'female' || g.indexOf('मुलगी') !== -1;
+    var bucket = isF ? female : male;
+    var rawCat = String(s.category || '').trim();
+    var matched = CATEGORY_LIST.filter(function(c) { return c.toLowerCase() === rawCat.toLowerCase(); })[0];
+    if (matched) bucket[matched]++;
+    var min = String(s.minority || '').trim().toLowerCase();
+    if (min && min !== 'no' && min !== 'नाही' && min !== 'none' && min !== '-') bucket.Minority++;
+  });
+  return { iyatta: iyatta || '', tukdi: tukdi || '', total: (roster || []).length, female: female, male: male };
+}
+
+function statsExportCategoryPdf() {
+  var btn = document.getElementById('stats_catPdfBtn');
+  if (mstStatsCache && Array.isArray(mstStatsCache.classes) && mstStatsCache.classes.length) {
+    var totStu = mstStatsCache.classes.reduce(function(s, c) { return s + (c.total || 0); }, 0);
+    exportCategorySummaryPdf({
+      title: 'शाळा प्रवर्गनिहाय विद्यार्थी गोषवारा',
+      subtitle: 'एकूण वर्ग: ' + mstStatsCache.classes.length + ' | एकूण विद्यार्थी: ' + totStu,
+      classes: mstStatsCache.classes,
+      filename: 'Category_Summary_School_' + new Date().toISOString().slice(0, 10) + '.pdf',
+      btn: btn
+    });
+    return;
+  }
+  if (btn) btn.disabled = true;
+  jsonpRequest({ action: 'getStatsReport' }, function(r) {
+    if (btn) btn.disabled = false;
+    if (!r || r.status !== 'ok' || !Array.isArray(r.classes) || !r.classes.length) {
+      alert('⚠️ सांख्यिकी माहिती उपलब्ध नाही.');
+      return;
+    }
+    mstStatsCache = r;
+    mstStatsCachedAt = Date.now();
+    mstRenderStatsReport(r);
+    statsExportCategoryPdf();
+  });
+}
+
+function tchExportCategoryPdf() {
+  var btn = document.getElementById('tch_catPdfBtn');
+  if (!tchRoster || !tchRoster.length) {
+    alert('⚠️ प्रथम विद्यार्थी यादी Load होऊ द्या.');
+    return;
+  }
+  var row = buildClassCategorySummaryRow(currentUser.iyatta, currentUser.tukdi, tchRoster);
+  var clsTitle = classToMr(currentUser.iyatta) + (currentUser.tukdi ? ' ' + currentUser.tukdi : '');
+  exportCategorySummaryPdf({
+    title: 'प्रवर्गनिहाय गोषवारा (' + clsTitle + ')',
+    subtitle: 'एकूण विद्यार्थी: ' + tchRoster.length + ' | वर्ग शिक्षक: ' + (currentUser.label || currentUser.username || ''),
+    classes: [row],
+    filename: 'Category_Summary_' + (currentUser.iyatta || 'Class') + '_' + (currentUser.tukdi || '') + '_' + new Date().toISOString().slice(0, 10) + '.pdf',
+    btn: btn
+  });
+}
+
+function exportCategorySummaryPdf(opts) {
+  var classes = opts.classes || [];
+  if (!classes.length) return;
+  var btn = opts.btn, orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ PDF तयार होत आहे...'; }
+
+  var cats = CATEGORY_LIST;
+  var boysCat = {}, girlsCat = {}, totCat = {};
+  var boysTotal = 0, girlsTotal = 0, boysMin = 0, girlsMin = 0;
+  cats.forEach(function(c) {
+    var b = classes.reduce(function(sum, row) { return sum + ((row.male && row.male[c]) || 0); }, 0);
+    var g = classes.reduce(function(sum, row) { return sum + ((row.female && row.female[c]) || 0); }, 0);
+    boysCat[c] = b; girlsCat[c] = g; totCat[c] = b + g;
+    boysTotal += b; girlsTotal += g;
+  });
+  boysMin = classes.reduce(function(sum, row) { return sum + ((row.male && row.male.Minority) || 0); }, 0);
+  girlsMin = classes.reduce(function(sum, row) { return sum + ((row.female && row.female.Minority) || 0); }, 0);
+  var grandTotal = boysTotal + girlsTotal;
+
+  var thS = 'background:#1a2a4a;color:#fff;padding:2mm 1.2mm;border:0.3mm solid #94a3b8;text-align:center;font-size:7.8pt';
+  var tdS = 'padding:1.8mm 1.2mm;border:0.3mm solid #94a3b8;text-align:center;font-size:7.8pt';
+
+  var summaryTable = '<div style="font-size:10pt;font-weight:700;color:#1a2a4a;margin:2mm 0">१. एकत्रित प्रवर्गनिहाय गोषवारा (मुले / मुली / एकूण)</div>' +
+    '<table style="width:100%;border-collapse:collapse;margin-bottom:5mm"><thead><tr>' +
+    '<th style="' + thS + ';text-align:left">तपशील</th>' +
+    cats.map(function(c) { return '<th style="' + thS + '">' + escRpHtml(c) + '</th>'; }).join('') +
+    '<th style="' + thS + '">एकूण</th><th style="' + thS + '">अल्पसंख्याक</th></tr></thead><tbody>' +
+    '<tr><td style="' + tdS + ';text-align:left;color:#1e40af;font-weight:700">मुले (Boys)</td>' +
+    cats.map(function(c) { return '<td style="' + tdS + ';color:#1e40af;font-weight:700">' + boysCat[c] + '</td>'; }).join('') +
+    '<td style="' + tdS + ';font-weight:700">' + boysTotal + '</td><td style="' + tdS + '">' + boysMin + '</td></tr>' +
+    '<tr style="background:#f5f7fb"><td style="' + tdS + ';text-align:left;color:#b91c1c;font-weight:700">मुली (Girls)</td>' +
+    cats.map(function(c) { return '<td style="' + tdS + ';color:#b91c1c;font-weight:700">' + girlsCat[c] + '</td>'; }).join('') +
+    '<td style="' + tdS + ';font-weight:700">' + girlsTotal + '</td><td style="' + tdS + '">' + girlsMin + '</td></tr>' +
+    '<tr style="background:#fef3c7"><td style="' + tdS + ';text-align:left;font-weight:800">एकूण (Total)</td>' +
+    cats.map(function(c) { return '<td style="' + tdS + ';font-weight:800">' + totCat[c] + '</td>'; }).join('') +
+    '<td style="' + tdS + ';font-weight:800">' + grandTotal + '</td><td style="' + tdS + ';font-weight:800">' + (boysMin + girlsMin) + '</td></tr>' +
+    '</tbody></table>';
+
+  var showMatrix = classes.length > 1;
+  var ROWS = 12;
+  var batches = showMatrix ? [] : [classes];
+  if (showMatrix) {
+    for (var i = 0; i < classes.length; i += ROWS) batches.push(classes.slice(i, i + ROWS));
+  }
+
+  var pdfW = 297, pdfH = 210;
+  var container = document.createElement('div');
+  container.style.cssText = 'position:fixed;left:-99999px;top:0;';
+  document.body.appendChild(container);
+  var pages = [];
+
+  batches.forEach(function(batch, pIdx) {
+    var matrixHtml = '';
+    if (showMatrix && batch.length) {
+      var rowsHtml = batch.map(function(cls, rIdx) {
+        var bTot = cats.reduce(function(s, c) { return s + ((cls.male && cls.male[c]) || 0); }, 0);
+        var gTot = cats.reduce(function(s, c) { return s + ((cls.female && cls.female[c]) || 0); }, 0);
+        var cells = cats.map(function(c) {
+          var m = (cls.male && cls.male[c]) || 0;
+          var f = (cls.female && cls.female[c]) || 0;
+          var sum = m + f;
+          return '<td style="' + tdS + ';padding:1.2mm 0.8mm;font-size:7.3pt">' + (sum === 0 ? '0' : ('<b>' + sum + '</b><br><span style="font-size:6.5pt;color:#475569">(' + m + '/' + f + ')</span>')) + '</td>';
+        }).join('');
+        return '<tr style="' + (rIdx % 2 === 1 ? 'background:#f5f7fb' : '') + '">' +
+          '<td style="' + tdS + ';text-align:left;font-weight:700">' + escRpHtml(classToMr(cls.iyatta) + (cls.tukdi ? ' ' + cls.tukdi : '')) + '</td>' +
+          cells +
+          '<td style="' + tdS + ';font-weight:700">' + bTot + '</td><td style="' + tdS + ';font-weight:700">' + gTot + '</td><td style="' + tdS + ';font-weight:800">' + (bTot + gTot) + '</td></tr>';
+      }).join('');
+      var totalRow = '';
+      if (pIdx === batches.length - 1) {
+        totalRow = '<tr style="background:#fef3c7"><td style="' + tdS + ';text-align:left;font-weight:800">शाळा एकूण</td>' +
+          cats.map(function(c) {
+            var sum = totCat[c] || 0;
+            return '<td style="' + tdS + ';font-weight:800;font-size:7.3pt">' + (sum === 0 ? '0' : (sum + '<br><span style="font-size:6.5pt">(' + boysCat[c] + '/' + girlsCat[c] + ')</span>')) + '</td>';
+          }).join('') +
+          '<td style="' + tdS + ';font-weight:800">' + boysTotal + '</td><td style="' + tdS + ';font-weight:800">' + girlsTotal + '</td><td style="' + tdS + ';font-weight:800">' + grandTotal + '</td></tr>';
+      }
+      matrixHtml = '<div style="font-size:10pt;font-weight:700;color:#1a2a4a;margin:2mm 0">२. वर्गनिहाय प्रवर्ग तक्ता (प्रत्येक प्रवर्गात मुले / मुली = एकूण)</div>' +
+        '<table style="width:100%;border-collapse:collapse"><thead><tr>' +
+        '<th style="' + thS + ';text-align:left">वर्ग</th>' +
+        cats.map(function(c) { return '<th style="' + thS + '">' + escRpHtml(c) + '</th>'; }).join('') +
+        '<th style="' + thS + '">मुले</th><th style="' + thS + '">मुली</th><th style="' + thS + '">एकूण</th></tr></thead><tbody>' +
+        rowsHtml + totalRow + '</tbody></table>';
+    }
+    var div = document.createElement('div');
+    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:10mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111;display:flex;flex-direction:column;justify-content:space-between';
+    div.innerHTML = '<div>' +
+      '<div style="text-align:center;margin-bottom:4mm">' +
+      '<div style="font-size:14.5pt;font-weight:800;color:#1a2a4a">श्री. गोविंदराम सेक्सरिया हायस्कूल, पाचोरा — ' + escRpHtml(opts.title) + '</div>' +
+      '<div style="font-size:8.5pt;color:#444;margin-top:1mm">' + escRpHtml(opts.subtitle || '') + ' &nbsp;|&nbsp; दिनांक: ' + todayDate() + ' &nbsp;|&nbsp; पान ' + (pIdx + 1) + '/' + batches.length + '</div>' +
+      '</div>' +
+      (pIdx === 0 ? summaryTable : '') + matrixHtml + '</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end;font-size:8pt;color:#444;margin-top:4mm;padding-top:2mm;border-top:0.25mm solid #cbd5e1">' +
+      '<div>नोंद: प्रत्येक प्रवर्गात वर एकूण संख्या व कंसात (मुले / मुली) दर्शवले आहेत.</div>' +
+      '<div style="display:flex;gap:28mm"><span>वर्ग शिक्षक / लिपिक सही</span><span>मुख्याध्यापक सही व शिक्का</span></div></div>';
+    container.appendChild(div);
+    pages.push(div);
+  });
+
+  var doc = null, idx = 0;
+  function done(err) {
+    if (container.parentNode) container.parentNode.removeChild(container);
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+    if (err) { alert('❌ प्रवर्ग PDF त्रुटी: ' + err.message); return; }
+    doc.save(opts.filename || 'Category_Summary.pdf');
+  }
+  function renderNext() {
+    if (idx >= pages.length) { done(null); return; }
+    html2canvas(pages[idx], { scale: 2.2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+      if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+      else doc.addPage('a4', 'landscape');
+      doc.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pdfW, pdfH);
+      idx++; renderNext();
+    }).catch(done);
+  }
+  var go = function() { requestAnimationFrame(function() { requestAnimationFrame(renderNext); }); };
+  if (document.fonts && document.fonts.ready) {
+    Promise.all([document.fonts.load('400 11pt "Noto Sans Devanagari"'), document.fonts.ready]).then(go).catch(go);
+  } else go();
+}
+
 
 

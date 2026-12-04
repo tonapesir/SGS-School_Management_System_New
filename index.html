@@ -94,7 +94,7 @@
 <div class="gqs-wrap" id="globalQuickSearchWrap">
   <div class="gqs-bar">
     <span class="gqs-icon" aria-hidden="true">🔍</span>
-    <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (नाव / Reg No / ID / मोबाईल)..." oninput="gqsOnInput()" onfocus="gqsOnFocus()">
+    <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (नाव / Reg No / PEN / ID / मोबाईल)..." oninput="gqsOnInput()" onfocus="gqsOnFocus()">
     <button type="button" class="gqs-btn" id="gqsClearBtn" onclick="gqsClear()" title="साफ करा" style="display:none">✕</button>
     <button type="button" class="gqs-btn gqs-mic" id="gqsMicBtn" onclick="gqsStartVoice()" title="मराठी आवाज शोध">🎤</button>
   </div>
@@ -1718,8 +1718,8 @@
     <div class="tch-panel active" id="cip-students">
       <div style="overflow-x:auto">
         <table class="hist-table">
-          <thead><tr><th>Roll</th><th>नाव</th><th>लिंग</th><th>DOB</th><th>WhatsApp / Alternate Mobile</th><th>कृती</th></tr></thead>
-          <tbody id="ci_studentsTbody"><tr><td colspan="6">वर्ग निवडून "पहा" दाबा.</td></tr></tbody>
+          <thead><tr><th>Roll</th><th>नाव</th><th>PEN ID</th><th>लिंग</th><th>DOB</th><th>WhatsApp / Alternate Mobile</th><th>कृती</th></tr></thead>
+          <tbody id="ci_studentsTbody"><tr><td colspan="7">वर्ग निवडून "पहा" दाबा.</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -2447,13 +2447,13 @@
   <!-- 👥 ROSTER / STUDENT PROFILE -->
   <div class="tch-panel" id="tchp-roster">
     <div class="frow" style="gap:10px;margin-bottom:10px;align-items:flex-end;flex-wrap:wrap">
-      <div class="fg" style="min-width:200px;flex:1"><label>शोधा (नाव / Reg No)</label><input id="tch_rosterSearch" placeholder="नाव टाइप करा..." oninput="tchRenderRoster()"></div>
+      <div class="fg" style="min-width:200px;flex:1"><label>शोधा (नाव / Reg No / PEN)</label><input id="tch_rosterSearch" placeholder="नाव / Reg / PEN टाइप करा..." oninput="tchRenderRoster()"></div>
       <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold btn-sm" onclick="openTeacherRosterIdCards()">🪪 वर्ग ID Cards (Print / PDF)</button></div>
     </div>
     <div style="overflow-x:auto">
       <table class="hist-table">
-        <thead><tr><th>Roll</th><th>नाव</th><th>लिंग</th><th>DOB</th><th>WhatsApp / Alternate Mobile</th><th>कृती</th></tr></thead>
-        <tbody id="tch_rosterTbody"><tr><td colspan="6">⏳ Load होत आहे...</td></tr></tbody>
+        <thead><tr><th>Roll</th><th>नाव</th><th>PEN ID</th><th>लिंग</th><th>DOB</th><th>WhatsApp / Alternate Mobile</th><th>कृती</th></tr></thead>
+        <tbody id="tch_rosterTbody"><tr><td colspan="7">⏳ Load होत आहे...</td></tr></tbody>
       </table>
     </div>
     <p style="font-size:11.5px;opacity:.7;margin-top:8px">ℹ️ WhatsApp Mobile No. व Alternate Mobile No. नोंदवण्यासाठी "विद्यार्थी माहिती नोंदणी" page वापरा — ती संपूर्ण Student Profile सोबत जोडलेली राहतील.</p>
@@ -2696,8 +2696,8 @@
 
   <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
     <div class="fg" style="min-width:150px;flex:1">
-      <label>विद्यार्थ्याचे नाव</label>
-      <input id="srch_name" placeholder="उदा. रामेश्वर" oninput="runSearch()">
+      <label>विद्यार्थ्याचे नाव / Reg / PEN ID</label>
+      <input id="srch_name" placeholder="उदा. रामेश्वर / 5971 / PEN" oninput="runSearch()">
     </div>
     <div class="fg" style="min-width:150px;flex:1">
       <label>वडिलांचे नाव</label>
@@ -2759,6 +2759,7 @@
           <th style="padding:8px 10px;white-space:nowrap">फोटो</th>
           <th style="padding:8px 10px;white-space:nowrap">रजि. क्र.</th>
           <th style="padding:8px 10px;white-space:nowrap">Student ID</th>
+          <th style="padding:8px 10px;white-space:nowrap">PEN ID</th>
           <th style="padding:8px 10px;min-width:160px">संपूर्ण नाव</th>
           <th style="padding:8px 10px;white-space:nowrap">वर्ग</th>
           <th style="padding:8px 10px;white-space:nowrap">तुकडी</th>

@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycby8tD4GS1yJrjo4s0XcMoTZ6vJwzk_vdxO1BWPl9a6IIQnmo0AJ5jsTccAhaAasuWYjlg/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwFyGXdgTmmbANpEffiRXoj8UGjLJl90gKAfMzNlJHEBzdsKyomGfQhUqLl1Zhi_wvRYw/exec';
 
 // =====================================================
 // 🔐 LOGIN + ROLE PERMISSIONS
@@ -712,17 +712,19 @@ function gqsRenderDropdown() {
     var s = studentCache.data[i];
     var reg = String(s.regNo || '').trim();
     var sid = String(s.studentId || '').trim();
+    var pen = String(s.pen || '').trim();
     var name = String(s.firstName || s.fullName || '').trim();
     var c1 = String(s.contact || '').trim();
     var c2 = String(s.whatsappMobile || '').trim();
     var c3 = String(s.alternateMobile || '').trim();
     if (reg.toLowerCase().indexOf(q) !== -1 ||
         sid.toLowerCase().indexOf(q) !== -1 ||
+        pen.toLowerCase().indexOf(q) !== -1 ||
         name.toLowerCase().indexOf(q) !== -1 ||
         c1.indexOf(q) !== -1 ||
         c2.indexOf(q) !== -1 ||
         c3.indexOf(q) !== -1) {
-      var exact = (reg.toLowerCase() === q || sid.toLowerCase() === q) ? 0 : 1;
+      var exact = (reg.toLowerCase() === q || sid.toLowerCase() === q || pen.toLowerCase() === q) ? 0 : 1;
       matches.push({ exact: exact, stu: s });
     }
   }
@@ -739,7 +741,7 @@ function gqsRenderDropdown() {
   }
   dd.style.display = 'block';
   if (!matches.length) {
-    dd.innerHTML = '<div class="gqs-empty">कृपया Reg No, पूर्ण नाव किंवा मोबाईल नंबर तपासा.</div>';
+    dd.innerHTML = '<div class="gqs-empty">कृपया Reg No, PEN ID, पूर्ण नाव किंवा मोबाईल नंबर तपासा.</div>';
     return;
   }
 
@@ -757,6 +759,7 @@ function gqsRenderDropdown() {
     var phone = d.whatsappMobile || d.alternateMobile || d.contact || '';
     var meta = [];
     if (key) meta.push('Reg: ' + escRpHtml(key));
+    meta.push('🆔 PEN: ' + escRpHtml(String(d.pen || '—')));
     if (clsStr.trim()) meta.push(escRpHtml(clsStr.trim()));
     if (d.rollNo) meta.push('Roll ' + escRpHtml(String(d.rollNo)));
     if (phone) meta.push('📱 ' + escRpHtml(String(phone)));
@@ -3997,9 +4000,12 @@ function runSearch() {
 
   var results = studentCache.data.filter(function(d) {
     var fullName = (d.firstName || '').toLowerCase();
+    var regNoStr = String(d.regNo || '').toLowerCase();
+    var sidStr   = String(d.studentId || '').toLowerCase();
+    var penStr   = String(d.pen || '').toLowerCase();
 
-    // Name partial match within full name
-    if (qName    && fullName.indexOf(qName) === -1) return false;
+    // Name / Reg No / Student ID / PEN ID partial match
+    if (qName && fullName.indexOf(qName) === -1 && regNoStr.indexOf(qName) === -1 && sidStr.indexOf(qName) === -1 && penStr.indexOf(qName) === -1) return false;
     if (qFather  && fullName.indexOf(qFather) === -1) return false;
     if (qSurname && fullName.indexOf(qSurname) === -1) return false;
 
@@ -4072,6 +4078,7 @@ function runSearch() {
       + '<td style="padding:7px 10px">' + photoCell + '</td>'
       + '<td style="padding:7px 10px;font-weight:800;color:#0a0a6a;font-size:14px">' + (d.regNo||'—') + '</td>'
       + '<td style="padding:7px 10px;font-weight:600;color:#1a1a2a">' + (d.studentId||'—') + '</td>'
+      + '<td style="padding:7px 10px;font-weight:700;color:#0a4a2a">' + escRpHtml(d.pen||'—') + '</td>'
       + '<td style="padding:7px 10px;font-weight:700;color:#0d0d0d;font-size:13.5px">' + (d.firstName||'—') + '</td>'
       + '<td style="padding:7px 10px;text-align:center;font-weight:700;color:#1a1a2a">' + (d.iyatta||'—') + '</td>'
       + '<td style="padding:7px 10px;text-align:center;font-weight:700;color:#1a1a2a">' + (d.tukdi||'—') + '</td>'
@@ -5522,10 +5529,10 @@ function ciLoadDiaryFull() {
 
 function ciRenderStudents() {
   var tbody = document.getElementById('ci_studentsTbody');
-  if (!ciRoster.length) { tbody.innerHTML = '<tr><td colspan="6">या वर्गात विद्यार्थी सापडले नाहीत.</td></tr>'; return; }
+  if (!ciRoster.length) { tbody.innerHTML = '<tr><td colspan="7">या वर्गात विद्यार्थी सापडले नाहीत.</td></tr>'; return; }
   tbody.innerHTML = ciRoster.map(function(s) {
     return '<tr>' +
-      '<td>' + (s.rollNo||'') + '</td><td>' + (s.fullName||'') + '</td><td>' + (s.gender||'') + '</td>' +
+      '<td>' + (s.rollNo||'') + '</td><td>' + (s.fullName||'') + '</td><td style="font-weight:700;color:#0a4a2a">' + pmEsc(s.pen||'—') + '</td><td>' + (s.gender||'') + '</td>' +
       '<td>' + tchFmtDate(s.dob) + '</td><td>' + tchContactCell(s) + '</td>' +
       '<td><button class="btn btn-blue" style="padding:3px 10px;font-size:11px" onclick="showPage(\'profile\');document.getElementById(\'prof_key\').value=\'' + s.regNo + '\';loadStudentProfile(\'' + s.regNo + '\');">🪪 Profile</button></td></tr>';
   }).join('');
@@ -5854,12 +5861,14 @@ function tchRenderRoster() {
   if (!tbody) return;
   var list = tchRoster.filter(function(s) {
     if (!q) return true;
-    return (s.fullName||'').toLowerCase().indexOf(q) !== -1 || (s.regNo||'').toString().toLowerCase().indexOf(q) !== -1;
+    return (s.fullName||'').toLowerCase().indexOf(q) !== -1 ||
+      (s.regNo||'').toString().toLowerCase().indexOf(q) !== -1 ||
+      (s.pen||'').toString().toLowerCase().indexOf(q) !== -1;
   });
-  if (!list.length) { tbody.innerHTML = '<tr><td colspan="6">कोणीही विद्यार्थी सापडला नाही.</td></tr>'; return; }
+  if (!list.length) { tbody.innerHTML = '<tr><td colspan="7">कोणीही विद्यार्थी सापडला नाही.</td></tr>'; return; }
   tbody.innerHTML = list.map(function(s) {
     return '<tr class="tch-roster-row" onclick="tchShowProfile(' + pmEsc(JSON.stringify(String(s.regNo))) + ')">' +
-      '<td>' + pmEsc(s.rollNo||'') + '</td><td>' + pmEsc(s.fullName||'') + '</td><td>' + pmEsc(s.gender||'') + '</td>' +
+      '<td>' + pmEsc(s.rollNo||'') + '</td><td>' + pmEsc(s.fullName||'') + '</td><td style="font-weight:700;color:#0a4a2a">' + pmEsc(s.pen||'—') + '</td><td>' + pmEsc(s.gender||'') + '</td>' +
       '<td>' + tchFmtDate(s.dob) + '</td><td onclick="event.stopPropagation()">' + tchContactCell(s) + '</td>' +
       '<td><button class="btn btn-blue" style="padding:3px 10px;font-size:11px" onclick="event.stopPropagation();tchShowProfile(' + pmEsc(JSON.stringify(String(s.regNo))) + ')">🪪 Profile</button></td></tr>';
   }).join('');

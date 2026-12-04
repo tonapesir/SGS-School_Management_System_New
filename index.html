@@ -108,7 +108,10 @@
   <input type="url" id="sheetsUrl" placeholder="https://script.google.com/macros/s/YOUR_ID/exec" oninput="saveUrl()">
   <button onclick="testConnection()" style="background:#177a35;border:none;border-radius:5px;padding:7px 14px;color:#fff;font-weight:700;cursor:pointer;font-size:12px">🔧 Test</button>
   <button onclick="bulkLoadAll()" id="bulkLoadBtn" style="background:#1a4a7a;border:none;border-radius:5px;padding:7px 14px;color:#fff;font-weight:700;cursor:pointer;font-size:12px">⚡ सर्व Load करा</button>
+  <button onclick="syncStudentsDelta(false)" id="deltaSyncBtn" style="background:#5b3d0e;border:1px solid #d4902a;border-radius:5px;padding:7px 12px;color:#ffe082;font-weight:700;cursor:pointer;font-size:12px">⚡ जलद Delta</button>
+  <button onclick="runDailyFirstLoginRefreshIfNeeded('', true)" id="dailyRefreshBtn" style="background:#154b4e;border:1px solid #359aa0;border-radius:5px;padding:7px 12px;color:#a9f5fa;font-weight:700;cursor:pointer;font-size:12px">🔄 दैनिक URL+डेटा</button>
   <span class="hint">Apps Script Web App URL — सर्व pages साठी एकच URL वापरतो</span>
+  <span id="dailyRefreshBadge" style="font-size:11px;color:#a9f5fa;font-weight:600"></span>
   <div id="testStatus" style="font-size:12px;margin-top:6px;padding:6px 10px;border-radius:5px;display:none"></div>
   <!-- Cache status bar -->
   <div id="cacheStatusBar" style="width:100%;margin-top:6px;font-size:11px;padding:5px 10px;border-radius:5px;background:#0d1b35;border:1px solid #2a3a5a;display:none;align-items:center;gap:10px;flex-wrap:wrap">
@@ -1220,12 +1223,15 @@
 <!-- ==================== STAFF LEAVE REGISTER PAGE ==================== -->
 <div id="pg-staffleave" class="page">
   <div class="card" style="margin-bottom:16px">
-    <div class="card-header" style="justify-content:space-between;flex-wrap:wrap">
+    <div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
       <div>
         <h2>🏖️ कर्मचारी रजा नोंदवही (Staff Leave Register)</h2>
         <p id="sl_subtitle">CL / EL / ML रजा अर्ज, शिल्लक व प्रशासकीय मंजुरी</p>
       </div>
-      <button type="button" class="btn btn-blue btn-sm" id="sl_refreshBtn" onclick="slInit(true)">🔄 रीफ्रेश करा</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="sl-type-bar" id="sl_yearBar"></div>
+        <button type="button" class="btn btn-blue btn-sm" id="sl_refreshBtn" onclick="slInit(true)">🔄 रीफ्रेश करा</button>
+      </div>
     </div>
     <div class="card-body">
       <div id="sl_status" class="status"></div>
@@ -1239,7 +1245,7 @@
       <div class="frow" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">
         <div class="fg" id="sl_applyEmpWrap" style="display:none;flex:1.4;min-width:220px">
           <label for="sl_applyEmp">कर्मचारी निवडा (Admin मोड)</label>
-          <select id="sl_applyEmp" style="width:100%"></select>
+          <select id="sl_applyEmp" style="width:100%" onchange="slUpdateBalancePreview()"></select>
         </div>
         <div class="fg" style="flex:1;min-width:220px">
           <label>रजेचा प्रकार</label>
@@ -1266,7 +1272,7 @@
         </div>
         <div class="fg w120">
           <label for="sl_days">एकूण दिवस</label>
-          <input type="number" step="0.5" min="0.5" max="365" id="sl_days" value="1">
+          <input type="number" step="0.5" min="0.5" max="365" id="sl_days" value="1" oninput="slUpdateBalancePreview()">
         </div>
         <div class="fg" style="flex:0 0 auto">
           <button type="button" class="btn btn-gray btn-sm" onclick="slSetHalfDay()">½ अर्धा दिवस (0.5)</button>
@@ -1279,6 +1285,20 @@
           <button type="button" class="btn btn-gold" id="sl_applyBtn" onclick="slApply()">📤 रजा अर्ज पाठवा</button>
         </div>
       </div>
+      <div id="sl_balancePreview" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;font-size:12.5px;font-weight:700"></div>
+    </div>
+  </div>
+
+  <div class="card" id="sl_empBalancesCard" style="display:none;margin-bottom:16px">
+    <div class="card-header" style="justify-content:space-between;flex-wrap:wrap">
+      <div>
+        <h2>👥 शिक्षक रजा शिल्लक तक्ता (CL / EL / ML Auto Balance)</h2>
+        <p id="sl_empBalancesSubtitle">वार्षिक कोटा: CL 12 | EL 15 | ML 20 | HPL 20</p>
+      </div>
+      <button type="button" class="btn btn-gold btn-sm" onclick="slExportBalancePdf()">📥 शिल्लक PDF (A4)</button>
+    </div>
+    <div class="card-body">
+      <div id="sl_empBalancesBody" style="overflow-x:auto"></div>
     </div>
   </div>
 

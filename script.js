@@ -31,8 +31,125 @@ window.androidBackPressed = function() {
 
 
 
-// URL persistence
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwFyGXdgTmmbANpEffiRXoj8UGjLJl90gKAfMzNlJHEBzdsKyomGfQhUqLl1Zhi_wvRYw/exec';
+// URL persistence & Daily First-Login Refresh
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbx48vWwp3czwk5KGT3Ddsnp4vurpg-EcyA5pQCJqV5dcpN9fkQMYs6Ww_a2ISrOsajB/exec';
+var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
+var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
+var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
+var _dailyRefreshInFlight = false;
+
+function sgsTodayIso() {
+  var d = new Date();
+  function z(n) { return (n < 10 ? '0' : '') + n; }
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+
+function isValidWebAppUrl(u) {
+  return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(String(u || '').trim());
+}
+
+function applyRefreshedWebAppUrl(candidateUrl) {
+  var clean = String(candidateUrl || '').trim();
+  if (!isValidWebAppUrl(clean)) return getUrl();
+  var el = document.getElementById('sheetsUrl');
+  var current = (el ? el.value : localStorage.getItem('sgs_url') || '').trim();
+  if (clean !== current) {
+    try { localStorage.setItem('sgs_url', clean); } catch (e) {}
+    if (el) el.value = clean;
+  }
+  return clean;
+}
+
+function syncDefaultWebAppUrlMigration() {
+  try {
+    var knownDefault = (localStorage.getItem(SGS_KNOWN_DEFAULT_URL_KEY) || '').trim();
+    var stored = (localStorage.getItem('sgs_url') || '').trim();
+    if (knownDefault !== DEFAULT_SHEETS_URL) {
+      if (!stored || stored === knownDefault) {
+        localStorage.setItem('sgs_url', DEFAULT_SHEETS_URL);
+      }
+      localStorage.setItem(SGS_KNOWN_DEFAULT_URL_KEY, DEFAULT_SHEETS_URL);
+    }
+  } catch (e) {}
+}
+
+function updateDailyRefreshBadge() {
+  var badge = document.getElementById('dailyRefreshBadge');
+  if (!badge) return;
+  try {
+    var dt = localStorage.getItem(SGS_DAILY_REFRESH_DATE_KEY) || '';
+    var ms = parseInt(localStorage.getItem(SGS_DAILY_REFRESH_MS_KEY) || '0', 10);
+    if (!dt) {
+      badge.textContent = 'दैनिक रीफ्रेश: आज अद्याप नाही';
+      return;
+    }
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dt);
+    var dispDate = m ? (m[3] + '/' + m[2] + '/' + m[1]) : dt;
+    var timeStr = ms > 0 ? new Date(ms).toLocaleTimeString('mr-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+    badge.textContent = '🔄 दैनिक URL+डेटा: ' + dispDate + (timeStr ? ' (' + timeStr + ')' : '');
+  } catch (e) {}
+}
+
+function markDailyRefreshDone(dateIso, ms) {
+  try {
+    localStorage.setItem(SGS_DAILY_REFRESH_DATE_KEY, dateIso);
+    localStorage.setItem(SGS_DAILY_REFRESH_MS_KEY, String(ms || Date.now()));
+  } catch (e) {}
+  updateDailyRefreshBadge();
+}
+
+function runDailyFirstLoginRefreshIfNeeded(serverUrl, force, onDone) {
+  var today = sgsTodayIso();
+  var alreadyDone = false;
+  try { alreadyDone = (localStorage.getItem(SGS_DAILY_REFRESH_DATE_KEY) || '') === today; } catch (e) {}
+  if (serverUrl) applyRefreshedWebAppUrl(serverUrl);
+  if (!force && alreadyDone) {
+    updateDailyRefreshBadge();
+    if (onDone) onDone(false);
+    return false;
+  }
+  if (!currentUser || currentUser.offline) {
+    if (onDone) onDone(false);
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (onDone) onDone(false);
+    return false;
+  }
+  if (_dailyRefreshInFlight) {
+    if (onDone) onDone(false);
+    return true;
+  }
+  _dailyRefreshInFlight = true;
+  syncDefaultWebAppUrlMigration();
+  if (!getUrl()) {
+    var urlEl = document.getElementById('sheetsUrl');
+    if (urlEl) urlEl.value = localStorage.getItem('sgs_url') || DEFAULT_SHEETS_URL;
+  }
+  fetchRequest({ action: 'ping' }, function(pr) {
+    if (pr && pr.webAppUrl) applyRefreshedWebAppUrl(pr.webAppUrl);
+    if (currentUser && normRole(currentUser.role) !== 'staff') {
+      bulkLoadAll(function(ok, count) {
+        _dailyRefreshInFlight = false;
+        if (ok) {
+          markDailyRefreshDone(today, Date.now());
+          showCacheToast('🔄 आजच्या पहिल्या लॉगिनवर Apps Script URL रीफ्रेश व ' + count + ' विद्यार्थी डेटा लोड झाला!', '#154b4e', '#a9f5fa');
+        }
+        if (onDone) onDone(!!ok);
+      });
+    } else {
+      _dailyRefreshInFlight = false;
+      if (pr && pr.status === 'ok') {
+        markDailyRefreshDone(today, Date.now());
+        showCacheToast('🔄 आजच्या पहिल्या लॉगिनवर Apps Script URL रीफ्रेश झाला!', '#154b4e', '#a9f5fa');
+        if (onDone) onDone(true);
+      } else {
+        if (onDone) onDone(false);
+      }
+    }
+  });
+  return true;
+}
 
 // =====================================================
 // 🔐 LOGIN + ROLE PERMISSIONS
@@ -250,7 +367,11 @@ function initAuth() {
       document.body.classList.remove('auth-locked');
       applyRoleUI();
       showPage(defaultPageForRole(currentUser.role));
-      try { scheduleBackgroundWarmup(); } catch (eW) {}
+      try {
+        if (!runDailyFirstLoginRefreshIfNeeded('', false)) {
+          scheduleBackgroundWarmup();
+        }
+      } catch (eW) {}
       return;
     }
     if (sess) sessionStorage.removeItem(SESSION_KEY);
@@ -317,8 +438,9 @@ function attemptLogin(ev) {
   function tryServer() {
     jsonpRequest({action: 'login', username: username, password: password}, function(r) {
       if (r && r.status === 'ok' && r.token && r.user) {
+        if (r.webAppUrl) applyRefreshedWebAppUrl(r.webAppUrl);
         try { offCredSave(username, password, r.user); } catch (eOc) {}   // V19.60.1: ऑनलाइन Login यशस्वी → ३ दिवसांसाठी ऑफलाइन Login जतन
-        completeLogin(r.user.username, r.user, pEl, st, r.token, r.exp);
+        completeLogin(r.user.username, r.user, pEl, st, r.token, r.exp, r.webAppUrl);
         return;
       }
       if (r && (r.code === 'badcred' || r.code === 'locked')) { if (r.code === 'badcred') { try { offCredDelete(username); } catch (eOd) {} } setSt(r.message || 'Username किंवा Password चुकीचा आहे.', 'err'); return; }
@@ -356,7 +478,7 @@ function attemptLogin(ev) {
   tryServer();
   return false;
 }
-function completeLogin(username, user, pEl, st, token, exp) {
+function completeLogin(username, user, pEl, st, token, exp, webAppUrl) {
   // Role लहान अक्षरात तपासा; अमान्य Role असल्यास Login नाकारा (पूर्वी अनोळखी Role ला सर्व Tab दिसत होते)
   user = { role: normRole(user.role), label: user.label, assignedClass: user.assignedClass || '' };
   if (VALID_ROLES.indexOf(user.role) === -1) {
@@ -377,7 +499,14 @@ function completeLogin(username, user, pEl, st, token, exp) {
   document.body.classList.remove('auth-locked');
   applyRoleUI();
   showPage(defaultPageForRole(user.role));
-  try { scheduleBackgroundWarmup(); } catch (eW) {}
+  try {
+    if (token) {
+      var didDaily = runDailyFirstLoginRefreshIfNeeded(webAppUrl || '', false);
+      if (!didDaily) scheduleBackgroundWarmup();
+    } else {
+      scheduleBackgroundWarmup();
+    }
+  } catch (eW) {}
   return false;
 }
 
@@ -584,10 +713,11 @@ function showCacheToast(msg, bg, color) {
   st._t = setTimeout(function(){ st.style.display='none'; }, 5000);
 }
 
-function bulkLoadAll() {
+function bulkLoadAll(onDone) {
+  var fin = typeof onDone === 'function' ? onDone : function() {};
   var url = getUrl();
-  if (!url) { showCacheToast('⚠️ आधी Apps Script URL टाका!', '#5a2020', '#ffb0b0'); return; }
-  if (studentCache.loading) return;
+  if (!url) { showCacheToast('⚠️ आधी Apps Script URL टाका!', '#5a2020', '#ffb0b0'); fin(false, 0); return; }
+  if (studentCache.loading) { fin(false, 0); return; }
   studentCache.loading = true;
 
   var bar = document.getElementById('cacheStatusBar');
@@ -601,7 +731,7 @@ function bulkLoadAll() {
 
   var done = false;
   var timer = setTimeout(function(){
-    if (!done) { done = true; studentCache.loading = false; showCacheToast('❌ Timeout — Apps Script URL तपासा', '#5a2020', '#ffb0b0'); if(prog) prog.style.display='none'; }
+    if (!done) { done = true; studentCache.loading = false; showCacheToast('❌ Timeout — Apps Script URL तपासा', '#5a2020', '#ffb0b0'); if(prog) prog.style.display='none'; fin(false, 0); }
   }, 45000);
 
   // Animate progress bar
@@ -627,16 +757,19 @@ function bulkLoadAll() {
       studentCache.loadedAt = new Date();
       buildCacheIndex();
       saveCacheToStorage();
-      try { saveStudentSyncMeta(r.rosterVer || 0, r.serverTimeMs || Date.now()); } catch (eM) {}
+      try { saveStudentSyncMeta(r.rosterVer || '', r.serverTimeMs || Date.now()); } catch (eM) {}
       try { prefetchStudentPhotos(r.data, 40); } catch (eP) {}
       updateCacheStatusBar();
       showCacheToast('✅ ' + r.data.length + ' विद्यार्थी Load झाले! आता Search instant होईल ⚡', '#1a4a2a', '#b0ffc8');
+      fin(true, r.data.length);
     } else if (r.status === 'notfound' || (r.status === 'ok' && Array.isArray(r.data) && r.data.length === 0)) {
       showCacheToast('⚠️ Sheet मध्ये कोणताही विद्यार्थी सापडला नाही.', '#5a3a10', '#ffe07a');
       if (bar) bar.style.display = 'none';
+      fin(false, 0);
     } else {
       showCacheToast('❌ Load failed: ' + (r.message || r.status || 'Apps Script मध्ये getAll action आहे का?'), '#5a2020', '#ffb0b0');
       if (bar) bar.style.display = 'none';
+      fin(false, 0);
     }
   });
 }
@@ -897,8 +1030,10 @@ function patchCacheEntry(regNo, patch) {
 }
 
 window.addEventListener('DOMContentLoaded', function() {
+  syncDefaultWebAppUrlMigration();
   var saved = localStorage.getItem('sgs_url');
   document.getElementById('sheetsUrl').value = saved || DEFAULT_SHEETS_URL;
+  updateDailyRefreshBadge();
   document.getElementById('at_stxt16').addEventListener('input', calcPct);
   document.getElementById('at_stxt17').addEventListener('input', calcPct);
 
@@ -1388,7 +1523,7 @@ function smartSaveRaw(data, onResult) {
 // प्रत्येक Save सोबत reqId जातो — सर्व्हरने आधी स्वीकारलेली Save पुन्हा आल्यास दुबार नोंद होत नाही.
 // =====================================================
 var PENDING_KEY = 'sgs_pending_saves_v1';
-var QUEUEABLE_ACTIONS = ['saveAttendance','saveFees','saveDiary','saveTransport','saveStudentContact','saveNotice','saveEarlyLeave','markEarlyLeaveOut','saveScholarship'];
+var QUEUEABLE_ACTIONS = ['saveAttendance','saveFees','saveDiary','saveTransport','saveStudentContact','saveNotice','saveEarlyLeave','markEarlyLeaveOut','saveScholarship','applyStaffLeave'];
 var _pendingFlushing = false;
 
 function pendingLoad() {
@@ -1534,6 +1669,7 @@ function pvLabel(d) {
     case 'saveEarlyLeave': return 'घरी जाणारे — ' + cls + ' — ' + pvFmtDate(d.date);
     case 'markEarlyLeaveOut': return 'घरी गेला/नाही — ' + (d.regNo || '');
     case 'saveScholarship': return 'शिष्यवृत्ती — ' + (d.regNo || '');
+    case 'applyStaffLeave': return 'रजा अर्ज (' + (d.leaveType || 'CL') + ') — ' + (d.empName || d.shalarthId || d.requesterUser || '') + ' (' + (d.days || 1) + ' दि.)';
     default: return String(d.action || 'अज्ञात नोंद');
   }
 }
@@ -1607,7 +1743,20 @@ function pendingExportJson() {
 }
 
 function initPendingQueue() {
-  window.addEventListener('online', function() { setTimeout(pendingFlush, 800); });
+  window.addEventListener('online', function() {
+    setTimeout(function() {
+      pendingFlush();
+      if (currentUser && !currentUser.offline) {
+        if (!runDailyFirstLoginRefreshIfNeeded('', false)) {
+          syncStudentsDelta(true);
+        }
+        try {
+          var activePg = document.querySelector('.page.active');
+          if (activePg && activePg.id === 'pg-staffleave' && typeof slLoad === 'function') slLoad();
+        } catch (e) {}
+      }
+    }, 800);
+  });
   window.addEventListener('offline', function() { pendingUpdateBadge(); });
   setInterval(function() { if (pendingLoad().length) pendingFlush(); }, 30000);
   document.addEventListener('visibilitychange', function() { if (!document.hidden && pendingLoad().length) pendingFlush(); });
@@ -1642,6 +1791,7 @@ function testConnection(){
   st.textContent='⏳ Connection test करत आहे...';
   fetchRequest({action:'ping'}, function(r){
     if(r.status==='ok'){
+      if (r.webAppUrl) applyRefreshedWebAppUrl(r.webAppUrl);
       st.style.background='#1a4a2a'; st.style.color='#b0ffc8';
       st.textContent='✅ Connected! '+(r.message||'Apps Script चालू आहे!');
     } else if(r.status==='timeout'){
@@ -11376,10 +11526,75 @@ var slState = {
   employees: [],
   records: [],
   summary: null,
+  employeeBalances: [],
+  quotas: { CL: 12, EL: 15, ML: 20, HPL: 20 },
+  year: String(new Date().getFullYear()),
   filterStatus: 'all',
   filterSid: 'ALL',
   leaveType: 'CL'
 };
+
+function slRenderYearBar() {
+  var bar = document.getElementById('sl_yearBar');
+  if (!bar) return;
+  var curYr = String(new Date().getFullYear());
+  var prevYr = String(new Date().getFullYear() - 1);
+  var opts = [
+    { key: curYr, label: curYr },
+    { key: prevYr, label: prevYr },
+    { key: 'ALL', label: 'सर्व वर्षे' }
+  ];
+  bar.innerHTML = opts.map(function(o) {
+    return '<button type="button" class="sal-chip' + (slState.year === o.key ? ' active' : '') +
+      '" data-yr="' + pmEsc(o.key) + '" onclick="slSetYear(\'' + pmEsc(o.key) + '\')">' + pmEsc(o.label) + '</button>';
+  }).join('');
+}
+
+function slSetYear(yr) {
+  slState.year = yr || String(new Date().getFullYear());
+  slRenderYearBar();
+  slLoad();
+}
+
+function slComputeSummaryFallback(records, quotas, year) {
+  var q = quotas || { CL: 12, EL: 15, ML: 20, HPL: 20 };
+  var clQ = Number(q.CL) || 12, elQ = Number(q.EL) || 15, mlQ = Number(q.ML) || 20, hplQ = Number(q.HPL) || 20;
+  var yr = year && year !== 'ALL' ? String(year).trim() : '';
+  var s = {
+    year: yr || 'ALL',
+    clQuota: clQ, elQuota: elQ, mlQuota: mlQ, hplQuota: hplQ,
+    clUsed: 0, clPending: 0, elUsed: 0, elPending: 0,
+    mlUsed: 0, mlPending: 0, hplUsed: 0, hplPending: 0,
+    dutyUsed: 0, lwpUsed: 0, pendingCount: 0, pendingDays: 0
+  };
+  (records || []).forEach(function(rec) {
+    var fd = String(rec.fromDate || '');
+    if (yr && fd && fd.slice(0, 4) !== yr) return;
+    var st = String(rec.status || 'Pending').trim().toLowerCase();
+    var lt = String(rec.leaveType || 'CL').trim().toUpperCase();
+    var d = parseFloat(rec.days) || 0;
+    if (st === 'pending') {
+      s.pendingCount++;
+      s.pendingDays += d;
+      if (lt === 'CL') s.clPending += d;
+      else if (lt === 'EL') s.elPending += d;
+      else if (lt === 'ML') s.mlPending += d;
+      else if (lt === 'HPL') s.hplPending += d;
+    } else if (st === 'approved') {
+      if (lt === 'CL') s.clUsed += d;
+      else if (lt === 'EL') s.elUsed += d;
+      else if (lt === 'ML') s.mlUsed += d;
+      else if (lt === 'HPL') s.hplUsed += d;
+      else if (lt === 'DUTY') s.dutyUsed += d;
+      else if (lt === 'LWP') s.lwpUsed += d;
+    }
+  });
+  s.clRemaining = Math.max(0, clQ - s.clUsed);
+  s.elRemaining = Math.max(0, elQ - s.elUsed);
+  s.mlRemaining = Math.max(0, mlQ - s.mlUsed);
+  s.hplRemaining = Math.max(0, hplQ - s.hplUsed);
+  return s;
+}
 
 function slSetStatus(msg, type) {
   var el = document.getElementById('sl_status');
@@ -11397,6 +11612,7 @@ function slSetType(lt) {
   document.querySelectorAll('#sl_typeBar .sal-chip').forEach(function(b) {
     b.classList.toggle('active', b.getAttribute('data-lt') === slState.leaveType);
   });
+  slUpdateBalancePreview();
 }
 
 function slCalcDays() {
@@ -11412,6 +11628,7 @@ function slCalcDays() {
       dEl.value = diff;
     }
   }
+  slUpdateBalancePreview();
 }
 
 function slSetHalfDay() {
@@ -11420,6 +11637,42 @@ function slSetHalfDay() {
   var dEl = document.getElementById('sl_days');
   if (fEl && tEl && fEl.value) tEl.value = fEl.value;
   if (dEl) dEl.value = '0.5';
+  slUpdateBalancePreview();
+}
+
+function slUpdateBalancePreview() {
+  var box = document.getElementById('sl_balancePreview');
+  if (!box) return;
+  var lt = String(slState.leaveType || 'CL').toUpperCase();
+  if (['CL', 'EL', 'ML', 'HPL'].indexOf(lt) === -1) {
+    box.style.display = 'none';
+    return;
+  }
+  var days = parseFloat((document.getElementById('sl_days') || {}).value || '0') || 0;
+  var aSel = document.getElementById('sl_applyEmp');
+  var targetSid = (slState.isAdmin && aSel && aSel.value) ? aSel.value : '';
+  var s = null;
+  if (targetSid && slState.employeeBalances.length) {
+    s = slState.employeeBalances.filter(function(b) { return b.shalarthId === targetSid; })[0] || null;
+  }
+  if (!s) s = slState.summary || slComputeSummaryFallback(slState.records, slState.quotas, slState.year);
+  var quota = lt === 'CL' ? (s.clQuota || 12) : (lt === 'EL' ? (s.elQuota || 15) : (lt === 'ML' ? (s.mlQuota || 20) : (s.hplQuota || 20)));
+  var used = lt === 'CL' ? (s.clUsed || 0) : (lt === 'EL' ? (s.elUsed || 0) : (lt === 'ML' ? (s.mlUsed || 0) : (s.hplUsed || 0)));
+  var pending = lt === 'CL' ? (s.clPending || 0) : (lt === 'EL' ? (s.elPending || 0) : (lt === 'ML' ? (s.mlPending || 0) : (s.hplPending || 0)));
+  var rem = Math.max(0, quota - used);
+  var after = rem - pending - days;
+  box.style.display = 'block';
+  if (after < 0) {
+    box.style.background = '#4b1c1c';
+    box.style.border = '1px solid #ff6b6b';
+    box.style.color = '#ffb8b8';
+    box.textContent = '⚠️ ' + lt + ' शिल्लक अपुरी! सध्या शिल्लक: ' + rem + ' दि. (प्रलंबित: ' + pending + ') — या अर्जानंतर शिल्लक: ' + after + ' दि.';
+  } else {
+    box.style.background = '#133a25';
+    box.style.border = '1px solid #48c774';
+    box.style.color = '#b2f7cc';
+    box.textContent = '✅ ' + lt + ' शिल्लक अंदाज: सध्या ' + rem + ' दि. (कोटा: ' + quota + (pending > 0 ? ', प्रलंबित: ' + pending : '') + ') → अर्ज मंजूर झाल्यावर ' + after + ' दि. शिल्लक राहतील.';
+  }
 }
 
 function slSetFilterStatus(st) {
@@ -11473,9 +11726,11 @@ function slInit(force) {
   var tEl = document.getElementById('sl_to');
   if (fEl && !fEl.value) fEl.value = salTodayIso();
   if (tEl && !tEl.value) tEl.value = salTodayIso();
+  slRenderYearBar();
   if (!currentUser) return;
   if (currentUser.offline) {
-    slSetStatus('📴 ऑफलाइन सत्रात रजा नोंदवही लोड करता येत नाही.', 'err');
+    slSetStatus('📴 ऑफलाइन सत्रात जुनी यादी लोड होत नाही — नवीन रजा अर्ज Offline Queue मध्ये ठेवता येतो.', 'err');
+    slUpdateBalancePreview();
     return;
   }
   slState.isAdmin = (normRole(currentUser.role) === 'super' || normRole(currentUser.role) === 'master');
@@ -11506,6 +11761,7 @@ function slLoad() {
     action: 'getStaffLeaves',
     shalarthId: slState.isAdmin ? (slState.filterSid || 'ALL') : '',
     status: slState.filterStatus || 'all',
+    year: slState.year || String(new Date().getFullYear()),
     requesterUser: currentUser.username,
     requesterRole: currentUser.role
   }, function(r) {
@@ -11518,29 +11774,97 @@ function slLoad() {
     slState.isAdmin = !!r.isAdmin;
     slState.selfEmployee = r.selfEmployee || null;
     slState.records = Array.isArray(r.records) ? r.records : [];
-    slState.summary = r.summary || null;
+    slState.quotas = r.quotas || { CL: 12, EL: 15, ML: 20, HPL: 20 };
+    slState.summary = r.summary || slComputeSummaryFallback(slState.records, slState.quotas, slState.year);
+    slState.employeeBalances = Array.isArray(r.employeeBalances) ? r.employeeBalances : [];
     slSetStatus('', '');
     slPopulateAdminEmployees();
     slRender();
   });
 }
 
+function slRenderEmployeeBalances() {
+  var card = document.getElementById('sl_empBalancesCard');
+  var body = document.getElementById('sl_empBalancesBody');
+  var sub = document.getElementById('sl_empBalancesSubtitle');
+  if (!card || !body) return;
+  if (!slState.isAdmin || !slState.employeeBalances.length) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  if (sub) {
+    var yrTxt = slState.year === 'ALL' ? 'सर्व वर्षे' : (slState.year + ' वर्ष');
+    sub.textContent = yrTxt + ' • कोटा: CL ' + (slState.quotas.CL || 12) + ' | EL ' + (slState.quotas.EL || 15) + ' | ML ' + (slState.quotas.ML || 20) + ' | HPL ' + (slState.quotas.HPL || 20);
+  }
+  body.innerHTML = '<table class="sal-f16-print-tbl" style="width:100%;font-size:12px">' +
+    '<thead><tr><th>कर्मचारी</th><th>Shalarth ID</th><th class="amt">CL शिल्लक/वापर</th><th class="amt">EL शिल्लक/वापर</th><th class="amt">ML शिल्लक/वापर</th><th class="amt">HPL शिल्लक</th><th class="amt">प्रलंबित</th></tr></thead>' +
+    '<tbody>' + slState.employeeBalances.map(function(b) {
+      return '<tr>' +
+        '<td><b>' + pmEsc(b.empName || b.shalarthId) + '</b><div style="font-size:10.5px;color:#b8c7dc">' + pmEsc(b.designation || '') + '</div></td>' +
+        '<td>' + pmEsc(b.shalarthId) + '</td>' +
+        '<td class="amt"><b style="color:#7ef7a0">' + pmEsc(b.clRemaining) + '</b> / ' + pmEsc(b.clUsed) + '</td>' +
+        '<td class="amt"><b style="color:#7ec8ff">' + pmEsc(b.elRemaining) + '</b> / ' + pmEsc(b.elUsed) + '</td>' +
+        '<td class="amt"><b style="color:#ffe082">' + pmEsc(b.mlRemaining) + '</b> / ' + pmEsc(b.mlUsed) + '</td>' +
+        '<td class="amt">' + pmEsc(b.hplRemaining) + ' / ' + pmEsc(b.hplUsed) + '</td>' +
+        '<td class="amt">' + (b.pendingCount > 0 ? '<span style="color:#ff9d9d">' + pmEsc(b.pendingCount + ' (' + b.pendingDays + ' दि.)') + '</span>' : '0') + '</td>' +
+      '</tr>';
+    }).join('') + '</tbody></table>';
+}
+
+function slExportBalancePdf() {
+  if (!slState.employeeBalances.length) { alert('⚠️ शिल्लक तक्ता उपलब्ध नाही.'); return; }
+  var yrTxt = slState.year === 'ALL' ? 'All Years' : slState.year;
+  var rowsHtml = slState.employeeBalances.map(function(b, idx) {
+    return '<tr>' +
+      '<td>' + (idx + 1) + '</td>' +
+      '<td>' + pmEsc(b.empName || b.shalarthId) + '</td>' +
+      '<td>' + pmEsc(b.shalarthId) + '</td>' +
+      '<td class="amt">' + pmEsc(b.clRemaining + ' / ' + b.clUsed) + '</td>' +
+      '<td class="amt">' + pmEsc(b.elRemaining + ' / ' + b.elUsed) + '</td>' +
+      '<td class="amt">' + pmEsc(b.mlRemaining + ' / ' + b.mlUsed) + '</td>' +
+      '<td class="amt">' + pmEsc(b.hplRemaining + ' / ' + b.hplUsed) + '</td>' +
+      '<td class="amt">' + pmEsc(b.pendingDays || 0) + '</td>' +
+    '</tr>';
+  }).join('');
+  var html = '<div class="cert-page a4"><div class="sal-doc-frame">' +
+    '<div class="sal-cert-heading" style="margin-top:0">STAFF LEAVE BALANCE SUMMARY (' + pmEsc(yrTxt) + ')</div>' +
+    '<div class="sal-cert-date">S.G.S. High School, Pachora &nbsp;|&nbsp; Quotas: CL ' + (slState.quotas.CL || 12) + ', EL ' + (slState.quotas.EL || 15) + ', ML ' + (slState.quotas.ML || 20) + ', HPL ' + (slState.quotas.HPL || 20) + '</div>' +
+    '<table class="sal-f16-print-tbl">' +
+      '<thead><tr><th>#</th><th>Employee</th><th>Shalarth ID</th><th class="amt">CL Rem/Used</th><th class="amt">EL Rem/Used</th><th class="amt">ML Rem/Used</th><th class="amt">HPL Rem/Used</th><th class="amt">Pending Days</th></tr></thead>' +
+      '<tbody>' + rowsHtml + '</tbody>' +
+    '</table>' +
+    '<div class="sal-cert-foot"><div>Total Staff: ' + slState.employeeBalances.length + '</div><div class="sal-cert-sig">Head Master<br>S.G.S. High School, Pachora</div></div>' +
+  '</div></div>';
+  openCert('👥 Staff Leave Balances', html, 'a4', 'LEAVE_BAL');
+  setTimeout(function() { exportCertAsPDF('Staff_Leave_Balances_' + yrTxt + '.pdf'); }, 220);
+}
+
 function slRender() {
   var sub = document.getElementById('sl_subtitle');
+  var yrTxt = slState.year === 'ALL' ? 'सर्व वर्षे' : (slState.year + ' वर्ष');
   if (sub && slState.selfEmployee) {
-    sub.textContent = (slState.isAdmin ? 'Admin सर्व कर्मचारी नियंत्रण • ' : 'फक्त स्वतःची रजा नोंदवही • ') +
+    sub.textContent = yrTxt + ' • ' + (slState.isAdmin ? 'Admin सर्व कर्मचारी नियंत्रण • ' : 'फक्त स्वतःची रजा नोंदवही • ') +
       (slState.selfEmployee.name || currentUser.username) + ' (' + (slState.selfEmployee.shalarthId || '') + ')';
   }
   var kpi = document.getElementById('sl_kpiGrid');
-  var s = slState.summary || { clUsed: 0, clQuota: 12, elUsed: 0, mlUsed: 0, hplUsed: 0, dutyUsed: 0, lwpUsed: 0, pendingCount: 0, pendingDays: 0 };
-  var clRem = Math.max(0, (s.clQuota || 12) - (s.clUsed || 0));
+  var s = slState.summary || slComputeSummaryFallback(slState.records, slState.quotas, slState.year);
+  var clQ = s.clQuota || 12, elQ = s.elQuota || 15, mlQ = s.mlQuota || 20, hplQ = s.hplQuota || 20;
+  var clRem = s.clRemaining !== undefined ? s.clRemaining : Math.max(0, clQ - (s.clUsed || 0));
+  var elRem = s.elRemaining !== undefined ? s.elRemaining : Math.max(0, elQ - (s.elUsed || 0));
+  var mlRem = s.mlRemaining !== undefined ? s.mlRemaining : Math.max(0, mlQ - (s.mlUsed || 0));
+  var hplRem = s.hplRemaining !== undefined ? s.hplRemaining : Math.max(0, hplQ - (s.hplUsed || 0));
   if (kpi) {
     kpi.innerHTML =
-      '<div class="sal-kpi earn"><span>CL शिल्लक (12 पैकी)</span><b>' + pmEsc(clRem + ' दिवस (वापर: ' + (s.clUsed || 0) + ')') + '</b></div>' +
-      '<div class="sal-kpi"><span>EL / ML / HPL (मंजूर)</span><b>' + pmEsc((s.elUsed || 0) + ' / ' + (s.mlUsed || 0) + ' / ' + (s.hplUsed || 0)) + '</b></div>' +
-      '<div class="sal-kpi"><span>On Duty / LWP</span><b>' + pmEsc((s.dutyUsed || 0) + ' / ' + (s.lwpUsed || 0)) + '</b></div>' +
+      '<div class="sal-kpi earn"><span>CL शिल्लक (' + clQ + ' पैकी)</span><b>' + pmEsc(clRem + ' दि. (वापर: ' + (s.clUsed || 0) + ')') + '</b></div>' +
+      '<div class="sal-kpi earn"><span>EL शिल्लक (' + elQ + ' पैकी)</span><b>' + pmEsc(elRem + ' दि. (वापर: ' + (s.elUsed || 0) + ')') + '</b></div>' +
+      '<div class="sal-kpi"><span>ML शिल्लक (' + mlQ + ' पैकी)</span><b>' + pmEsc(mlRem + ' दि. (वापर: ' + (s.mlUsed || 0) + ')') + '</b></div>' +
+      '<div class="sal-kpi"><span>HPL (' + hplRem + '/' + hplQ + ') | Duty/LWP</span><b>' + pmEsc((s.dutyUsed || 0) + ' / ' + (s.lwpUsed || 0)) + '</b></div>' +
       '<div class="sal-kpi ded"><span>प्रलंबित अर्ज</span><b>' + pmEsc((s.pendingCount || 0) + ' (' + (s.pendingDays || 0) + ' दि.)') + '</b></div>';
   }
+
+  slUpdateBalancePreview();
+  slRenderEmployeeBalances();
 
   var cntLbl = document.getElementById('sl_countLbl');
   if (cntLbl) cntLbl.textContent = '(' + slState.records.length + ')';
@@ -11603,6 +11927,7 @@ function slApply() {
     toDate: toDate,
     days: days,
     reason: reason,
+    empName: (slState.selfEmployee && slState.selfEmployee.name) || currentUser.label || '',
     requesterUser: currentUser.username,
     requesterRole: currentUser.role
   };
@@ -11629,6 +11954,11 @@ function slApply() {
       if (rEl) rEl.value = '';
       slSetStatus(r.message || '✅ रजा अर्ज नोंदवला.', 'ok');
       slLoad();
+    } else if (r && r.status === 'queued') {
+      var rElQ = document.getElementById('sl_reason');
+      if (rElQ) rElQ.value = '';
+      slSetStatus(r.message || '📶 नेट नाही — रजा अर्ज Offline Queue मध्ये जतन केला आहे.', 'ok');
+      slUpdateBalancePreview();
     } else {
       slSetStatus('❌ ' + ((r && r.message) || 'अर्ज नोंदवता आला नाही.'), 'err');
     }
@@ -11732,7 +12062,7 @@ var _photoPrefetchCache = {};
 function saveStudentSyncMeta(ver, serverTimeMs) {
   try {
     localStorage.setItem(SGS_SYNC_META_KEY, JSON.stringify({
-      ver: parseInt(ver, 10) || 0,
+      ver: String(ver || '').trim(),
       serverTimeMs: parseInt(serverTimeMs, 10) || Date.now()
     }));
   } catch (e) {}
@@ -11741,8 +12071,8 @@ function saveStudentSyncMeta(ver, serverTimeMs) {
 function loadStudentSyncMeta() {
   try {
     var raw = localStorage.getItem(SGS_SYNC_META_KEY);
-    return raw ? JSON.parse(raw) : { ver: 0, serverTimeMs: 0 };
-  } catch (e) { return { ver: 0, serverTimeMs: 0 }; }
+    return raw ? JSON.parse(raw) : { ver: '', serverTimeMs: 0 };
+  } catch (e) { return { ver: '', serverTimeMs: 0 }; }
 }
 
 function resolveDriveThumbUrl(photoUrl) {
@@ -11777,43 +12107,88 @@ function syncStudentsDelta(silent, onDone) {
   if (!getUrl() || !currentUser || currentUser.offline) { fin(false); return; }
   var meta = loadStudentSyncMeta();
   if (!studentCache.loaded || !studentCache.data.length || !meta.serverTimeMs) {
-    if (!silent) bulkLoadAll();
-    fin(false);
+    if (!silent) bulkLoadAll(fin);
+    else fin(false);
     return;
   }
   fetchRequest({
     action: 'getStudentsDelta',
     sinceMs: meta.serverTimeMs,
-    sinceVer: meta.ver || 0
+    rosterVer: String(meta.ver || ''),
+    clientCount: studentCache.data.length
   }, function(r) {
     if (!r || r.status !== 'ok') { fin(false); return; }
-    if (r.requiresFullSync) {
-      bulkLoadAll();
-      fin(true);
+    var mode = String(r.mode || '').toLowerCase();
+    if (r.requiresFullSync || mode === 'full') {
+      var fullRows = Array.isArray(r.data) ? r.data : null;
+      if (fullRows) {
+        studentCache.data = fullRows;
+        studentCache.loaded = true;
+        studentCache.loadedAt = new Date();
+        buildCacheIndex();
+        saveCacheToStorage();
+        saveStudentSyncMeta(r.rosterVer || meta.ver, r.serverTimeMs || Date.now());
+        updateCacheStatusBar();
+        prefetchStudentPhotos(fullRows, 40);
+        if (!silent) showCacheToast('✅ ' + fullRows.length + ' विद्यार्थी सर्व्हरशी सिंक झाले!', '#1a4a2a', '#b0ffc8');
+        fin(true, fullRows.length);
+      } else {
+        bulkLoadAll(fin);
+      }
       return;
     }
-    var changed = Array.isArray(r.changed) ? r.changed : [];
-    if (changed.length) {
+    if (mode === 'unchanged') {
+      if (typeof r.totalActive === 'number' && r.totalActive >= 0 && r.totalActive !== studentCache.data.length) {
+        bulkLoadAll(fin);
+        return;
+      }
+      studentCache.loadedAt = new Date();
+      saveCacheToStorage();
+      saveStudentSyncMeta(r.rosterVer || meta.ver, r.serverTimeMs || Date.now());
+      updateCacheStatusBar();
+      if (!silent) showCacheToast('✅ विद्यार्थी डेटा आधीच अद्ययावत आहे! (' + studentCache.data.length + ')', '#1a4a2a', '#b0ffc8');
+      fin(true, 0);
+      return;
+    }
+    var deltaRows = Array.isArray(r.data) ? r.data : (Array.isArray(r.changed) ? r.changed : []);
+    if (deltaRows.length) {
       var byReg = {};
+      var bySid = {};
       studentCache.data.forEach(function(st, idx) {
         if (st.regNo) byReg[String(st.regNo).trim().toLowerCase()] = idx;
+        if (st.studentId) bySid[String(st.studentId).trim().toLowerCase()] = idx;
       });
-      changed.forEach(function(item) {
-        var k = String(item.regNo || '').trim().toLowerCase();
-        if (k && byReg[k] !== undefined) {
-          studentCache.data[byReg[k]] = Object.assign({}, studentCache.data[byReg[k]], item);
+      deltaRows.forEach(function(item) {
+        var rk = String(item.regNo || '').trim().toLowerCase();
+        var sk = String(item.studentId || '').trim().toLowerCase();
+        var pos = (rk && byReg[rk] !== undefined) ? byReg[rk] : ((sk && bySid[sk] !== undefined) ? bySid[sk] : -1);
+        if (pos >= 0) {
+          studentCache.data[pos] = Object.assign({}, studentCache.data[pos], item);
         } else {
+          var newIdx = studentCache.data.length;
           studentCache.data.push(item);
+          if (rk) byReg[rk] = newIdx;
+          if (sk) bySid[sk] = newIdx;
         }
       });
+      if (typeof r.totalActive === 'number' && r.totalActive >= 0 && studentCache.data.length !== r.totalActive) {
+        bulkLoadAll(fin);
+        return;
+      }
       buildCacheIndex();
-      prefetchStudentPhotos(changed, 30);
+      prefetchStudentPhotos(deltaRows, 30);
     }
     studentCache.loadedAt = new Date();
     saveCacheToStorage();
     saveStudentSyncMeta(r.rosterVer || meta.ver, r.serverTimeMs || Date.now());
     updateCacheStatusBar();
-    fin(true, changed.length);
+    if (!silent) {
+      showCacheToast(
+        deltaRows.length ? ('⚡ जलद डेल्टा सिंक: ' + deltaRows.length + ' नोंदी अपडेट!') : ('✅ विद्यार्थी डेटा अद्ययावत आहे (' + studentCache.data.length + ')'),
+        '#1a4a2a', '#b0ffc8'
+      );
+    }
+    fin(true, deltaRows.length);
   });
 }
 

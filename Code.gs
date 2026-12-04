@@ -117,6 +117,21 @@ function doPostCore_(e) {
 }
 
 var SERVER_VERSION = "V19.65";   // V19.58: ॲप (script.js APP_VERSION) शी जुळते का हे क्लायंट ping वरून तपासतो
+function getLiveWebAppUrl_() {
+  try {
+    var propUrl = PropertiesService.getScriptProperties().getProperty("LIVE_WEB_APP_URL");
+    if (propUrl && /^https:\/\/script\.google\.com\/macros\/s\/[^\/]+\/exec/i.test(String(propUrl).trim())) {
+      return String(propUrl).trim();
+    }
+  } catch (e1) {}
+  try {
+    var svcUrl = ScriptApp.getService().getUrl();
+    if (svcUrl && /^https:\/\/script\.google\.com\/macros\/s\/[^\/]+\/exec$/i.test(String(svcUrl).trim())) {
+      return String(svcUrl).trim();
+    }
+  } catch (e2) {}
+  return "";
+}
 function doGetCore_(e) {
   var p = e.parameter || {};
   var cb = p.callback || "";
@@ -132,7 +147,7 @@ function doGetCore_(e) {
   if (p.action === "ping") {
     try {
       var ssName = SpreadsheetApp.getActiveSpreadsheet().getName();
-      return wrap(cb, {status:"ok", message:"Connected! Sheet: " + ssName, version: SERVER_VERSION, acYear: currentAcYear_()});   // V19.65: डॅशबोर्ड बॅजसाठी (संवेदनशील नाही)
+      return wrap(cb, {status:"ok", message:"Connected! Sheet: " + ssName, version: SERVER_VERSION, acYear: currentAcYear_(), webAppUrl: getLiveWebAppUrl_()});   // V19.65: डॅशबोर्ड बॅजसाठी (संवेदनशील नाही)
     } catch(ex) {
       return wrap(cb, {status:"error", message:"Script is deployed but NOT BOUND to a Sheet! Re-deploy from inside the Sheet."});
     }
@@ -4877,6 +4892,7 @@ function doLogin(p, cb) {
     var token = signToken_({u: username, r: user.role, c: user.assignedClass, exp: exp});
     logAudit(username, user.role, "login", "");
     return wrap(cb, {status:"ok", token: token, exp: exp,
+      webAppUrl: getLiveWebAppUrl_(), acYear: currentAcYear_(),
       user: {username: username, role: user.role, label: user.label, assignedClass: user.assignedClass}});
   } catch (err) {
     return wrap(cb, {status:"error", message:err.toString()});
@@ -8365,13 +8381,39 @@ function leaveRowToObj_(r, rowNum) {
   };
 }
 
-function computeLeaveSummary_(records) {
+function getLeaveQuotas_() {
+  var q = { CL: 12, EL: 15, ML: 20, HPL: 20 };
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty("LEAVE_QUOTAS_JSON");
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        ["CL","EL","ML","HPL"].forEach(function(k) {
+          var v = parseInt(parsed[k], 10);
+          if (!isNaN(v) && v > 0) q[k] = v;
+        });
+      }
+    }
+  } catch (e) {}
+  return q;
+}
+
+function computeLeaveSummary_(records, targetYear) {
+  var q = getLeaveQuotas_();
+  var yr = salStr_(targetYear);
+  if (!yr) {
+    try { yr = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy"); } catch (e) { yr = String(new Date().getFullYear()); }
+  }
+  var useAllYears = yr.toUpperCase() === "ALL";
   var used = { CL: 0, EL: 0, ML: 0, HPL: 0, DUTY: 0, LWP: 0 };
+  var pend = { CL: 0, EL: 0, ML: 0, HPL: 0, DUTY: 0, LWP: 0 };
   var pendingDays = 0;
   var pendingCount = 0;
   var approvedCount = 0;
   var rejectedCount = 0;
   (records || []).forEach(function(rec) {
+    var recYear = salStr_(rec.fromDate).slice(0, 4);
+    if (!useAllYears && recYear && recYear !== yr) return;
     var st = (rec.status || "").toLowerCase();
     var tp = (rec.leaveType || "CL").toUpperCase();
     var d = parseFloat(rec.days) || 0;
@@ -8383,14 +8425,28 @@ function computeLeaveSummary_(records) {
     } else {
       pendingCount++;
       pendingDays += d;
+      pend[tp] = (pend[tp] || 0) + d;
     }
   });
+  var clUsed = used.CL || 0, elUsed = used.EL || 0, mlUsed = used.ML || 0, hplUsed = used.HPL || 0;
   return {
-    clUsed: used.CL || 0,
-    clQuota: 12,
-    elUsed: used.EL || 0,
-    mlUsed: used.ML || 0,
-    hplUsed: used.HPL || 0,
+    year: yr,
+    clUsed: clUsed,
+    clPending: pend.CL || 0,
+    clQuota: q.CL,
+    clRemaining: Math.max(0, q.CL - clUsed),
+    elUsed: elUsed,
+    elPending: pend.EL || 0,
+    elQuota: q.EL,
+    elRemaining: Math.max(0, q.EL - elUsed),
+    mlUsed: mlUsed,
+    mlPending: pend.ML || 0,
+    mlQuota: q.ML,
+    mlRemaining: Math.max(0, q.ML - mlUsed),
+    hplUsed: hplUsed,
+    hplPending: pend.HPL || 0,
+    hplQuota: q.HPL,
+    hplRemaining: Math.max(0, q.HPL - hplUsed),
     dutyUsed: used.DUTY || 0,
     lwpUsed: used.LWP || 0,
     pendingCount: pendingCount,
@@ -8420,6 +8476,10 @@ function doGetStaffLeaves(p, cb) {
 
     var filterSid = salStr_(p.shalarthId).toUpperCase();
     var filterStatus = salStr_(p.status).toLowerCase();
+    var summaryYear = salStr_(p.year);
+    if (!summaryYear) {
+      try { summaryYear = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy"); } catch (eY) { summaryYear = String(new Date().getFullYear()); }
+    }
     var reqMob10 = last10Digits_(selfIdentity.mobile);
     var selfSidU = salStr_(selfIdentity.shalarthId).toUpperCase();
 
@@ -8446,19 +8506,52 @@ function doGetStaffLeaves(p, cb) {
 
     // Summary is computed for the active employee (self for non-admin; selected employee or all for admin)
     var sumBase = (!isAdmin || (filterSid && filterSid !== "ALL"))
-      ? filtered
+      ? all.filter(function(rec) {
+          var rSidU = salStr_(rec.shalarthId).toUpperCase();
+          var rMob10 = last10Digits_(rec.mobile);
+          if (isAdmin && filterSid && filterSid !== "ALL") return rSidU === filterSid;
+          return (selfSidU && rSidU === selfSidU) || (reqMob10 && rMob10 && rMob10 === reqMob10);
+        })
       : all.filter(function(rec) {
           var rSidU = salStr_(rec.shalarthId).toUpperCase();
           var rMob10 = last10Digits_(rec.mobile);
           return (selfSidU && rSidU === selfSidU) || (reqMob10 && rMob10 && rMob10 === reqMob10);
         });
 
+    var employeeBalances = [];
+    if (isAdmin) {
+      var empMap = {};
+      all.forEach(function(rec) {
+        var key = salStr_(rec.shalarthId || rec.empName).toUpperCase();
+        if (!key) return;
+        if (!empMap[key]) {
+          empMap[key] = { shalarthId: rec.shalarthId || key, empName: rec.empName || rec.shalarthId || key, designation: rec.designation || "", recs: [] };
+        }
+        empMap[key].recs.push(rec);
+      });
+      employeeBalances = Object.keys(empMap).map(function(k) {
+        var eObj = empMap[k];
+        var es = computeLeaveSummary_(eObj.recs, summaryYear);
+        return {
+          shalarthId: eObj.shalarthId,
+          empName: eObj.empName,
+          designation: eObj.designation,
+          clUsed: es.clUsed, clQuota: es.clQuota, clRemaining: es.clRemaining,
+          elUsed: es.elUsed, elQuota: es.elQuota, elRemaining: es.elRemaining,
+          mlUsed: es.mlUsed, mlQuota: es.mlQuota, mlRemaining: es.mlRemaining,
+          hplUsed: es.hplUsed, hplQuota: es.hplQuota, hplRemaining: es.hplRemaining,
+          pendingCount: es.pendingCount, pendingDays: es.pendingDays
+        };
+      }).sort(function(a, b) { return String(a.empName).localeCompare(String(b.empName)); });
+    }
+
     return wrap(cb, {
       status: "ok",
       isAdmin: isAdmin,
       selfEmployee: selfIdentity,
       records: filtered,
-      summary: computeLeaveSummary_(sumBase),
+      summary: computeLeaveSummary_(sumBase, summaryYear),
+      employeeBalances: employeeBalances,
       schoolPendingCount: isAdmin ? all.filter(function(x) { return (x.status || "Pending").toLowerCase() === "pending"; }).length : undefined
     });
   } catch (err) {

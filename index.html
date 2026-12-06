@@ -1355,7 +1355,7 @@
     <div class="profile-hero">
       <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
         <div class="profile-photo-wrap" id="prof_photoWrap"><span class="ph-placeholder">👤</span></div>
-        <div id="prof_photoEditBtns" class="edit-only" style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center">
+        <div id="prof_photoEditBtns" style="display:none;gap:5px;flex-wrap:wrap;justify-content:center">
           <button type="button" class="btn btn-green btn-sm" style="padding:3px 8px;font-size:11px" onclick="openPhotoCaptureModal('profile')">📷 कॅमेरा</button>
           <button type="button" class="btn btn-blue btn-sm" style="padding:3px 8px;font-size:11px" onclick="triggerCropFilePicker('profile')">🖼️ गॅलरी</button>
         </div>
@@ -1367,6 +1367,7 @@
         <div class="profile-contact-row" id="prof_contactRow"></div>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-gold btn-sm" onclick="openSingleIdCardFromProfile()">🪪 ID Card Print / PDF</button>
+          <button type="button" class="btn btn-blue btn-sm" id="prof_editContactBtn" style="display:none" onclick="openPersonalContactModal()">✏️ फोटो / पत्ता / मोबाईल बदला</button>
         </div>
       </div>
     </div>
@@ -2155,6 +2156,23 @@
     </div>
   </div>
 
+  <div class="card" style="margin-bottom:16px;border:2px solid #2b8a6e">
+    <div class="card-header">
+      <div><h2>🩺 सिस्टम हेल्थ, कॅशे व सिंक डायग्नोस्टिक्स</h2><p>सर्व्हर Ping वेग, Gzip कॅशे स्थिती, IndexedDB/PWA ऑफलाईन स्टोरेज व सिंक तपासणी</p></div>
+      <button type="button" class="btn btn-blue btn-sm" onclick="saLoadDiagnostics()">🔄 हेल्थ तपासा</button>
+    </div>
+    <div class="card-body">
+      <div id="sa_diagInfo" style="font-size:13px;line-height:1.6">⏳ तपासणी होत आहे...</div>
+      <div class="frow" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button type="button" class="btn btn-gold btn-sm" onclick="saClearServerCaches()">⚡ सर्व्हर Gzip कॅशे रिफ्रेश</button>
+        <button type="button" class="btn btn-orange btn-sm" onclick="saClearLocalCaches()">🗑️ लोकल कॅशे (IndexedDB/SWR) साफ</button>
+        <button type="button" class="btn btn-green btn-sm" onclick="saTestPingPost()">🧪 Ping व सिंक चाचणी</button>
+      </div>
+      <div id="sa_diagStatus" style="font-size:12.5px;margin-top:8px;color:#cfe0ff"></div>
+      <div id="sa_diagPerf" style="overflow-x:auto;margin-top:10px"></div>
+    </div>
+  </div>
+
   <div class="card" style="margin-bottom:16px">
     <div class="card-header"><div><h2>💰 शाळा-व्यापी फी थकबाकी यादी</h2><p>सर्वाधिक थकबाकी असलेले विद्यार्थी प्रथम — संपूर्ण शाळेचे; Excel / PDF Export</p></div></div>
     <div class="card-body">
@@ -2470,13 +2488,14 @@
       <div class="fg" style="min-width:200px;flex:1"><label>शोधा (नाव / Reg No / PEN)</label><input id="tch_rosterSearch" placeholder="नाव / Reg / PEN टाइप करा..." oninput="tchRenderRoster()"></div>
       <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold btn-sm" onclick="openTeacherRosterIdCards()">🪪 वर्ग ID Cards (Print / PDF)</button></div>
     </div>
+    <div id="tch_rosterFilterBar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
     <div style="overflow-x:auto">
       <table class="hist-table">
         <thead><tr><th>Roll</th><th>नाव</th><th>PEN ID</th><th>लिंग</th><th>DOB</th><th>WhatsApp / Alternate Mobile</th><th>कृती</th></tr></thead>
         <tbody id="tch_rosterTbody"><tr><td colspan="7">⏳ Load होत आहे...</td></tr></tbody>
       </table>
     </div>
-    <p style="font-size:11.5px;opacity:.7;margin-top:8px">ℹ️ WhatsApp Mobile No. व Alternate Mobile No. नोंदवण्यासाठी "विद्यार्थी माहिती नोंदणी" page वापरा — ती संपूर्ण Student Profile सोबत जोडलेली राहतील.</p>
+    <p style="font-size:11.5px;opacity:.7;margin-top:8px">ℹ️ वर्गशिक्षक "✏️ संपर्क/फोटो" बटणावरून स्वतःच्या वर्गातील विद्यार्थ्यांचा फोटो, पत्ता व मोबाईल क्रमांक अद्ययावत करू शकतात.</p>
   </div>
 
   <!-- ✅ ATTENDANCE -->
@@ -2504,6 +2523,17 @@
       <button type="button" class="btn btn-gold" onclick="tchSaveAttendance()">💾 Attendance Save करा</button>
       <span id="tch_attStatus" style="font-size:12.5px;color:#7ef7a0"></span>
       <span id="tch_attSyncBadge" style="display:none;font-size:11.5px;padding:3px 9px;border-radius:12px;background:rgba(50,120,220,.25);color:#9cd0ff;border:1px solid rgba(156,208,255,.35)">⏳ सर्व्हरशी Sync सुरू...</span>
+    </div>
+
+    <div class="card" id="tch_mdmCard" style="margin-top:14px">
+      <div class="card-header" style="flex-wrap:wrap;gap:8px">
+        <div>🍲 शालेय पोषण आहार (MDM) व दैनंदिन पटसंख्या गोषवारा</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-blue btn-sm" onclick="tchCopyMdmSummary()">📋 कॉपी करा</button>
+          <button type="button" class="btn btn-green btn-sm" onclick="tchShareMdmWhatsApp()">💬 WhatsApp शेअर</button>
+        </div>
+      </div>
+      <div class="card-body" id="tch_mdmBody" style="font-size:13px">⏳ विद्यार्थी यादी Load होत आहे...</div>
     </div>
 
     <div class="card" style="margin-top:20px">
@@ -3721,6 +3751,57 @@ function getPhotoUrlByRegNo(regNo) {
           <a id="attWaSmsLink" href="#" class="btn btn-blue btn-sm" style="text-decoration:none;display:none" onclick="tchGuidedWaMarkSent()">💬 SMS</a>
         </div>
         <button type="button" class="btn btn-green" id="attWaSendNextBtn" onclick="tchGuidedWaSend()">🟢 WhatsApp पाठवा व पुढे</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== STUDENT PERSONAL CONTACT / ADDRESS / PHOTO QUICK MODAL ===== -->
+<div id="personalContactModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closePersonalContactModal()">
+  <div class="mc-box" style="max-width:520px" role="dialog" aria-modal="true">
+    <div class="mc-head">
+      <div>
+        <h3 id="pcModalTitle">✏️ संपर्क, पत्ता व फोटो बदला</h3>
+        <div class="mc-sub" id="pcModalSub">—</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closePersonalContactModal()">✕ बंद करा</button>
+    </div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:10px;max-height:80vh;overflow-y:auto">
+      <div style="font-size:11.5px;color:#b8d0f0;background:rgba(255,255,255,.06);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.12)">
+        ℹ️ वर्गशिक्षक विद्यार्थ्यांचा फक्त <b>फोटो, पत्ता, मोबाईल क्र. व WhatsApp क्र.</b> बदलू शकतात; इतर शैक्षणिक नोंदी सुरक्षित (Read-only) राहतात.
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <div id="pcModalPhotoWrap" class="profile-photo-wrap" style="width:76px;height:90px;flex:0 0 auto"><span class="ph-placeholder">👤</span></div>
+        <div style="flex:1;min-width:180px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-green btn-sm" onclick="openPhotoCaptureModal('personal')">📷 कॅमेरा फोटो</button>
+            <button type="button" class="btn btn-blue btn-sm" onclick="triggerCropFilePicker('personal')">🖼️ गॅलरी फोटो</button>
+          </div>
+          <div id="pcModalPhotoStatus" style="font-size:11.5px;color:#cfe0ff"></div>
+        </div>
+      </div>
+      <div class="frow" style="gap:8px;flex-wrap:wrap">
+        <div class="fg" style="flex:1;min-width:180px">
+          <label>📱 WhatsApp मोबाईल क्र.</label>
+          <input id="pc_whatsapp" type="tel" maxlength="15" placeholder="उदा. 9876543210">
+        </div>
+        <div class="fg" style="flex:1;min-width:180px">
+          <label>📞 संपर्क मोबाईल क्र. (Contact)</label>
+          <input id="pc_contact" type="tel" maxlength="15" placeholder="उदा. 9876543210">
+        </div>
+      </div>
+      <div class="fg">
+        <label>📲 पर्यायी मोबाईल क्र. (Alternate)</label>
+        <input id="pc_alt" type="tel" maxlength="15" placeholder="पर्यायी मोबाईल नंबर">
+      </div>
+      <div class="fg">
+        <label>🏠 संपूर्ण पत्ता (Address)</label>
+        <textarea id="pc_address" rows="3" maxlength="400" placeholder="गावाचे नाव / गल्ली / तालुका / पिनकोड..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(10,20,40,.65);color:#fff;font-family:inherit;font-size:13px"></textarea>
+      </div>
+      <div id="pcModalStatus" style="font-size:12.5px;min-height:18px;color:#ffe07a"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+        <button type="button" class="btn btn-gray btn-sm" onclick="closePersonalContactModal()">रद्द करा</button>
+        <button type="button" class="btn btn-green" id="pcModalSaveBtn" onclick="savePersonalContactModal()">💾 संपर्क व पत्ता जतन करा</button>
       </div>
     </div>
   </div>

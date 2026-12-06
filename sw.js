@@ -1,43 +1,87 @@
-// SGS School Management System — Service Worker (V19.65)
-// धोरण: नेटवर्क आधी, नेट नसल्यास Cache. त्यामुळे नवीन आवृत्ती Deploy केल्यावर जुना कोड अडकून राहत नाही.
-// Apps Script (script.google.com), Google Drive फोटो व googleusercontent कधीही Cache केले जात नाहीत.
-const VERSION = 'sgs-v19.65-1';
-const SHELL = ['./', './index.html', './style.css', './script.js', './manifest.json', './icon-192.png', './icon-512.png'];
-const NEVER_CACHE = /(^|\.)(script|drive|docs)\.google\.com$|googleusercontent\.com$/;
-const CACHEABLE_CDN = /cdnjs\.cloudflare\.com$|cdn\.jsdelivr\.net$|fonts\.googleapis\.com$|fonts\.gstatic\.com$/;
+// SGS School Management System — Offline PWA App Shell Service Worker (V19.65)
+const CACHE_NAME = 'sgs-school-shell-v19.65';
+const CORE_SHELL_URLS = [
+  './',
+  './index.html',
+  './script.js',
+  './style.css',
+  './manifest.json'
+];
+const OPTIONAL_SHELL_URLS = [
+  './icon-192.png',
+  './icon-512.png'
+];
 
-self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(VERSION).then(function (c) {
-    return Promise.all(SHELL.map(function (u) { return c.add(u).catch(function () {}); }));
-  }).then(function () { return self.skipWaiting(); }));
+self.addEventListener('install', function (event) {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(function (cache) {
+      return cache.addAll(CORE_SHELL_URLS).then(function () {
+        return Promise.all(
+          OPTIONAL_SHELL_URLS.map(function (u) {
+            return fetch(u).then(function (resp) {
+              if (resp && resp.ok) return cache.put(u, resp);
+            }).catch(function () {});
+          })
+        );
+      });
+    }).then(function () {
+      return self.skipWaiting();
+    })
+  );
 });
 
-self.addEventListener('activate', function (e) {
-  e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(
+        keys.map(function (k) {
+          if (k.indexOf('sgs-school-shell-') === 0 && k !== CACHE_NAME) {
+            return caches.delete(k);
+          }
+        })
+      );
+    }).then(function () {
+      return self.clients.claim();
+    })
+  );
 });
 
-self.addEventListener('fetch', function (e) {
-  var req = e.request;
-  if (req.method !== 'GET') return;
-  var url = new URL(req.url);
-  if (NEVER_CACHE.test(url.hostname)) return;
-  var sameOrigin = url.origin === self.location.origin;
-  if (!sameOrigin && !CACHEABLE_CDN.test(url.hostname)) return;
-  e.respondWith(
-    fetch(req).then(function (res) {
-      if (res && (res.ok || res.type === 'opaque')) {
-        var copy = res.clone();
-        caches.open(VERSION).then(function (c) { c.put(req, copy); }).catch(function () {});
+self.addEventListener('fetch', function (event) {
+  var req = event.request;
+  if (!req || req.method !== 'GET') return;
+
+  var url;
+  try { url = new URL(req.url); } catch (e) { return; }
+
+  // Never intercept Google Apps Script API, Firebase, or cross-origin dynamic endpoints
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Same-origin App Shell: Network-First so code updates apply immediately, falling back to cache offline
+  event.respondWith(
+    fetch(req).then(function (networkResp) {
+      if (networkResp && networkResp.ok && networkResp.type === 'basic') {
+        var copy = networkResp.clone();
+        caches.open(CACHE_NAME).then(function (cache) {
+          cache.put(req, copy);
+        }).catch(function () {});
       }
-      return res;
+      return networkResp;
     }).catch(function () {
-      return caches.match(req).then(function (hit) {
-        if (hit) return hit;
-        if (req.mode === 'navigate') return caches.match('./index.html');
-        return Response.error();
+      return caches.match(req).then(function (cached) {
+        if (cached) return cached;
+        if (req.mode === 'navigate') {
+          return caches.match('./index.html');
+        }
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
       });
     })
   );
+});
+
+self.addEventListener('message', function (event) {
+  if (event && event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });

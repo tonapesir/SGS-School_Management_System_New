@@ -147,13 +147,31 @@ function doGetCore_(e) {
   if (p.action === "ping") {
     try {
       var ssName = SpreadsheetApp.getActiveSpreadsheet().getName();
-      return wrap(cb, {status:"ok", message:"Connected! Sheet: " + ssName, version: SERVER_VERSION, acYear: currentAcYear_(), webAppUrl: getLiveWebAppUrl_()});   // V19.65: डॅशबोर्ड बॅजसाठी (संवेदनशील नाही)
+      var rVerPing = deltaVer_();
+      var warmCache = false;
+      try { warmCache = !!CacheService.getScriptCache().get("students_all_" + rVerPing + "#n"); } catch (eWc) {}
+      return wrap(cb, {
+        status:"ok",
+        message:"Connected! Sheet: " + ssName,
+        version: SERVER_VERSION,
+        acYear: currentAcYear_(),
+        webAppUrl: getLiveWebAppUrl_(),
+        serverTimeMs: Date.now(),
+        rosterVer: rVerPing,
+        studentsCacheWarm: warmCache
+      });
     } catch(ex) {
       return wrap(cb, {status:"error", message:"Script is deployed but NOT BOUND to a Sheet! Re-deploy from inside the Sheet."});
     }
   }
   if (p.action === "getAll") {
     return doGetAllAction(p, cb);
+  }
+  if (p.action === "checkReqStatus") {
+    return doCheckReqStatus(p, cb);
+  }
+  if (p.action === "getSystemDiagnostics") {
+    return doGetSystemDiagnostics(p, cb);
   }
   if (p.action === "getStudentsDelta") {
     return doGetStudentsDelta(p, cb);
@@ -361,7 +379,7 @@ function doGetCore_(e) {
       p.action === "applyStaffLeave" || p.action === "reviewStaffLeave" || p.action === "deleteStaffLeave" ||
       p.action === "saveLcRequest" || p.action === "reviewLcRequest" || p.action === "issueLcFromRequest" ||
       p.action === "provisionStaffUsers" || p.action === "enableAuthEnforcement" || p.action === "disableAuthEnforcement" ||
-      p.action === "hashAllPasswords" || p.action === "revokeAllSessions") {
+      p.action === "hashAllPasswords" || p.action === "revokeAllSessions" || p.action === "clearServerCaches") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -401,6 +419,10 @@ function handleAction(d, cb) {
     }
 
     if (action === "save" || action === "update" || action === "upsert") {
+      var stRole = normRole_(d.requesterRole);
+      if (stRole && stRole !== "super" && stRole !== "master" && stRole !== "cert" && stRole !== "deo") {
+        return wrap(cb, {status:"error", code:"forbidden", message:"संपूर्ण विद्यार्थी नोंद बदलण्याचा अधिकार नाही. वर्गशिक्षक फक्त फोटो, पत्ता व मोबाईल क्रमांक अद्ययावत करू शकतात."});
+      }
       d.acYear = currentAcYear_();   // V19.65: Students चा column B (शैक्षणिक वर्ष) नेहमी चालू शैक्षणिक वर्ष — बदल असल्यास बदलांच्या इतिहासात (AcYear) नोंदतो
       var sh = getOrCreateSheet("Students", MAIN_HEADERS);
       var rowToWrite = 0;
@@ -556,6 +578,8 @@ function handleAction(d, cb) {
       result = doHashAllPasswordsApi(d);
     } else if (action === "revokeAllSessions") {
       result = doRevokeAllSessionsApi(d);
+    } else if (action === "clearServerCaches") {
+      result = doClearServerCaches(d);
     } else {
       return wrap(cb, {status:"error", message:"Unknown action: "+action});
     }
@@ -3088,21 +3112,124 @@ function doGetStatsReport(p, cb) {
   }
 }
 
-// ----- विद्यार्थ्याचे WhatsApp Mobile + इतर Mobile (Class Teacher entry) -----
+function assertTeacherStudentClassAccess_(p, regNo, studentId) {
+  var role = normRole_(p && p.requesterRole);
+  if (role !== "teacher") return null;
+  var tCls = String((p && p._tClass) || (((p && p.teacherIyatta) || "") + "|" + ((p && p.teacherTukdi) || ""))).trim();
+  var cp = tCls.split("|");
+  var tIy = (cp[0] || "").trim();
+  var tTuk = (cp[1] || "").trim();
+  if (!tIy) {
+    return "वर्गशिक्षकाचा वर्ग नेमलेला नसल्याने ही माहिती बदलता येत नाही.";
+  }
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
+  if (!sh || sh.getLastRow() < 2) {
+    return "Students यादी उपलब्ध नाही.";
+  }
+  var row = findRowByKey(sh, 3, regNo) || findRowByKey(sh, 4, studentId);
+  if (!row) {
+    return "विद्यार्थी सापडला नाही (Reg No: " + (regNo || studentId || "—") + ").";
+  }
+  var rowIy = String(sh.getRange(row, 7).getValue() || "").trim();
+  var rowTuk = String(sh.getRange(row, 8).getValue() || "").trim();
+  if (rowIy.toLowerCase() !== tIy.toLowerCase() || (tTuk && rowTuk.toLowerCase() !== tTuk.toLowerCase())) {
+    return "वर्गशिक्षक फक्त स्वतःच्या वर्गातील (" + tIy + (tTuk ? " " + tTuk : "") + ") विद्यार्थ्यांचाच फोटो, पत्ता व मोबाईल क्रमांक बदलू शकतात.";
+  }
+  return null;
+}
+
+function canEditPersonalInfoRole_(r) {
+  var k = normRole_(r);
+  return k === "super" || k === "master" || k === "cert" || k === "deo" || k === "teacher";
+}
+
+function sanitizeContactPhone_(v) {
+  return String(v === null || v === undefined ? "" : v).replace(/[^0-9+\-\s]/g, "").trim().slice(0, 20);
+}
+
+function sanitizeContactAddress_(v) {
+  var s = String(v === null || v === undefined ? "" : v).trim();
+  if (/^[=+\-@]/.test(s)) s = " " + s;
+  return s.slice(0, 400);
+}
+
+// ----- विद्यार्थ्याचा पत्ता + संपर्क क्रमांक + WhatsApp + पर्यायी मोबाईल अद्ययावत (वर्गशिक्षक / Admin / DEO) -----
 function doSaveStudentContact(d) {
   try {
-    var sh = getOrCreateSheet("StudentContacts", CONTACTS_HEADERS);
-    var rowToWrite = findRowByKey(sh, 2, d.regNo);
-    var oldC = null;
-    if (rowToWrite) { try { oldC = sh.getRange(rowToWrite, 1, 1, CONTACTS_HEADERS.length).getValues()[0]; } catch (eOc) {} }   // V19.61: Audit साठी
-    var row = [new Date().toLocaleString("en-IN"), d.regNo||"", d.studentId||"", d.fullName||"",
-      d.iyatta||"", d.tukdi||"", d.whatsappMobile||"", d.otherMobile||"", d.updatedBy||""];
-    var res = writeRow(sh, rowToWrite, row);
-    res.ref = d.fullName||d.regNo||"";
-    res.auditChanges = [   // V19.61: फोन क्रमांक पूर्ण (मास्क नाही)
-      {reg: d.regNo, field: "WhatsApp Mobile No", old: oldC ? oldC[6] : "", nw: row[6]},
-      {reg: d.regNo, field: "Alternate Mobile No", old: oldC ? oldC[7] : "", nw: row[7]}];
-    return res;
+    var role = normRole_(d.requesterRole);
+    if (role && !canEditPersonalInfoRole_(role)) {
+      return {status:"error", code:"forbidden", message:"ही वैयक्तिक माहिती बदलण्याचा अधिकार नाही."};
+    }
+    var regKey = String(d.regNo || "").trim();
+    var stuIdKey = String(d.studentId || "").trim();
+    if (!regKey && !stuIdKey) {
+      return {status:"error", message:"विद्यार्थ्याचा Reg No किंवा Student ID आवश्यक आहे."};
+    }
+    var accessErr = assertTeacherStudentClassAccess_(d, regKey, stuIdKey);
+    if (accessErr) return {status:"error", code:"forbidden", message: accessErr};
+
+    var shStu = getOrCreateSheet("Students", MAIN_HEADERS);
+    var stuRow = findRowByKey(shStu, 3, regKey) || findRowByKey(shStu, 4, stuIdKey);
+    if (!stuRow) {
+      return {status:"error", message:"Students यादीत हा विद्यार्थी सापडला नाही."};
+    }
+
+    var oldVals = shStu.getRange(stuRow, 1, 1, MAIN_HEADERS.length).getValues()[0];
+    var realReg = String(oldVals[2] || regKey).trim();
+    var realStuId = String(oldVals[3] || stuIdKey).trim();
+    var realName = String(oldVals[10] || d.fullName || "").trim();
+    var realIy = String(oldVals[6] || d.iyatta || "").trim();
+    var realTuk = String(oldVals[7] || d.tukdi || "").trim();
+
+    var hasContact = d.contact !== undefined;
+    var hasAddress = d.address !== undefined;
+    var hasWa = d.whatsappMobile !== undefined;
+    var hasAlt = (d.alternateMobile !== undefined || d.otherMobile !== undefined);
+
+    var newContact = hasContact ? sanitizeContactPhone_(d.contact) : String(oldVals[24] || "").trim();
+    var newAddress = hasAddress ? sanitizeContactAddress_(d.address) : String(oldVals[25] || "").trim();
+    var newWa = hasWa ? sanitizeContactPhone_(d.whatsappMobile) : String(oldVals[27] || "").trim();
+    var rawAlt = d.alternateMobile !== undefined ? d.alternateMobile : d.otherMobile;
+    var newAlt = hasAlt ? sanitizeContactPhone_(rawAlt) : String(oldVals[28] || "").trim();
+
+    if (hasContact) shStu.getRange(stuRow, 25).setValue(newContact);
+    if (hasAddress) shStu.getRange(stuRow, 26).setValue(newAddress);
+    if (hasWa) shStu.getRange(stuRow, 28).setValue(newWa);
+    if (hasAlt) shStu.getRange(stuRow, 29).setValue(newAlt);
+
+    // StudentContacts नोंदवहीतही अद्ययावत ठेवा
+    var shC = getOrCreateSheet("StudentContacts", CONTACTS_HEADERS);
+    var rowC = findRowByKey(shC, 2, realReg);
+    var cRow = [
+      istTimestamp_(), realReg, realStuId, realName,
+      realIy, realTuk, newWa, (newAlt || newContact),
+      d.requesterUser || d.updatedBy || ""
+    ];
+    writeRow(shC, rowC, cRow);
+
+    SpreadsheetApp.flush();
+    recordStudentDelta_([realReg]);
+
+    var auditChanges = [];
+    if (hasContact) auditChanges.push({reg: realReg, field: "Contact", old: oldVals[24] || "", nw: newContact});
+    if (hasAddress) auditChanges.push({reg: realReg, field: "Address", old: oldVals[25] || "", nw: newAddress});
+    if (hasWa) auditChanges.push({reg: realReg, field: "WhatsApp Mobile No", old: oldVals[27] || "", nw: newWa});
+    if (hasAlt) auditChanges.push({reg: realReg, field: "Alternate Mobile No", old: oldVals[28] || "", nw: newAlt});
+
+    return {
+      rowIndex: stuRow,
+      mode: "updated",
+      ref: realName || realReg,
+      message: "✅ विद्यार्थ्याची वैयक्तिक संपर्क व पत्ता माहिती अद्ययावत झाली!",
+      auditChanges: auditChanges,
+      extra: {
+        regNo: realReg,
+        contact: newContact,
+        address: newAddress,
+        whatsappMobile: newWa,
+        alternateMobile: newAlt
+      }
+    };
   } catch(err) {
     return {status:"error", message:err.toString()};
   }
@@ -3380,31 +3507,169 @@ function wrap(cb, obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function buildAllStudentsPayload_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
+  if (!sh || sh.getLastRow() < 2) return [];
+  var rows = sh.getRange(2, 1, sh.getLastRow()-1, 31).getValues();
+  var all = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r[10] && !r[2]) continue; // रिकामी row वगळा
+    all.push({
+      _rowIndex: i + 2,
+      acYear:r[1], regNo:r[2], studentId:r[3], bookNo:r[4], aadhar:r[5],
+      iyatta:r[6], tukdi:r[7], pen:r[8], rollNo:r[9],
+      firstName:r[10], motherName:r[11], gender:r[12],
+      religion:r[13], caste:r[14], subcaste:r[15], dob:fmt(r[16]), dobWords:r[17],
+      nationality:r[18], motherTongue:r[19], birthVillage:r[20],
+      prevSchool:r[21], admissionDate:fmt(r[22]), admissionClass:r[23],
+      contact:r[24], address:r[25], photoUrl:r[26],
+      whatsappMobile:r[27]||"", alternateMobile:r[28]||"",
+      category:r[29]||"", minority:r[30]||""
+    });
+  }
+  return all;
+}
+
 function doGetAllAction(p, cb) {
   try {
-    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
-    if (!sh || sh.getLastRow() < 2) return wrap(cb, {status:"ok", data:[]});
-    var rows = sh.getRange(2, 1, sh.getLastRow()-1, 31).getValues();
-    var all = [];
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i];
-      if (!r[10] && !r[2]) continue; // रिकामी row वगळा
-      all.push({
-        _rowIndex: i + 2,
-        acYear:r[1], regNo:r[2], studentId:r[3], bookNo:r[4], aadhar:r[5],
-        iyatta:r[6], tukdi:r[7], pen:r[8], rollNo:r[9],
-        firstName:r[10], motherName:r[11], gender:r[12],
-        religion:r[13], caste:r[14], subcaste:r[15], dob:fmt(r[16]), dobWords:r[17],
-        nationality:r[18], motherTongue:r[19], birthVillage:r[20],
-        prevSchool:r[21], admissionDate:fmt(r[22]), admissionClass:r[23],
-        contact:r[24], address:r[25], photoUrl:r[26],
-        whatsappMobile:r[27]||"", alternateMobile:r[28]||"",
-        category:r[29]||"", minority:r[30]||""
-      });
+    var rVer = deltaVer_();
+    var cacheKey = "students_all_" + rVer;
+    if (String(p.nocache || "") !== "1") {
+      var cachedRaw = cacheGetGz_(cacheKey);
+      if (cachedRaw) {
+        try {
+          var cachedArr = JSON.parse(cachedRaw);
+          if (Array.isArray(cachedArr)) {
+            return wrap(cb, {
+              status:"ok",
+              data:cachedArr,
+              rosterVer: rVer,
+              serverTimeMs: Date.now(),
+              totalActive: cachedArr.length,
+              cached: true
+            });
+          }
+        } catch (eParse) {}
+      }
     }
-    return wrap(cb, {status:"ok", data:all, rosterVer: deltaVer_(), serverTimeMs: Date.now(), totalActive: all.length});
+    var all = buildAllStudentsPayload_();
+    try { cachePutGz_(cacheKey, JSON.stringify(all), 21600); } catch (eCache) {}
+    return wrap(cb, {status:"ok", data:all, rosterVer: rVer, serverTimeMs: Date.now(), totalActive: all.length, cached: false});
   } catch(err) {
     return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+function doCheckReqStatus(p, cb) {
+  try {
+    var rid = (p.reqId || "").toString().trim();
+    if (!rid) return wrap(cb, {status:"error", message:"reqId आवश्यक आहे."});
+    var raw = CacheService.getScriptCache().get("req_" + rid);
+    if (!raw) return wrap(cb, {status:"ok", found:false, reqId:rid});
+    var parsed = JSON.parse(raw);
+    parsed.duplicate = true;
+    return wrap(cb, {status:"ok", found:true, reqId:rid, result:parsed});
+  } catch (err) {
+    return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+function doGetSystemDiagnostics(p, cb) {
+  try {
+    if (normRole_(p.requesterRole) !== "super") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"अधिकार फक्त Super Master ला आहे."});
+    }
+    var props = PropertiesService.getScriptProperties();
+    var cache = CacheService.getScriptCache();
+    var rVer = deltaVer_();
+    var warmChunks = parseInt(cache.get("students_all_" + rVer + "#n") || "0", 10) || 0;
+    var perfRaw = cache.get("perf_agg");
+    var perfAgg = {};
+    try { perfAgg = perfRaw ? JSON.parse(perfRaw) : {}; } catch (eP) { perfAgg = {}; }
+    var topPerf = [];
+    Object.keys(perfAgg).forEach(function(k) {
+      var a = perfAgg[k];
+      if (!a || !a.n) return;
+      topPerf.push({
+        action: k,
+        count: a.n,
+        avgMs: Math.round(a.sum / a.n),
+        maxMs: a.max || 0,
+        lastMs: a.last || 0,
+        slowCount: a.slow || 0
+      });
+    });
+    topPerf.sort(function(a, b) { return b.avgMs - a.avgMs; });
+
+    var lastBackup = null;
+    try { lastBackup = JSON.parse(props.getProperty("LAST_BACKUP") || "null"); } catch (eB) {}
+    var sheetCount = 0;
+    var totalCells = 0;
+    try {
+      var sheets = SpreadsheetApp.getActiveSpreadsheet().getSheets();
+      sheetCount = sheets.length;
+      for (var i = 0; i < sheets.length; i++) {
+        totalCells += sheets[i].getMaxRows() * sheets[i].getMaxColumns();
+      }
+    } catch (eS) {}
+
+    return wrap(cb, {
+      status: "ok",
+      serverVersion: SERVER_VERSION,
+      acYear: currentAcYear_(),
+      rosterVer: rVer,
+      studentsCacheWarm: warmChunks > 0,
+      studentsCacheChunks: warmChunks,
+      archCacheVer: archCacheVer_(),
+      authEnforced: authEnforced_(),
+      sheetCount: sheetCount,
+      totalCells: totalCells,
+      cellLimit: 10000000,
+      lastBackupTime: (lastBackup && lastBackup.time) ? lastBackup.time : "",
+      lastBackupOk: !!(lastBackup && lastBackup.ok),
+      topPerf: topPerf.slice(0, 8),
+      serverTimeMs: Date.now()
+    });
+  } catch (err) {
+    return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+function doClearServerCaches(d) {
+  if (normRole_(d.requesterRole) !== "super") {
+    return {status:"error", code:"forbidden", message:"अधिकार फक्त Super Master ला आहे."};
+  }
+  try {
+    var cache = CacheService.getScriptCache();
+    var oldVer = deltaVer_();
+    var n = parseInt(cache.get("students_all_" + oldVer + "#n") || "0", 10) || 0;
+    var rmKeys = ["perf_agg", "students_all_" + oldVer + "#n"];
+    for (var i = 0; i < n; i++) rmKeys.push("students_all_" + oldVer + "#" + i);
+    try { cache.removeAll(rmKeys); } catch (eRm) {}
+    invalidateRosterCache_();
+    invalidateDashCache_();
+    var newVer = String(Date.now());
+    PropertiesService.getScriptProperties().setProperty("STUDENTS_DELTA_VER", newVer);
+    var warmed = false;
+    var count = 0;
+    if (String(d.warm || "1") === "1") {
+      var all = buildAllStudentsPayload_();
+      count = all.length;
+      warmed = cachePutGz_("students_all_" + newVer, JSON.stringify(all), 21600);
+    }
+    return {
+      rowIndex: 0,
+      mode: "updated",
+      count: count,
+      ref: "clearServerCaches",
+      extra: { rosterVer: newVer, warmed: warmed, studentCount: count },
+      message: warmed
+        ? ("⚡ सर्व्हर कॅशे साफ करून " + count + " विद्यार्थ्यांचा Gzip कॅशे पुन्हा तयार केला!")
+        : "✅ सर्व्हर कॅशे साफ झाला!"
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
   }
 }
 
@@ -3744,11 +4009,23 @@ function savePhotoData(regNo, photoData, mimeType) {
 }
 
 function handlePhotoUpload(p) {
+  var role = normRole_(p && p.requesterRole);
+  if (role && !canEditPersonalInfoRole_(role)) {
+    return {status:"error", code:"forbidden", message:"फोटो बदलण्याचा अधिकार नाही."};
+  }
+  var accessErr = assertTeacherStudentClassAccess_(p, p.regNo, p.studentId);
+  if (accessErr) return {status:"error", code:"forbidden", message: accessErr};
   return savePhotoData(p.regNo, p.photoData, p.mimeType);
 }
 
 function startPhotoChunkUpload(p) {
   try {
+    var role = normRole_(p && p.requesterRole);
+    if (role && !canEditPersonalInfoRole_(role)) {
+      return {status:"error", code:"forbidden", message:"फोटो बदलण्याचा अधिकार नाही."};
+    }
+    var accessErr = assertTeacherStudentClassAccess_(p, p.regNo, p.studentId);
+    if (accessErr) return {status:"error", code:"forbidden", message: accessErr};
     if (!p.uploadId) return {status:"error", message:"uploadId required"};
     var cache = CacheService.getScriptCache();
     cache.put("photo_" + p.uploadId + "_meta", JSON.stringify({
@@ -3764,6 +4041,10 @@ function startPhotoChunkUpload(p) {
 
 function savePhotoChunk(p) {
   try {
+    var role = normRole_(p && p.requesterRole);
+    if (role && !canEditPersonalInfoRole_(role)) {
+      return {status:"error", code:"forbidden", message:"फोटो बदलण्याचा अधिकार नाही."};
+    }
     if (!p.uploadId) return {status:"error", message:"uploadId required"};
     if (p.idx === undefined) return {status:"error", message:"idx required"};
     if (p.chunk === undefined) return {status:"error", message:"chunk required"};
@@ -3776,6 +4057,12 @@ function savePhotoChunk(p) {
 
 function finishPhotoChunkUpload(p) {
   try {
+    var role = normRole_(p && p.requesterRole);
+    if (role && !canEditPersonalInfoRole_(role)) {
+      return {status:"error", code:"forbidden", message:"फोटो बदलण्याचा अधिकार नाही."};
+    }
+    var accessErr = assertTeacherStudentClassAccess_(p, p.regNo, p.studentId);
+    if (accessErr) return {status:"error", code:"forbidden", message: accessErr};
     var uploadId = p.uploadId || "";
     var count = parseInt(p.count || "0", 10);
     if (!uploadId) return {status:"error", message:"uploadId required"};
@@ -4773,9 +5060,9 @@ function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
 var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1};   // V19.54: getFees/getTransport जोडले — शिक्षक वर्ग-यादी मोडमध्ये दुसऱ्या वर्गाची/संपूर्ण शाळेची फी मागवू शकत नाही
 // Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला, स्वतःची रजा नोंदवही
-var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1};   // V19.61: logClientErrors — सर्व भूमिका (Token सह)
+var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1, checkReqStatus:1};   // V19.61: logClientErrors — सर्व भूमिका (Token सह)
 // Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16, स्वतःची रजा नोंदवही आणि स्वतःचा Password बदलू शकतो
-var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, changePassword:1, logClientErrors:1};
+var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, changePassword:1, logClientErrors:1, checkReqStatus:1};
 var _authSecretMem = null;
 
 function authSecret_() {

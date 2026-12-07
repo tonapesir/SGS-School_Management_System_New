@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzdZ4ebue3bviibvfD_XfaR2E6WZ1Dk8S-775FZhdWJIucQicPe-jcPm3BZhsOZlZcGLw/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwqVG7uVMKmk0rN4scHVjed04yKYhztROAOqA7XEdkWLlUHSVoP87mL3Nce7kgHEnWDvA/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';

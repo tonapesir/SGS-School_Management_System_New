@@ -116,7 +116,60 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V19.65";   // V19.58: ॲप (script.js APP_VERSION) शी जुळते का हे क्लायंट ping वरून तपासतो
+var SERVER_VERSION = "V19.66";   // V19.66: ॲप (script.js APP_VERSION) शी जुळते का हे क्लायंट ping वरून तपासतो
+function getJsonPropMap_(propName) {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty(propName);
+    if (!raw) return {};
+    var parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
+  } catch (e) { return {}; }
+}
+function saveJsonPropMap_(propName, mapObj, maxKeys) {
+  try {
+    var keys = Object.keys(mapObj || {});
+    if (maxKeys && keys.length > maxKeys) {
+      var trimmed = {};
+      keys.slice(keys.length - maxKeys).forEach(function(k) { trimmed[k] = mapObj[k]; });
+      mapObj = trimmed;
+    }
+    PropertiesService.getScriptProperties().setProperty(propName, JSON.stringify(mapObj || {}));
+  } catch (e) {}
+}
+function studentVerKey_(regNo, studentId) {
+  var k = String(regNo || studentId || "").trim().toLowerCase();
+  return k;
+}
+function getStudentEditVerMap_() { return getJsonPropMap_("STUDENT_EDIT_VERS_JSON"); }
+function getStudentEditVer_(regNo, studentId) {
+  var k = studentVerKey_(regNo, studentId);
+  if (!k) return 0;
+  return parseInt(getStudentEditVerMap_()[k] || "0", 10) || 0;
+}
+function bumpStudentEditVer_(regNo, studentId) {
+  var k = studentVerKey_(regNo, studentId);
+  if (!k) return 1;
+  var map = getStudentEditVerMap_();
+  var nxt = (parseInt(map[k] || "0", 10) || 0) + 1;
+  map[k] = nxt;
+  saveJsonPropMap_("STUDENT_EDIT_VERS_JSON", map, 5000);
+  return nxt;
+}
+function attVerKey_(iyatta, tukdi, date) {
+  return String(iyatta || "").trim().toLowerCase() + "|" + String(tukdi || "").trim().toLowerCase() + "|" + String(date || "").trim();
+}
+function getAttEditVer_(iyatta, tukdi, date) {
+  var k = attVerKey_(iyatta, tukdi, date);
+  return parseInt(getJsonPropMap_("ATT_EDIT_VERS_JSON")[k] || "0", 10) || 0;
+}
+function bumpAttEditVer_(iyatta, tukdi, date) {
+  var k = attVerKey_(iyatta, tukdi, date);
+  var map = getJsonPropMap_("ATT_EDIT_VERS_JSON");
+  var nxt = (parseInt(map[k] || "0", 10) || 0) + 1;
+  map[k] = nxt;
+  saveJsonPropMap_("ATT_EDIT_VERS_JSON", map, 3000);
+  return nxt;
+}
 function getLiveWebAppUrl_() {
   try {
     var propUrl = PropertiesService.getScriptProperties().getProperty("LIVE_WEB_APP_URL");
@@ -450,7 +503,22 @@ function handleAction(d, cb) {
         categoryVal||"", minorityVal||""];
       var auditOld = null;                                                          // V19.60: बदलापूर्वीची ओळ (Audit साठी)
       if (rowToWrite) { try { auditOld = sh.getRange(rowToWrite, 1, 1, MAIN_HEADERS.length).getValues()[0]; } catch (eAo) {} }
+      var stVerKey = studentVerKey_(d.regNo || (auditOld && auditOld[2]), d.studentId || (auditOld && auditOld[3]));
+      var expStVer = parseInt(d.expectedEditVer || "0", 10) || 0;
+      if (rowToWrite && expStVer > 0 && String(d.forceOverwrite || "") !== "1") {
+        var curStVer = getStudentEditVer_(stVerKey, "");
+        if (curStVer > expStVer) {
+          return wrap(cb, {
+            status: "error",
+            code: "conflict",
+            currentEditVer: curStVer,
+            message: "⚠️ या विद्यार्थ्याची माहिती दुसऱ्या वापरकर्त्याने नुकतीच बदलली आहे (v" + curStVer + " > तुमची v" + expStVer + "). कृपया ताजी नोंद आणा किंवा Force Save वापरा."
+          });
+        }
+      }
       result = writeRow(sh, rowToWrite, row);
+      var newStVer = bumpStudentEditVer_(stVerKey, "");
+      result.extra = Object.assign({}, result.extra || {}, { editVer: newStVer, regNo: d.regNo || "" });
       var deltaRegs = [d.regNo];
       if (auditOld && auditOld[2]) deltaRegs.push(auditOld[2]);
       recordStudentDelta_(deltaRegs);
@@ -600,6 +668,8 @@ function handleAction(d, cb) {
     logAudit(d.auditUser || d.requesterUser, d.auditRole || d.requesterRole, action, result.serial || d.regNo || d.stxt1 || result.ref || "");
     var okResp = {status:"ok", rowIndex:result.rowIndex||0, action:action, mode:result.mode||"ok", serial:result.serial||"", count:result.count||0,
       message: (result && result.message) ? result.message : "",
+      editVer: (result && result.extra && result.extra.editVer) ? result.extra.editVer : 0,
+      attVer: (result && result.extra && result.extra.attVer) ? result.extra.attVer : 0,
       oldIyatta:result.oldIyatta||"", oldTukdi:result.oldTukdi||"",
       oldTotalFee:result.oldTotalFee||0, newTotalFee:result.newTotalFee||0,
       request: (result && result.extra && result.extra.request) ? result.extra.request : (result && result.request ? result.request : null),
@@ -1367,6 +1437,18 @@ function doSaveAttendance(d) {
     var shName = attMonthSheetName_(date);
     if (!shName) return {status:"error", message:"तारीख चुकीच्या स्वरूपात आहे (YYYY-MM-DD हवी)."};
     lockWaitTimed_(lock, 25000); locked = true;
+    var expAttVer = parseInt(d.expectedAttVer || "0", 10) || 0;
+    if (expAttVer > 0 && String(d.forceOverwrite || "") !== "1") {
+      var curAttVer = getAttEditVer_(iyatta, tukdi, date);
+      if (curAttVer > expAttVer) {
+        return {
+          status: "error",
+          code: "conflict",
+          currentAttVer: curAttVer,
+          message: "⚠️ या वर्गाची हजेरी दुसऱ्या डिव्हाइसवरून नुकतीच अद्ययावत झाली आहे (v" + curAttVer + " > तुमची v" + expAttVer + "). कृपया ताजी हजेरी आणा किंवा Force Save करा."
+        };
+      }
+    }
     if (PropertiesService.getScriptProperties().getProperty("ATT_MIGRATED") !== "1") migrateLegacyAttendance_();
 
     var sh = getAttMonthSheet_(shName);
@@ -1403,7 +1485,8 @@ function doSaveAttendance(d) {
       if (gone.length) backupDeleted_("Attendance", DAILY_ATT_HEADERS, gone, d.markedBy || "", "हजेरी पुन्हा Save — जुनी आवृत्ती");
     }
     try { attMarksUpsert_(date, iyatta, tukdi, absentList.length, d.markedBy || ""); } catch (eM) { attBump_(); }   // V19.43: कोणत्या वर्गाची हजेरी कधी भरली — Log वाचावी लागू नये म्हणून
-    return {rowIndex: sh.getLastRow(), mode: removed ? "updated" : "created", count: absentList.length, ref: iyatta+"-"+tukdi+" "+date};
+    var newAttVer = bumpAttEditVer_(iyatta, tukdi, date);
+    return {rowIndex: sh.getLastRow(), mode: removed ? "updated" : "created", count: absentList.length, ref: iyatta+"-"+tukdi+" "+date, extra: { attVer: newAttVer }};
   } catch(err) {
     return {status:"error", message:err.toString()};
   } finally {
@@ -1432,6 +1515,7 @@ function doGetAttendance(p, cb) {
     }
     out.sort(function(a,b){ return (a.date < b.date) ? 1 : (a.date > b.date ? -1 : 0); });
     var resAt = {status:"ok", data: out};
+    if (iyatta && date) resAt.attVer = getAttEditVer_(iyatta, tukdi, date);
     if (archivedFlagDate_(date || dateFrom)) resAt.archived = true;   // V19.53
     return wrap(cb, resAt);
   } catch(err) {
@@ -3177,6 +3261,18 @@ function doSaveStudentContact(d) {
     var oldVals = shStu.getRange(stuRow, 1, 1, MAIN_HEADERS.length).getValues()[0];
     var realReg = String(oldVals[2] || regKey).trim();
     var realStuId = String(oldVals[3] || stuIdKey).trim();
+    var expContactVer = parseInt(d.expectedEditVer || "0", 10) || 0;
+    if (expContactVer > 0 && String(d.forceOverwrite || "") !== "1") {
+      var curContactVer = getStudentEditVer_(realReg, realStuId);
+      if (curContactVer > expContactVer) {
+        return {
+          status: "error",
+          code: "conflict",
+          currentEditVer: curContactVer,
+          message: "⚠️ या विद्यार्थ्याची माहिती दुसऱ्या डिव्हाइसवरून नुकतीच बदलली आहे (v" + curContactVer + " > तुमची v" + expContactVer + "). कृपया ताजी माहिती आणा किंवा Force Save करा."
+        };
+      }
+    }
     var realName = String(oldVals[10] || d.fullName || "").trim();
     var realIy = String(oldVals[6] || d.iyatta || "").trim();
     var realTuk = String(oldVals[7] || d.tukdi || "").trim();
@@ -3208,6 +3304,7 @@ function doSaveStudentContact(d) {
     writeRow(shC, rowC, cRow);
 
     SpreadsheetApp.flush();
+    var newContactVer = bumpStudentEditVer_(realReg, realStuId);
     recordStudentDelta_([realReg]);
 
     var auditChanges = [];
@@ -3224,6 +3321,7 @@ function doSaveStudentContact(d) {
       auditChanges: auditChanges,
       extra: {
         regNo: realReg,
+        editVer: newContactVer,
         contact: newContact,
         address: newAddress,
         whatsappMobile: newWa,
@@ -3511,12 +3609,15 @@ function buildAllStudentsPayload_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
   if (!sh || sh.getLastRow() < 2) return [];
   var rows = sh.getRange(2, 1, sh.getLastRow()-1, 31).getValues();
+  var verMap = getStudentEditVerMap_();
   var all = [];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
     if (!r[10] && !r[2]) continue; // रिकामी row वगळा
+    var vk = studentVerKey_(r[2], r[3]);
     all.push({
       _rowIndex: i + 2,
+      editVer: parseInt(verMap[vk] || "0", 10) || 0,
       acYear:r[1], regNo:r[2], studentId:r[3], bookNo:r[4], aadhar:r[5],
       iyatta:r[6], tukdi:r[7], pen:r[8], rollNo:r[9],
       firstName:r[10], motherName:r[11], gender:r[12],
@@ -3731,9 +3832,12 @@ function markStudentsBulkChange_() {
   } catch (e) {}
 }
 
-function mapStudentRowObj_(r, rowIdx) {
+function mapStudentRowObj_(r, rowIdx, verMap) {
+  var vm = verMap || getStudentEditVerMap_();
+  var vk = studentVerKey_(r[2], r[3]);
   return {
     _rowIndex: rowIdx,
+    editVer: parseInt(vm[vk] || "0", 10) || 0,
     acYear:r[1], regNo:r[2], studentId:r[3], bookNo:r[4], aadhar:r[5],
     iyatta:r[6], tukdi:r[7], pen:r[8], rollNo:r[9],
     firstName:r[10], motherName:r[11], gender:r[12],
@@ -3796,12 +3900,13 @@ function doGetStudentsDelta(p, cb) {
       }
     }
 
+    var verMapD = getStudentEditVerMap_();
     if (needFull) {
       var all = [];
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
         if (!r[10] && !r[2]) continue;
-        all.push(mapStudentRowObj_(r, i + 2));
+        all.push(mapStudentRowObj_(r, i + 2, verMapD));
       }
       return wrap(cb, {status:"ok", mode:"full", rosterVer:rVer, serverTimeMs:nowMs, totalActive:totalActive, data:all});
     }
@@ -3812,7 +3917,7 @@ function doGetStudentsDelta(p, cb) {
       if (!dr[10] && !dr[2]) continue;
       var rgKey = (dr[2] || "").toString().trim().toLowerCase();
       if (rgKey && changedMap[rgKey]) {
-        deltaRows.push(mapStudentRowObj_(dr, j + 2));
+        deltaRows.push(mapStudentRowObj_(dr, j + 2, verMapD));
       }
     }
     return wrap(cb, {status:"ok", mode:"delta", rosterVer:rVer, serverTimeMs:nowMs, totalActive:totalActive, data:deltaRows});
@@ -3888,17 +3993,7 @@ function doSearchAction(p, cb) {
         (r[10]||"").toString().trim().toLowerCase()
       ];
       if (cands.indexOf(q)!==-1) {
-        return wrap(cb,{status:"found",rowIndex:i+2,data:{
-          acYear:r[1],regNo:r[2],studentId:r[3],bookNo:r[4],aadhar:r[5],
-          iyatta:r[6],tukdi:r[7],pen:r[8],rollNo:r[9],
-          firstName:r[10],motherName:r[11],gender:r[12],
-          religion:r[13],caste:r[14],subcaste:r[15],dob:fmt(r[16]),dobWords:r[17],nationality:r[18],
-          motherTongue:r[19],birthVillage:r[20],
-          prevSchool:r[21],admissionDate:fmt(r[22]),admissionClass:r[23],
-          contact:r[24],address:r[25],photoUrl:r[26],
-          whatsappMobile:r[27]||"",alternateMobile:r[28]||"",
-          category:r[29]||"",minority:r[30]||""
-        }});
+        return wrap(cb,{status:"found",rowIndex:i+2,data:mapStudentRowObj_(r, i+2)});
       }
     }
     return wrap(cb,{status:"notfound"});

@@ -694,6 +694,7 @@
         <button class="btn btn-gray" onclick="clearForm('s')">🗑️ Clear</button>
       </div>
       <div class="status" id="s_status"></div>
+      <div id="s_conflictBanner" style="display:none;margin-top:8px;padding:10px 12px;border-radius:8px;background:rgba(190,45,45,.22);border:1px solid #ff9a9a;color:#ffd0d0;font-size:12.5px"></div>
     </div>
   </div>
 </div>
@@ -1037,7 +1038,7 @@
 </div>
 <div id="sessionTimeoutToast"></div>
 
-<!-- ==================== SALARY CERTIFICATE & ANNUAL STATEMENT (V19.65) ==================== -->
+<!-- ==================== SALARY CERTIFICATE & ANNUAL STATEMENT (V19.66) ==================== -->
 <div id="pg-salarycert" class="page">
   <div class="card" style="margin-bottom:16px">
     <div class="card-header" style="justify-content:space-between;flex-wrap:wrap">
@@ -2167,6 +2168,7 @@
         <button type="button" class="btn btn-gold btn-sm" onclick="saClearServerCaches()">⚡ सर्व्हर Gzip कॅशे रिफ्रेश</button>
         <button type="button" class="btn btn-orange btn-sm" onclick="saClearLocalCaches()">🗑️ लोकल कॅशे (IndexedDB/SWR) साफ</button>
         <button type="button" class="btn btn-green btn-sm" onclick="saTestPingPost()">🧪 Ping व सिंक चाचणी</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="saExportHealthReport()">🩺 हेल्थ/क्रॅश रिपोर्ट Export</button>
       </div>
       <div id="sa_diagStatus" style="font-size:12.5px;margin-top:8px;color:#cfe0ff"></div>
       <div id="sa_diagPerf" style="overflow-x:auto;margin-top:10px"></div>
@@ -2524,6 +2526,7 @@
       <span id="tch_attStatus" style="font-size:12.5px;color:#7ef7a0"></span>
       <span id="tch_attSyncBadge" style="display:none;font-size:11.5px;padding:3px 9px;border-radius:12px;background:rgba(50,120,220,.25);color:#9cd0ff;border:1px solid rgba(156,208,255,.35)">⏳ सर्व्हरशी Sync सुरू...</span>
     </div>
+    <div id="tch_attConflictBanner" style="display:none;margin-top:8px;padding:10px 12px;border-radius:8px;background:rgba(190,45,45,.22);border:1px solid #ff9a9a;color:#ffd0d0;font-size:12.5px"></div>
 
     <div class="card" id="tch_mdmCard" style="margin-top:14px">
       <div class="card-header" style="flex-wrap:wrap;gap:8px">
@@ -3799,6 +3802,7 @@ function getPhotoUrlByRegNo(regNo) {
         <textarea id="pc_address" rows="3" maxlength="400" placeholder="गावाचे नाव / गल्ली / तालुका / पिनकोड..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(10,20,40,.65);color:#fff;font-family:inherit;font-size:13px"></textarea>
       </div>
       <div id="pcModalStatus" style="font-size:12.5px;min-height:18px;color:#ffe07a"></div>
+      <div id="pcModalConflict" style="display:none;padding:8px 10px;border-radius:8px;background:rgba(190,45,45,.22);border:1px solid #ff9a9a;color:#ffd0d0;font-size:12px"></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
         <button type="button" class="btn btn-gray btn-sm" onclick="closePersonalContactModal()">रद्द करा</button>
         <button type="button" class="btn btn-green" id="pcModalSaveBtn" onclick="savePersonalContactModal()">💾 संपर्क व पत्ता जतन करा</button>

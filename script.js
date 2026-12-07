@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzVaZeHDq3sMY_MYfg1zDmQ2n3RhB52symrTNvNi00EQdqxopePR9i0GI2PGvuYZmcnDQ/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzdZ4ebue3bviibvfD_XfaR2E6WZ1Dk8S-775FZhdWJIucQicPe-jcPm3BZhsOZlZcGLw/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -656,11 +656,51 @@ var studentCache = {
 
 function buildCacheIndex() {
   studentCache.index = {};
-  studentCache.data.forEach(function(d) {
-    if (d.regNo) studentCache.index[String(d.regNo).trim().toLowerCase()] = d;
-    if (d.studentId) studentCache.index[String(d.studentId).trim().toLowerCase()] = d;
-    if (d.aadhar && d.aadhar.length === 12) studentCache.index[String(d.aadhar).trim()] = d;
-  });
+  var tokenIndex = {};
+  function addTok(tok, idx) {
+    if (!tok) return;
+    var bucket = tokenIndex[tok];
+    if (!bucket) {
+      tokenIndex[tok] = [idx];
+    } else if (bucket[bucket.length - 1] !== idx) {
+      bucket.push(idx);
+    }
+  }
+  for (var i = 0; i < studentCache.data.length; i++) {
+    var d = studentCache.data[i];
+    if (!d) continue;
+    var reg = String(d.regNo || '').trim().toLowerCase();
+    var sid = String(d.studentId || '').trim().toLowerCase();
+    var pen = String(d.pen || '').trim().toLowerCase();
+    var aad = String(d.aadhar || '').trim();
+    if (reg) studentCache.index[reg] = d;
+    if (sid) studentCache.index[sid] = d;
+    if (pen) studentCache.index[pen] = d;
+    if (aad && aad.length === 12) studentCache.index[aad] = d;
+
+    var combined = [
+      d.firstName || d.fullName || '',
+      d.regNo || '',
+      d.studentId || '',
+      d.pen || '',
+      d.aadhar || '',
+      d.contact || '',
+      d.whatsappMobile || '',
+      d.alternateMobile || '',
+      d.rollNo || ''
+    ].join(' ').toLowerCase();
+    var parts = combined.split(/[\s,.\-\/|]+/);
+    for (var p = 0; p < parts.length; p++) {
+      var w = parts[p];
+      if (!w) continue;
+      addTok(w, i);
+      var maxPre = Math.min(4, w.length);
+      for (var l = 1; l <= maxPre; l++) {
+        addTok(w.slice(0, l), i);
+      }
+    }
+  }
+  studentCache.tokenIndex = tokenIndex;
 }
 
 // =====================================================
@@ -1010,8 +1050,29 @@ function gqsRenderDropdown() {
 
   var q = rawQ.toLowerCase();
   var matches = [];
-  for (var i = 0; i < studentCache.data.length; i++) {
-    var s = studentCache.data[i];
+  var tokMap = studentCache.tokenIndex || null;
+  var candIdxs = null;
+  if (tokMap) {
+    var qTokens = q.split(/[\s,.\-\/|]+/).filter(Boolean);
+    for (var qt = 0; qt < qTokens.length; qt++) {
+      var tk = qTokens[qt];
+      var keyTok = tk.length <= 4 ? tk : tk.slice(0, 4);
+      var listForTok = tokMap[tk] || tokMap[keyTok] || null;
+      if (!listForTok) { candIdxs = []; break; }
+      if (candIdxs === null) {
+        candIdxs = listForTok.slice();
+      } else {
+        var set = {};
+        for (var x = 0; x < listForTok.length; x++) set[listForTok[x]] = true;
+        candIdxs = candIdxs.filter(function(idx) { return !!set[idx]; });
+      }
+    }
+  }
+  var iter = candIdxs !== null ? candIdxs : null;
+  var len = iter ? iter.length : studentCache.data.length;
+  for (var i = 0; i < len; i++) {
+    var s = iter ? studentCache.data[iter[i]] : studentCache.data[i];
+    if (!s) continue;
     var reg = String(s.regNo || '').trim();
     var sid = String(s.studentId || '').trim();
     var pen = String(s.pen || '').trim();
@@ -1025,7 +1086,17 @@ function gqsRenderDropdown() {
         name.toLowerCase().indexOf(q) !== -1 ||
         c1.indexOf(q) !== -1 ||
         c2.indexOf(q) !== -1 ||
-        c3.indexOf(q) !== -1) {
+        c3.indexOf(q) !== -1 ||
+        (candIdxs !== null && (name + ' ' + reg + ' ' + sid + ' ' + pen + ' ' + c1 + ' ' + c2 + ' ' + c3).toLowerCase().length > 0)) {
+      var multiMatch = true;
+      if (q.indexOf(' ') !== -1) {
+        var hay = (name + ' ' + reg + ' ' + sid + ' ' + pen + ' ' + c1 + ' ' + c2 + ' ' + c3).toLowerCase();
+        var toks = q.split(/\s+/);
+        for (var t = 0; t < toks.length; t++) {
+          if (toks[t] && hay.indexOf(toks[t]) === -1) { multiMatch = false; break; }
+        }
+      }
+      if (!multiMatch) continue;
       var exact = (reg.toLowerCase() === q || sid.toLowerCase() === q || pen.toLowerCase() === q) ? 0 : 1;
       matches.push({ exact: exact, stu: s });
     }
@@ -1403,7 +1474,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V19.65';
+var APP_VERSION = 'V19.66';
 var SWR_PREFIX = 'sgs_swr:';
 var SWR_ROSTER_MAX_AGE_MS = 3 * 24 * 3600 * 1000;   // V19.60.1: शिक्षकाची वर्ग-यादी ३ दिवस (ऑफलाइन Login च्या मुदतीइतकी); बाकी २४ तास
 var SWR_MAX_AGE_MS = 24 * 3600 * 1000, SWR_MAX_ENTRY = 300 * 1024, SWR_MAX_TOTAL = 1024 * 1024;
@@ -1815,14 +1886,114 @@ function smartSaveRaw(data, onResult) {
 // प्रत्येक Save सोबत reqId जातो — सर्व्हरने आधी स्वीकारलेली Save पुन्हा आल्यास दुबार नोंद होत नाही.
 // =====================================================
 var PENDING_KEY = 'sgs_pending_saves_v1';
+var PENDING_IDB_KEY = 'pending_queue_v1';
+var PHOTO_QUEUE_KEY = 'sgs_pending_photos_v1';
+var PHOTO_QUEUE_IDB_KEY = 'pending_photos_v1';
+var PENDING_PHOTO_PREFIX = 'queued-photo://';
 var QUEUEABLE_ACTIONS = ['saveAttendance','saveFees','saveDiary','saveTransport','saveStudentContact','saveNotice','saveEarlyLeave','markEarlyLeaveOut','saveScholarship','applyStaffLeave'];
 var _pendingFlushing = false;
+var _photoFlushing = false;
+var _pendingQueueMem = null;
+var _photoQueueMem = null;
+var _localPhotoPreviewMap = {};
 
 function pendingLoad() {
-  try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]') || []; } catch (e) { return []; }
+  if (Array.isArray(_pendingQueueMem)) return _pendingQueueMem.slice();
+  try {
+    var arr = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]') || [];
+    _pendingQueueMem = Array.isArray(arr) ? arr : [];
+    return _pendingQueueMem.slice();
+  } catch (e) { return []; }
 }
 function pendingStore(list) {
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+  var arr = Array.isArray(list) ? list : [];
+  _pendingQueueMem = arr.slice();
+  if (typeof sgsIdb !== 'undefined' && sgsIdb.supported()) {
+    try { sgsIdb.set(PENDING_IDB_KEY, arr); } catch (eIdb) {}
+  }
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(arr)); return true; } catch (e) {
+    return (typeof sgsIdb !== 'undefined' && sgsIdb.supported());
+  }
+}
+function photoQueueLoad() {
+  if (Array.isArray(_photoQueueMem)) return _photoQueueMem.slice();
+  try {
+    var arr = JSON.parse(localStorage.getItem(PHOTO_QUEUE_KEY) || '[]') || [];
+    _photoQueueMem = Array.isArray(arr) ? arr : [];
+    return _photoQueueMem.slice();
+  } catch (e) { return []; }
+}
+function photoQueueStore(list) {
+  var arr = Array.isArray(list) ? list : [];
+  _photoQueueMem = arr.slice();
+  if (typeof sgsIdb !== 'undefined' && sgsIdb.supported()) {
+    try { sgsIdb.set(PHOTO_QUEUE_IDB_KEY, arr); } catch (eIdb) {}
+  }
+  try { localStorage.setItem(PHOTO_QUEUE_KEY, JSON.stringify(arr)); } catch (eLs) {}
+  return true;
+}
+function setLocalPhotoPreview(regNo, b64) {
+  var k = String(regNo || '').trim().toLowerCase();
+  if (!k || !b64) return;
+  _localPhotoPreviewMap[k] = 'data:image/jpeg;base64,' + b64;
+}
+function getLocalPhotoPreview(regNo) {
+  var k = String(regNo || '').trim().toLowerCase();
+  if (!k) return '';
+  if (_localPhotoPreviewMap[k]) return _localPhotoPreviewMap[k];
+  var list = photoQueueLoad();
+  for (var i = list.length - 1; i >= 0; i--) {
+    if (String(list[i].regNo || '').trim().toLowerCase() === k && list[i].b64) {
+      return 'data:image/jpeg;base64,' + list[i].b64;
+    }
+  }
+  return '';
+}
+function photoQueueEnqueue(regNo, b64, mimeType) {
+  var cleanReg = String(regNo || '').trim();
+  if (!cleanReg || !b64) return null;
+  setLocalPhotoPreview(cleanReg, b64);
+  var list = photoQueueLoad().filter(function(x) {
+    return String(x.regNo || '').trim().toLowerCase() !== cleanReg.toLowerCase();
+  });
+  var item = {
+    id: 'phq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    regNo: cleanReg,
+    b64: b64,
+    mimeType: mimeType || 'image/jpeg',
+    sizeBytes: estimateBase64Bytes(b64),
+    queuedAt: Date.now(),
+    by: (currentUser ? currentUser.username : ''),
+    tries: 0,
+    lastTryAt: 0,
+    lastError: '',
+    failed: false
+  };
+  list.push(item);
+  photoQueueStore(list);
+  pendingUpdateBadge();
+  return item;
+}
+function initPendingQueuesIdb() {
+  if (typeof sgsIdb === 'undefined' || !sgsIdb.supported()) return;
+  sgsIdb.get(PENDING_IDB_KEY, function(idbList) {
+    if (Array.isArray(idbList) && idbList.length && !pendingLoad().length) {
+      _pendingQueueMem = idbList.slice();
+      try { localStorage.setItem(PENDING_KEY, JSON.stringify(idbList)); } catch (e) {}
+      pendingUpdateBadge();
+    } else if (pendingLoad().length && (!Array.isArray(idbList) || !idbList.length)) {
+      sgsIdb.set(PENDING_IDB_KEY, pendingLoad());
+    }
+  });
+  sgsIdb.get(PHOTO_QUEUE_IDB_KEY, function(pList) {
+    if (Array.isArray(pList) && pList.length) {
+      _photoQueueMem = pList.slice();
+      pList.forEach(function(it) { if (it && it.regNo && it.b64) setLocalPhotoPreview(it.regNo, it.b64); });
+      pendingUpdateBadge();
+    } else if (photoQueueLoad().length) {
+      sgsIdb.set(PHOTO_QUEUE_IDB_KEY, photoQueueLoad());
+    }
+  });
 }
 function newReqId() {
   return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -1861,7 +2032,7 @@ function smartSave(data, onResult) {
 function pendingEnqueue(data, onResult) {
   var list = pendingLoad();
   var copy = JSON.parse(JSON.stringify(data)); delete copy.token; // Token कायमस्वरूपी साठवू नका
-  list.push({ data: copy, queuedAt: Date.now(), by: (currentUser ? currentUser.username : '') });
+  list.push({ data: copy, queuedAt: Date.now(), by: (currentUser ? currentUser.username : ''), tries: 0, lastTryAt: 0, isConflict: false });
   var stored = pendingStore(list);
   pendingUpdateBadge();
   if (onResult) onResult(stored
@@ -1871,13 +2042,14 @@ function pendingEnqueue(data, onResult) {
 
 function pendingFlush(manual) {
   if (_pendingFlushing) return;
+  if (!currentUser || currentUser.offline) { pendingUpdateBadge(); return; }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) { pendingUpdateBadge(); return; }
+  if (photoQueueLoad().length) { try { photoQueueFlush(!!manual); } catch (ePh) {} }
   var list = pendingLoad();
   if (!list.length) { pendingUpdateBadge(); return; }
-  if (!currentUser || currentUser.offline) { pendingUpdateBadge(); return; } // Login नंतरच पाठवा — खरा Token आवश्यक (ऑफलाइन सत्रात नाही)
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) { pendingUpdateBadge(); return; }
-  if (manual) {   // V19.61: हाताने "आत्ता पाठवा" = अयशस्वी नोंदींचाही पुन्हा प्रयत्न (फक्त स्वतःच्या)
+  if (manual) {   // V19.61: हाताने "आत्ता पाठवा" = अयशस्वी नोंदींचाही पुन्हा प्रयत्न (फक्त स्वतःच्या; conflict वगळून)
     var all0 = pendingLoad(), ch0 = false;
-    all0.forEach(function(x) { if (x.failed && pvMine(x)) { x.failed = false; ch0 = true; } });
+    all0.forEach(function(x) { if (x.failed && !x.isConflict && pvMine(x)) { x.failed = false; ch0 = true; } });
     if (ch0) pendingStore(all0);
   }
   _pendingFlushing = true;
@@ -1887,7 +2059,7 @@ function pendingFlush(manual) {
     var cur = pendingLoad();
     var idx = -1;
     for (var i = 0; i < cur.length; i++) {
-      if (!cur[i].failed && (!cur[i].by || !currentUser || cur[i].by === currentUser.username)) { idx = i; break; } // दुसऱ्या User च्या नोंदी त्याच्या Login नंतरच जातात; अयशस्वी नोंदी आपोआप पुन्हा पाठवल्या जात नाहीत
+      if (!cur[i].failed && (!cur[i].by || !currentUser || cur[i].by === currentUser.username)) { idx = i; break; }
     }
     if (idx === -1) { finish(); return; }
     var item = cur[idx];
@@ -1896,11 +2068,26 @@ function pendingFlush(manual) {
       for (var j = 0; j < rest.length; j++) {
         if (rest[j].queuedAt === item.queuedAt && rest[j].data.reqId === item.data.reqId) { pos = j; break; }
       }
-      if (isNetworkFailure(r)) { if (pos > -1) { rest[pos].lastError = 'नेट/Timeout — पुन्हा प्रयत्न होईल'; rest[pos].lastTry = Date.now(); pendingStore(rest); } finish(); return; } // नेट अजून अस्थिर — नंतर पुन्हा प्रयत्न
-      if (r && r.code === 'auth') { finish(); return; } // Session संपले — पुन्हा Login नंतर पाठवू
+      if (isNetworkFailure(r)) {
+        if (pos > -1) {
+          rest[pos].lastError = 'नेट/Timeout — पुन्हा प्रयत्न होईल';
+          rest[pos].tries = (rest[pos].tries || 0) + 1;
+          rest[pos].lastTryAt = Date.now();
+          pendingStore(rest);
+        }
+        finish();
+        return;
+      }
+      if (r && r.code === 'auth') { finish(); return; }
       if (r && r.status === 'ok') { if (pos > -1) rest.splice(pos, 1); pendingStore(rest); sent++; next(); return; }
-      // V19.61: सर्व्हरने तार्किक नकार दिला — नोंद पुसली जात नाही; "अयशस्वी" म्हणून राहते (Pending पान उघडून पाहता/पुन्हा पाठवता/रद्द करता येते)
-      if (pos > -1) { rest[pos].failed = true; rest[pos].lastError = (r && r.message) ? String(r.message).slice(0, 200) : 'सर्व्हरने नकार दिला'; rest[pos].tries = (rest[pos].tries || 0) + 1; rest[pos].lastTry = Date.now(); pendingStore(rest); }
+      if (pos > -1) {
+        rest[pos].failed = true;
+        rest[pos].isConflict = !!(r && r.code === 'conflict');
+        rest[pos].lastError = (r && r.message) ? String(r.message).slice(0, 220) : 'सर्व्हरने नकार दिला';
+        rest[pos].tries = (rest[pos].tries || 0) + 1;
+        rest[pos].lastTryAt = Date.now();
+        pendingStore(rest);
+      }
       dropped++;
       next();
     });
@@ -1911,13 +2098,142 @@ function pendingFlush(manual) {
     if (sent) showCacheToast('✅ ' + sent + ' Pending Save झाल्या.', '#1a4a2a', '#b0ffc8');
     if (dropped) showCacheToast('⚠️ ' + dropped + ' Pending नोंदी सर्व्हरने नाकारल्या — 📶 बटण दाबून पहा (नोंदी पुसल्या नाहीत).', '#5a2020', '#ffb0b0');
     if (sent && typeof tchLoadDashboard === 'function' && currentUser && currentUser.role === 'teacher') { try { tchLoadDashboard(); } catch (e) {} }
+    try { if (document.getElementById('pendingModal')) pendingRenderViewer(); } catch (eV) {}
   }
   next();
 }
 
+function photoQueueFlush(manual) {
+  if (_photoFlushing) return;
+  if (!currentUser || currentUser.offline) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  var list = photoQueueLoad();
+  if (!list.length) return;
+  if (manual) {
+    var changed = false;
+    list.forEach(function(x) { if (x.failed && pvMine(x)) { x.failed = false; changed = true; } });
+    if (changed) photoQueueStore(list);
+  }
+  _photoFlushing = true;
+  function stepNext() {
+    var cur = photoQueueLoad();
+    var idx = -1;
+    for (var i = 0; i < cur.length; i++) {
+      if (!cur[i].failed && (!cur[i].by || !currentUser || cur[i].by === currentUser.username)) { idx = i; break; }
+    }
+    if (idx === -1) {
+      _photoFlushing = false;
+      pendingUpdateBadge();
+      try { if (document.getElementById('pendingModal')) pendingRenderViewer(); } catch (eV) {}
+      return;
+    }
+    var it = cur[idx];
+    uploadPhotoByChunksRaw(it.regNo, it.b64, it.mimeType || 'image/jpeg', function(photoUrl, errMsg) {
+      var rest = photoQueueLoad(), pos = -1;
+      for (var j = 0; j < rest.length; j++) {
+        if (rest[j].id === it.id) { pos = j; break; }
+      }
+      if (photoUrl) {
+        if (pos > -1) rest.splice(pos, 1);
+        photoQueueStore(rest);
+        try { patchLoadedStudentPersonal(it.regNo, { photoUrl: photoUrl }); } catch (eP) {}
+        showCacheToast('✅ फोटो अपलोड पूर्ण: Reg ' + it.regNo, '#1a4a2a', '#b0ffc8');
+        stepNext();
+      } else {
+        if (pos > -1) {
+          rest[pos].tries = (rest[pos].tries || 0) + 1;
+          rest[pos].lastTryAt = Date.now();
+          rest[pos].lastError = String(errMsg || 'Upload failed').slice(0, 200);
+          if (!/timeout|network|fetch|offline/i.test(rest[pos].lastError)) rest[pos].failed = true;
+          photoQueueStore(rest);
+        }
+        _photoFlushing = false;
+        pendingUpdateBadge();
+        try { if (document.getElementById('pendingModal')) pendingRenderViewer(); } catch (eV) {}
+      }
+    });
+  }
+  stepNext();
+}
+
+function pendingRetryOne(reqId, queuedAt, forceOverwrite) {
+  if (!currentUser || currentUser.offline) { alert('⚠️ पाठवण्यासाठी आधी ऑनलाइन Login करा.'); return; }
+  var list = pendingLoad(), pos = -1;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].queuedAt === queuedAt && String(list[i].data && list[i].data.reqId || '') === String(reqId) && pvMine(list[i])) {
+      pos = i; break;
+    }
+  }
+  if (pos === -1) return;
+  var payload = JSON.parse(JSON.stringify(list[pos].data || {}));
+  if (forceOverwrite) payload.forceOverwrite = '1';
+  showCacheToast('⏳ नोंद सर्व्हरला पाठवत आहे...', '#1e3a5f', '#cfe0ff');
+  smartSaveRaw(payload, function(r) {
+    var rest = pendingLoad(), p2 = -1;
+    for (var j = 0; j < rest.length; j++) {
+      if (rest[j].queuedAt === queuedAt && String(rest[j].data && rest[j].data.reqId || '') === String(reqId)) { p2 = j; break; }
+    }
+    if (r && r.status === 'ok') {
+      if (p2 > -1) rest.splice(p2, 1);
+      pendingStore(rest);
+      showCacheToast('✅ नोंद सर्व्हरवर यशस्वीरित्या Save झाली!', '#1a4a2a', '#b0ffc8');
+    } else if (p2 > -1) {
+      rest[p2].failed = !isNetworkFailure(r);
+      rest[p2].isConflict = !!(r && r.code === 'conflict');
+      rest[p2].tries = (rest[p2].tries || 0) + 1;
+      rest[p2].lastTryAt = Date.now();
+      rest[p2].lastError = (r && r.message) ? String(r.message).slice(0, 220) : 'अयशस्वी';
+      pendingStore(rest);
+      showCacheToast('❌ ' + rest[p2].lastError, '#5a2020', '#ffb0b0');
+    }
+    pendingUpdateBadge();
+    pendingRenderViewer();
+  });
+}
+
+function photoQueueRetryOne(id) {
+  if (!currentUser || currentUser.offline) { alert('⚠️ अपलोडसाठी आधी ऑनलाइन Login करा.'); return; }
+  var list = photoQueueLoad(), it = null;
+  for (var i = 0; i < list.length; i++) { if (list[i].id === id) { it = list[i]; break; } }
+  if (!it) return;
+  showCacheToast('⏳ फोटो अपलोड होत आहे (' + it.regNo + ')...', '#1e3a5f', '#cfe0ff');
+  uploadPhotoByChunksRaw(it.regNo, it.b64, it.mimeType || 'image/jpeg', function(photoUrl, errMsg) {
+    var rest = photoQueueLoad(), pos = -1;
+    for (var j = 0; j < rest.length; j++) { if (rest[j].id === id) { pos = j; break; } }
+    if (photoUrl) {
+      if (pos > -1) rest.splice(pos, 1);
+      photoQueueStore(rest);
+      try { patchLoadedStudentPersonal(it.regNo, { photoUrl: photoUrl }); } catch (eP) {}
+      showCacheToast('✅ फोटो Drive ला अपलोड झाला!', '#1a4a2a', '#b0ffc8');
+    } else if (pos > -1) {
+      rest[pos].tries = (rest[pos].tries || 0) + 1;
+      rest[pos].lastTryAt = Date.now();
+      rest[pos].lastError = String(errMsg || 'Upload failed').slice(0, 200);
+      rest[pos].failed = !/timeout|network|fetch|offline/i.test(rest[pos].lastError);
+      photoQueueStore(rest);
+      showCacheToast('❌ फोटो अपलोड अयशस्वी: ' + rest[pos].lastError, '#5a2020', '#ffb0b0');
+    }
+    pendingUpdateBadge();
+    pendingRenderViewer();
+  });
+}
+
+function photoQueueRemoveOne(id) {
+  if (!confirm('हा ऑफलाइन फोटो काढून टाकायचा?')) return;
+  photoQueueStore(photoQueueLoad().filter(function(x) { return x.id !== id; }));
+  pendingUpdateBadge();
+  pendingRenderViewer();
+}
+
+function pendingToggleDetails(idx) {
+  var el = document.getElementById('pv_det_' + idx);
+  if (!el) return;
+  el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none';
+}
+
 function pendingUpdateBadge(txt) {
   var el = document.getElementById('pendingSavesBadge');
-  var n = pendingLoad().length, nf = pendingFailedCount();
+  var nSaves = pendingLoad().length, nPhotos = photoQueueLoad().length, n = nSaves + nPhotos, nf = pendingFailedCount();
   var dPend = document.getElementById('digest_pending');
   if (dPend) {
     dPend.textContent = n + ' प्रलंबित';
@@ -1927,14 +2243,9 @@ function pendingUpdateBadge(txt) {
   if (!n && !txt) { el.style.display = 'none'; el.className = ''; return; }
   el.style.display = 'block';
   el.className = nf ? 'pv-badge-bad' : '';
-  el.textContent = txt || ('📶 Pending Saves: ' + n + (nf ? ' (⚠️ ' + nf + ' अयशस्वी)' : '') + ' — दाबा = पहा / पाठवा');
+  el.textContent = txt || ('📶 Pending: ' + nSaves + (nPhotos ? ' + 📷 ' + nPhotos : '') + (nf ? ' (⚠️ ' + nf + ' अयशस्वी)' : '') + ' — पहा / पाठवा');
 }
 
-// =====================================================================
-// ===== V19.61 (अ-५) — Pending Saves पाहण्याची सोय (badge दाबल्यावर) =====
-// प्रत्येक नोंद: वेळ, प्रकार, कोणाची, वय (>३ दिवस इशारा), स्थिती (वाट पाहत/अयशस्वी + शेवटचा संदेश). नोंद कधीही स्वयंचलितपणे पुसली जात नाही.
-// दुसऱ्या User ची नोंद दिसते पण लॉक (त्याच्या Login नंतरच जाते). रद्द/सर्व पुसा = फक्त स्वतःच्या नोंदी, पुष्टीसह; आधी JSON जतन करण्याचा पर्याय.
-// =====================================================================
 var PV_OLD_MS = 3 * 24 * 3600 * 1000;
 function pvFmtTime(ts) {
   var d = new Date(ts); if (isNaN(d.getTime())) return '';
@@ -1965,7 +2276,9 @@ function pvLabel(d) {
     default: return String(d.action || 'अज्ञात नोंद');
   }
 }
-function pendingFailedCount() { return pendingLoad().filter(function(x) { return x.failed; }).length; }
+function pendingFailedCount() {
+  return pendingLoad().filter(function(x) { return x.failed; }).length + photoQueueLoad().filter(function(x) { return x.failed; }).length;
+}
 function pvMine(it) { return !it.by || !currentUser || it.by === currentUser.username; }
 function pendingOpenViewer() {
   var ex = document.getElementById('pendingModal'); if (ex) ex.remove();
@@ -1977,29 +2290,57 @@ function pendingOpenViewer() {
 function pendingCloseViewer() { var m = document.getElementById('pendingModal'); if (m) m.remove(); pendingUpdateBadge(); }
 function pendingRenderViewer() {
   var ov = document.getElementById('pendingModal'); if (!ov) return;
-  var list = pendingLoad(), offline = !!(currentUser && currentUser.offline), html = '';
-  html += '<div class="pv-box"><div class="pv-head"><h3>📶 Pending Saves (' + list.length + ')</h3><button class="btn btn-gray btn-sm" onclick="pendingCloseViewer()">✖ बंद</button></div>';
-  if (offline) html += '<div class="pv-err">📴 ऑफलाइन सत्र — नोंदी पाठवण्यासाठी नेट असताना <b>पुन्हा Login करा</b>.</div>';
-  if (!list.length) {
-    html += '<div class="hs-empty" style="margin:12px 0">✅ कोणतीही Pending नोंद नाही.</div>';
+  var list = pendingLoad(), photos = photoQueueLoad(), offline = !!(currentUser && currentUser.offline), html = '';
+  html += '<div class="pv-box"><div class="pv-head"><h3>📶 Sync Queue Inspector (' + list.length + (photos.length ? ' + 📷 ' + photos.length : '') + ')</h3><button class="btn btn-gray btn-sm" onclick="pendingCloseViewer()">✖ बंद</button></div>';
+  if (offline) html += '<div class="pv-err">📴 ऑफलाइन सत्र — नोंदी व फोटो पाठवण्यासाठी नेट असताना <b>पुन्हा Login करा</b>.</div>';
+  if (!list.length && !photos.length) {
+    html += '<div class="hs-empty" style="margin:12px 0">✅ कोणतीही Pending नोंद किंवा फोटो रांगेत नाही.</div>';
   } else {
-    html += '<div class="pv-actions"><button class="btn btn-gold btn-sm" id="pv_retry" onclick="pendingViewerRetry()">🔄 आत्ता पुन्हा पाठवा</button>' +
-      '<button class="btn btn-blue btn-sm" id="pv_export" onclick="pendingExportJson()">💾 JSON म्हणून जतन करा</button>' +
-      '<button class="btn btn-red btn-sm" id="pv_clear" onclick="pendingClearMine()">🗑️ माझ्या सर्व नोंदी पुसा</button></div>' +
-      '<div class="pv-note2">ℹ️ नोंदी कधीही आपोआप पुसल्या जात नाहीत. रद्द करण्यापूर्वी "💾 JSON म्हणून जतन करा" ने प्रत ठेवा.</div>';
-    list.forEach(function(it) {
+    html += '<div class="pv-actions"><button class="btn btn-gold btn-sm" id="pv_retry" onclick="pendingViewerRetry()">🔄 सर्व पुन्हा पाठवा</button>' +
+      '<button class="btn btn-blue btn-sm" id="pv_export" onclick="pendingExportJson()">💾 JSON जतन करा</button>' +
+      (list.length ? '<button class="btn btn-red btn-sm" id="pv_clear" onclick="pendingClearMine()">🗑️ माझ्या नोंदी पुसा</button>' : '') + '</div>' +
+      '<div class="pv-note2">ℹ️ नोंदी IndexedDB व LocalStorage मध्ये सुरक्षित असतात — कधीही आपोआप पुसल्या जात नाहीत.</div>';
+    list.forEach(function(it, idx) {
       var mine = pvMine(it), old = (Date.now() - (it.queuedAt || 0)) > PV_OLD_MS, key = pmEsc(String(it.data && it.data.reqId || ''));
+      var previewPayload = '';
+      try { previewPayload = JSON.stringify(it.data || {}, null, 2); } catch (eJ) {}
       html += '<div class="pv-item' + (it.failed ? ' pv-failed' : '') + (mine ? '' : ' pv-locked') + '" data-q="' + (it.queuedAt || 0) + '">' +
         '<div class="pv-title">' + pmEsc(pvLabel(it.data)) + '</div>' +
-        '<div class="pv-meta">🕒 ' + pmEsc(pvFmtTime(it.queuedAt)) + ' • वय: ' + pmEsc(pvAge(it.queuedAt || 0)) + ' • 👤 ' + pmEsc(it.by || '—') + '</div>' +
+        '<div class="pv-meta">🕒 ' + pmEsc(pvFmtTime(it.queuedAt)) + ' • वय: ' + pmEsc(pvAge(it.queuedAt || 0)) + ' • 👤 ' + pmEsc(it.by || '—') + (it.tries ? (' • प्रयत्न: ' + it.tries) : '') + '</div>' +
         '<div style="margin-top:5px">' +
-        (it.failed ? '<span class="pv-tag pv-bad">❌ अयशस्वी</span>' : '<span class="pv-tag">⏳ वाट पाहत</span>') +
+        (it.isConflict ? '<span class="pv-tag pv-bad">⚠️ Conflict (सर्व्हरवर नवीन आवृत्ती)</span>' : (it.failed ? '<span class="pv-tag pv-bad">❌ अयशस्वी</span>' : '<span class="pv-tag">⏳ वाट पाहत</span>')) +
         (old ? '<span class="pv-tag pv-old">⚠️ ३ दिवसांपेक्षा जुनी</span>' : '') +
         (mine ? '' : '<span class="pv-tag">🔒 ' + pmEsc(it.by) + ' च्या Login नंतर जाईल</span>') + '</div>' +
-        (it.lastError ? '<div class="pv-err">शेवटचा संदेश: ' + pmEsc(it.lastError) + (it.tries ? ' (प्रयत्न: ' + it.tries + ')' : '') + '</div>' : '') +
-        (mine ? '<div style="margin-top:6px"><button class="btn btn-red btn-sm pv-cancel" onclick="pendingCancelOne(\'' + key + '\',' + (it.queuedAt || 0) + ')">❌ ही नोंद रद्द करा</button></div>' : '') +
+        (it.lastError ? '<div class="pv-err">संदेश: ' + pmEsc(it.lastError) + '</div>' : '') +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
+        (mine ? '<button class="btn btn-green btn-sm" onclick="pendingRetryOne(\'' + key + '\',' + (it.queuedAt || 0) + ',false)">🔄 पाठवा</button>' : '') +
+        (mine && it.isConflict ? '<button class="btn btn-orange btn-sm" onclick="pendingRetryOne(\'' + key + '\',' + (it.queuedAt || 0) + ',true)">⚠️ Force Save</button>' : '') +
+        '<button class="btn btn-blue btn-sm" onclick="pendingToggleDetails(' + idx + ')">🔍 तपशील</button>' +
+        (mine ? '<button class="btn btn-red btn-sm pv-cancel" onclick="pendingCancelOne(\'' + key + '\',' + (it.queuedAt || 0) + ')">❌ रद्द</button>' : '') +
+        '</div>' +
+        '<pre id="pv_det_' + idx + '" style="display:none;margin-top:6px;padding:8px;border-radius:6px;background:rgba(0,0,0,.35);color:#cfe0ff;font-size:11px;max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all">' + pmEsc(previewPayload) + '</pre>' +
         '</div>';
     });
+    if (photos.length) {
+      html += '<div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.15)"><h4 style="margin:0 0 6px;color:#ffd27a;font-size:14px">📷 ऑफलाइन फोटो क्यू (' + photos.length + ')</h4>';
+      photos.forEach(function(ph) {
+        var pid = pmEsc(ph.id || '');
+        var kb = ((ph.sizeBytes || estimateBase64Bytes(ph.b64 || '')) / 1024).toFixed(1);
+        html += '<div class="pv-item' + (ph.failed ? ' pv-failed' : '') + '" style="display:flex;gap:10px;align-items:center">' +
+          '<img src="data:image/jpeg;base64,' + escAttr(ph.b64 || '') + '" alt="queued photo" style="width:48px;height:48px;object-fit:cover;border-radius:6px;border:1px solid rgba(255,255,255,.25);flex-shrink:0">' +
+          '<div style="flex:1;min-width:0">' +
+            '<div class="pv-title">Reg: ' + pmEsc(ph.regNo || '—') + ' (' + kb + ' KB)</div>' +
+            '<div class="pv-meta">🕒 ' + pmEsc(pvFmtTime(ph.queuedAt)) + ' • वय: ' + pmEsc(pvAge(ph.queuedAt || 0)) + (ph.tries ? ' • प्रयत्न: ' + ph.tries : '') + '</div>' +
+            (ph.lastError ? '<div class="pv-err">' + pmEsc(ph.lastError) + '</div>' : '') +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px">' +
+              '<button class="btn btn-green btn-sm" onclick="photoQueueRetryOne(\'' + pid + '\')">🔄 अपलोड</button>' +
+              '<button class="btn btn-red btn-sm" onclick="photoQueueRemoveOne(\'' + pid + '\')">🗑️ काढा</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      });
+      html += '</div>';
+    }
   }
   ov.innerHTML = html + '</div>';
 }
@@ -2025,8 +2366,8 @@ function pendingClearMine() {
   pendingUpdateBadge(); pendingRenderViewer();
 }
 function pendingExportJson() {
-  var list = pendingLoad(); if (!list.length) return;
-  var blob = new Blob([JSON.stringify({exportedAt: new Date().toISOString(), app: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : ''), by: currentUser ? currentUser.username : '', items: list}, null, 1)], {type: 'application/json'});
+  var list = pendingLoad(), photos = photoQueueLoad(); if (!list.length && !photos.length) return;
+  var blob = new Blob([JSON.stringify({exportedAt: new Date().toISOString(), app: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : ''), by: currentUser ? currentUser.username : '', items: list, photos: photos.map(function(p){ return { id:p.id, regNo:p.regNo, sizeBytes:p.sizeBytes, queuedAt:p.queuedAt, tries:p.tries, lastError:p.lastError }; })}, null, 1)], {type: 'application/json'});
   var a = document.createElement('a'), d = new Date();
   function z(n) { return (n < 10 ? '0' : '') + n; }
   a.href = URL.createObjectURL(blob); a.download = 'pending_saves_' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + '.json';
@@ -2035,9 +2376,11 @@ function pendingExportJson() {
 }
 
 function initPendingQueue() {
+  initPendingQueuesIdb();
   window.addEventListener('online', function() {
     setTimeout(function() {
       pendingFlush();
+      photoQueueFlush();
       if (currentUser && !currentUser.offline) {
         if (!runDailyFirstLoginRefreshIfNeeded('', false)) {
           syncStudentsDelta(true);
@@ -2050,10 +2393,10 @@ function initPendingQueue() {
     }, 800);
   });
   window.addEventListener('offline', function() { pendingUpdateBadge(); });
-  setInterval(function() { if (pendingLoad().length) pendingFlush(); }, 30000);
-  document.addEventListener('visibilitychange', function() { if (!document.hidden && pendingLoad().length) pendingFlush(); });
+  setInterval(function() { if (pendingLoad().length || photoQueueLoad().length) pendingFlush(); }, 30000);
+  document.addEventListener('visibilitychange', function() { if (!document.hidden && (pendingLoad().length || photoQueueLoad().length)) pendingFlush(); });
   pendingUpdateBadge();
-  if (pendingLoad().length) setTimeout(pendingFlush, 2500);
+  if (pendingLoad().length || photoQueueLoad().length) setTimeout(pendingFlush, 2500);
 }
 
 // =====================================================
@@ -2211,6 +2554,9 @@ function refreshPhotoUrlForRecord(pfx, regNo) {
 function fillModule(pfx,d) {
   function set(id,v){ var e=document.getElementById(id); if(e) e.value=(v===null||v===undefined)?'':String(v); }
   if(pfx==='s'){
+    window._studentFormEditVer = parseInt(d.editVer || '0', 10) || 0;
+    var cBan = document.getElementById('s_conflictBanner');
+    if (cBan) { cBan.style.display = 'none'; cBan.innerHTML = ''; }
     set('s_acYear',d.acYear); set('s_regNo',d.regNo); set('s_regNo2',d.regNo);
     set('s_studentId',d.studentId); set('s_studentId2',d.studentId);
     set('s_bookNo',d.bookNo); set('s_aadhar',d.aadhar);
@@ -2226,17 +2572,24 @@ function fillModule(pfx,d) {
     set('s_whatsappMobile',d.whatsappMobile); set('s_alternateMobile',d.alternateMobile);
     autoDobWords();
     var ah=document.getElementById('s_aadhar'); if(ah) validateAadhar(ah);
-    // Drive फोटो असल्यास load करा
+    // Drive किंवा Local Offline Queue फोटो असल्यास load करा
     set('s_photoUrl', d.photoUrl||'');
-    if(d.photoUrl){
+    var localPreview = getLocalPhotoPreview(d.regNo);
+    var dispPhoto = localPreview || d.photoUrl || '';
+    if(dispPhoto){
       var prevImg=document.getElementById('s_photoPreview');
       var prevIcon=document.getElementById('s_photoIcon');
       var prevTxt=document.getElementById('s_photoTxt');
       var pSt=document.getElementById('s_photoStatus');
-      if(prevImg){prevImg.src=d.photoUrl;prevImg.style.display='block';}
+      if(prevImg){prevImg.src=dispPhoto;prevImg.style.display='block';}
       if(prevIcon) prevIcon.style.display='none';
       if(prevTxt) prevTxt.style.display='none';
-      if(pSt){pSt.style.display='block';pSt.style.background='#1a4a2a';pSt.style.color='#7ef7a0';pSt.textContent='✅ Drive फोटो';}
+      if(pSt){
+        pSt.style.display='block';
+        pSt.style.background=localPreview ? '#5a3a10' : '#1a4a2a';
+        pSt.style.color=localPreview ? '#ffd27a' : '#7ef7a0';
+        pSt.textContent=localPreview ? '📷 ऑफलाइन रांगेत (Preview)' : '✅ Drive फोटो';
+      }
     } else {
       var prevImg=document.getElementById('s_photoPreview');
       var prevIcon=document.getElementById('s_photoIcon');
@@ -2314,36 +2667,108 @@ function estimateBase64Bytes(b64) {
   return Math.ceil((b64 || '').length * 3 / 4);
 }
 
-function compressPhoto(file, maxBytes, onDone) {
-  var reader = new FileReader();
-  reader.onload = function(e) {
-    var img = new Image();
-    img.onload = function() {
-      var maxSide = 260;
-      var quality = 0.78;
-      var best = '';
-      var bestBytes = Infinity;
-
-      for (var attempt = 0; attempt < 14; attempt++) {
-        var w = img.width, h = img.height;
-        var scale = Math.min(maxSide / w, maxSide / h, 1);
-        var canvas = document.createElement('canvas');
-        canvas.width = Math.max(70, Math.round(w * scale));
-        canvas.height = Math.max(70, Math.round(h * scale));
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        var b64 = canvas.toDataURL('image/jpeg', quality).split(',')[1];
-        var bytes = estimateBase64Bytes(b64);
-        best = b64;
-        bestBytes = bytes;
-        if (bytes <= maxBytes) break;
-        if (quality > 0.42) quality -= 0.08;
-        else maxSide = Math.max(90, Math.round(maxSide * 0.84));
-      }
-      onDone(best, bestBytes);
+function readJpegExifOrientation(file, cb) {
+  try {
+    var slice = file.slice ? file.slice(0, 65536) : file;
+    var r = new FileReader();
+    r.onload = function(ev) {
+      try {
+        var view = new DataView(ev.target.result);
+        if (view.byteLength < 12 || view.getUint16(0, false) !== 0xFFD8) { cb(1); return; }
+        var offset = 2, len = view.byteLength;
+        while (offset + 4 < len) {
+          var marker = view.getUint16(offset, false);
+          offset += 2;
+          if (marker === 0xFFE1) {
+            if (offset + 8 > len || view.getUint32(offset + 2, false) !== 0x45786966) { cb(1); return; }
+            var little = view.getUint16(offset + 8, false) === 0x4949;
+            var tiff = offset + 8;
+            var firstIfd = view.getUint32(tiff + 4, little);
+            if (tiff + firstIfd + 2 > len) { cb(1); return; }
+            var tags = view.getUint16(tiff + firstIfd, little);
+            for (var i = 0; i < tags; i++) {
+              var ent = tiff + firstIfd + 2 + i * 12;
+              if (ent + 12 <= len && view.getUint16(ent, little) === 0x0112) {
+                cb(view.getUint16(ent + 8, little) || 1);
+                return;
+              }
+            }
+            cb(1); return;
+          } else if ((marker & 0xFF00) !== 0xFF00) {
+            break;
+          } else {
+            offset += view.getUint16(offset, false);
+          }
+        }
+      } catch (e2) {}
+      cb(1);
     };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
+    r.onerror = function() { cb(1); };
+    r.readAsArrayBuffer(slice);
+  } catch (e) { cb(1); }
+}
+
+function loadOrientedImageFromFile(file, onImg) {
+  readJpegExifOrientation(file, function(orient) {
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      var img = new Image();
+      img.onload = function() {
+        if (!orient || orient === 1) { onImg(img); return; }
+        try {
+          var w = img.width, h = img.height;
+          var c = document.createElement('canvas');
+          var ctx = c.getContext('2d');
+          if (orient >= 5 && orient <= 8) { c.width = h; c.height = w; }
+          else { c.width = w; c.height = h; }
+          switch (orient) {
+            case 2: ctx.transform(-1, 0, 0, 1, w, 0); break;
+            case 3: ctx.transform(-1, 0, 0, -1, w, h); break;
+            case 4: ctx.transform(1, 0, 0, -1, 0, h); break;
+            case 5: ctx.transform(0, 1, 1, 0, 0, 0); break;
+            case 6: ctx.transform(0, 1, -1, 0, h, 0); break;
+            case 7: ctx.transform(0, -1, -1, 0, h, w); break;
+            case 8: ctx.transform(0, -1, 1, 0, 0, w); break;
+            default: break;
+          }
+          ctx.drawImage(img, 0, 0);
+          var fixed = new Image();
+          fixed.onload = function() { onImg(fixed); };
+          fixed.src = c.toDataURL('image/jpeg', 0.92);
+        } catch (eRot) {
+          onImg(img);
+        }
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function compressPhoto(file, maxBytes, onDone) {
+  loadOrientedImageFromFile(file, function(img) {
+    var maxSide = 260;
+    var quality = 0.78;
+    var best = '';
+    var bestBytes = Infinity;
+
+    for (var attempt = 0; attempt < 14; attempt++) {
+      var w = img.width, h = img.height;
+      var scale = Math.min(maxSide / w, maxSide / h, 1);
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.max(70, Math.round(w * scale));
+      canvas.height = Math.max(70, Math.round(h * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      var b64 = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+      var bytes = estimateBase64Bytes(b64);
+      best = b64;
+      bestBytes = bytes;
+      if (bytes <= maxBytes) break;
+      if (quality > 0.42) quality -= 0.08;
+      else maxSide = Math.max(90, Math.round(maxSide * 0.84));
+    }
+    onDone(best, bestBytes);
+  });
 }
 
 function showPhotoStatus(msg, type) {
@@ -2406,9 +2831,8 @@ function postPhotoViaHiddenForm(url, regNo, b64, onPosted) {
   }, 4500);
 }
 
-function uploadPhotoByChunks(regNo, b64, mimeType, onDone) {
+function uploadPhotoByChunksRaw(regNo, b64, mimeType, onDone) {
   // V19.46.1: प्रत्येक पायरीला (Start / Chunk / Finish) स्वतंत्र पुन्हा-प्रयत्न व स्पष्ट त्रुटी-संदेश.
-  // सर्व पायरी पुन्हा चालवणे सुरक्षित: Start/Chunk = Cache मध्ये तीच नोंद पुन्हा ठेवणे; Finish = जुनी फाइल नवीने बदलते.
   var uploadId = 'ph_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
   var chunkSize = 1400;
   var MAX_TRIES = 3;
@@ -2424,7 +2848,6 @@ function uploadPhotoByChunks(regNo, b64, mimeType, onDone) {
   function isTransient(r) {
     return !r || r.status === 'timeout' || (r.status === 'error' && /Empty response|Fetch error|network|Failed to fetch/i.test(r.message || ''));
   }
-  // एक पायरी: params पाठवा; क्षणिक अपयशावर ३ वेळा; शेवटी (result, tries) परत
   function step(label, params, progressText, cb) {
     var tries = 0;
     (function attempt() {
@@ -2439,7 +2862,7 @@ function uploadPhotoByChunks(regNo, b64, mimeType, onDone) {
   function failStep(label, r, tries, fallbackMsg) {
     var secs = Math.round((Date.now() - t0) / 1000);
     if (r && r.status === 'timeout') {
-      fail('Timeout — पायरी: ' + label + ' (' + tries + ' प्रयत्न, एकूण ' + secs + ' से.). सर्व्हर मंद/व्यस्त आहे; थोड्या वेळाने पुन्हा प्रयत्न करा.');
+      fail('Timeout — पायरी: ' + label + ' (' + tries + ' प्रयत्न, एकूण ' + secs + ' से.). सर्व्हर मंद/व्यस्त आहे.');
     } else {
       fail('पायरी: ' + label + ' — ' + ((r && r.message) || fallbackMsg));
     }
@@ -2448,7 +2871,7 @@ function uploadPhotoByChunks(regNo, b64, mimeType, onDone) {
   step('Start', {action:'photoChunkStart', uploadId:uploadId, regNo:regNo || '', mimeType:mimeType || 'image/jpeg', count:total},
     '⏳ Upload सुरू...', function(startResult, tries) {
     if (!startResult || startResult.status !== 'ok') {
-      failStep('Start', startResult, tries, 'Apps Script मध्ये photoChunkStart action नाही. Code update करून redeploy करा.');
+      failStep('Start', startResult, tries, 'Apps Script मध्ये photoChunkStart action नाही.');
       return;
     }
     sendChunk(0);
@@ -2460,12 +2883,14 @@ function uploadPhotoByChunks(regNo, b64, mimeType, onDone) {
         '⏳ Drive file तयार करत आहे...', function(doneResult, tries) {
         if (doneResult && doneResult.status === 'ok' && doneResult.photoUrl) {
           var urlEl = document.getElementById('s_photoUrl');
-          if (urlEl) urlEl.value = doneResult.photoUrl;
+          if (urlEl && (!regNo || String((document.getElementById('s_regNo2') || {}).value || '').trim() === String(regNo).trim())) {
+            urlEl.value = doneResult.photoUrl;
+          }
           showPhotoStatus('✅ Drive ला Save!', 'ok');
-          patchCacheEntry(regNo, {photoUrl: doneResult.photoUrl});   // V19.45
+          patchCacheEntry(regNo, {photoUrl: doneResult.photoUrl});
           onDone(doneResult.photoUrl);
         } else {
-          failStep('Finish', doneResult, tries, 'Upload पूर्ण झाला नाही. Apps Script redeploy/folder permission तपासा.');
+          failStep('Finish', doneResult, tries, 'Upload पूर्ण झाला नाही.');
         }
       });
       return;
@@ -2473,9 +2898,28 @@ function uploadPhotoByChunks(regNo, b64, mimeType, onDone) {
     step('Chunk ' + (idx + 1) + '/' + total, {action:'photoChunk', uploadId:uploadId, idx:idx, chunk:chunks[idx]},
       '⏳ Upload ' + (idx + 1) + '/' + total, function(chunkResult, tries) {
       if (chunkResult && chunkResult.status === 'ok') sendChunk(idx + 1);
-      else failStep('Chunk ' + (idx + 1) + '/' + total, chunkResult, tries, 'Chunk upload failed. Apps Script redeploy करा.');
+      else failStep('Chunk ' + (idx + 1) + '/' + total, chunkResult, tries, 'Chunk upload failed.');
     });
   }
+}
+
+function uploadPhotoByChunks(regNo, b64, mimeType, onDone) {
+  var offlineNow = (typeof navigator !== 'undefined' && navigator.onLine === false) || (currentUser && currentUser.offline);
+  if (offlineNow) {
+    photoQueueEnqueue(regNo, b64, mimeType);
+    showPhotoStatus('📦 ऑफलाइन रांगेत जतन (नेट आल्यावर अपलोड होईल)', 'info');
+    onDone(PENDING_PHOTO_PREFIX + String(regNo || '').trim(), '');
+    return;
+  }
+  uploadPhotoByChunksRaw(regNo, b64, mimeType, function(photoUrl, errMsg) {
+    if (!photoUrl && (!errMsg || /Timeout|network|Fetch error|Failed to fetch|Empty response/i.test(errMsg))) {
+      photoQueueEnqueue(regNo, b64, mimeType);
+      showPhotoStatus('📦 नेटवर्क समस्येमुळे ऑफलाइन फोटो क्यू मध्ये ठेवले', 'info');
+      onDone(PENDING_PHOTO_PREFIX + String(regNo || '').trim(), '');
+      return;
+    }
+    onDone(photoUrl, errMsg);
+  });
 }
 
 function uploadPhotoToDrive(regNo, onDone) {
@@ -2548,8 +2992,10 @@ function uploadOnlyPhoto() {
   }
   showStatus('s','⏳ फोटो Drive ला upload/update करत आहे...','ok');
   uploadPhotoToDrive(regNo, function(photoUrl){
-    if (photoUrl) {
-      // V19.45: पूर्ण फॉर्म-नोंद ने Cache बदलण्याऐवजी फक्त photoUrl बदला (बाकी माहिती सुरक्षित) व उघडे Profile ताजे करा
+    if (photoUrl && photoUrl.indexOf(PENDING_PHOTO_PREFIX) === 0) {
+      window._croppedEntryPhotoB64 = null;
+      showStatus('s','📦 नेट नसल्यामुळे फोटो ऑफलाइन रांगेत जतन केला आहे (नेट आल्यावर Drive ला अपलोड होईल).','ok');
+    } else if (photoUrl) {
       patchCacheEntry(regNo, {photoUrl: photoUrl});
       var urlEl2 = document.getElementById('s_photoUrl'); if (urlEl2) urlEl2.value = photoUrl;
       showStatus('s','✅ फोटो Upload/Update झाला!','ok');
@@ -2573,19 +3019,76 @@ function saveNew(pfx) {
   }
   showStatus(pfx,'⏳ फोटो upload करत आहे...','ok');
   uploadPhotoToDrive(data.regNo||data.studentId||data.firstName, function(photoUrl){
-    data.photoUrl = photoUrl;
+    if (photoUrl && photoUrl.indexOf(PENDING_PHOTO_PREFIX) === 0) {
+      data.photoUrl = document.getElementById('s_photoUrl') ? document.getElementById('s_photoUrl').value : '';
+    } else {
+      data.photoUrl = photoUrl;
+    }
     proceedSaveStudent(pfx, data);
   });
 }
 
-function proceedSaveStudent(pfx,data){
+function showStudentConflictBanner(msg, mode) {
+  var el = document.getElementById('s_conflictBanner');
+  if (!el) return;
+  el.style.display = 'block';
+  el.innerHTML = '<div style="font-weight:700;margin-bottom:6px">' + pmEsc(msg) + '</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+    '<button type="button" class="btn btn-blue btn-sm" onclick="sRefreshConflictedStudent()">🔄 ताजी नोंद आणा</button>' +
+    '<button type="button" class="btn btn-orange btn-sm" onclick="sForceSaveStudent(\'' + mode + '\')">⚠️ माझाच बदल पक्का करा (Force Save)</button>' +
+    '<button type="button" class="btn btn-gray btn-sm" onclick="document.getElementById(\'s_conflictBanner\').style.display=\'none\'">बंद</button>' +
+    '</div>';
+}
+
+function sRefreshConflictedStudent() {
+  var cBan = document.getElementById('s_conflictBanner');
+  if (cBan) cBan.style.display = 'none';
+  var reg = ((document.getElementById('s_regNo2') || {}).value || (document.getElementById('s_regNo') || {}).value || '').trim();
+  if (!reg) return;
+  showStatus('s', '⏳ सर्व्हरवरून ताजी नोंद आणत आहे...', 'ok');
+  jsonpRequest({ action: 'search', q: reg }, function(r) {
+    if (r && r.status === 'found' && r.data) {
+      rowTracker['s'] = r.rowIndex;
+      fillModule('s', r.data);
+      r.data._rowIndex = r.rowIndex;
+      updateCacheEntry(r.data);
+      showStatus('s', '✅ ताजी नोंद सर्व्हरवरून आणली (v' + (r.data.editVer || 0) + ').', 'ok');
+    } else {
+      showStatus('s', '⚠️ सर्व्हरवरून ताजी नोंद मिळाली नाही.', 'err');
+    }
+  });
+}
+
+function sForceSaveStudent(mode) {
+  var cBan = document.getElementById('s_conflictBanner');
+  if (cBan) cBan.style.display = 'none';
+  if (mode === 'update' && rowTracker['s']) {
+    updateRecord('s', true);
+  } else {
+    var data = collectStudent();
+    data.forceOverwrite = '1';
+    proceedSaveStudent('s', data, true);
+  }
+}
+
+function proceedSaveStudent(pfx, data, forceOverwrite){
   data.action='upsert';
+  if (window._studentFormEditVer > 0) data.expectedEditVer = window._studentFormEditVer;
+  if (forceOverwrite) data.forceOverwrite = '1';
   showStatus(pfx,'⏳ Google Sheets मध्ये Save/Update होत आहे...','ok');
   smartSave(data,function(r){
+    if (r && r.code === 'conflict') {
+      showStatus(pfx, r.message || '⚠️ Conflict आढळला!', 'err');
+      if (pfx === 's') showStudentConflictBanner(r.message || 'या विद्यार्थ्याची नोंद सर्व्हरवर बदलली आहे.', 'upsert');
+      return;
+    }
     handleSaveResult(pfx,r,'✅ विद्यार्थी माहिती Save/Update झाली! ('+data.firstName+')');
-    // Cache अपडेट करा — पुढचा search instant होईल
     if(r.status==='saved'||r.status==='ok'||r.status==='sent') {
       data._rowIndex = r.rowIndex || data._rowIndex || 0;
+      if (r.editVer || (r.extra && r.extra.editVer)) {
+        data.editVer = r.editVer || r.extra.editVer;
+        window._studentFormEditVer = data.editVer;
+      }
       updateCacheEntry(data);
       if (pfx === 's' && typeof showStudentSaveNotif === 'function') {
         showStudentSaveNotif(data.regNo, data.firstName, r.mode !== 'updated');
@@ -2594,7 +3097,7 @@ function proceedSaveStudent(pfx,data){
   });
 }
 
-function updateRecord(pfx) {
+function updateRecord(pfx, forceOverwrite) {
   if(!requireStudentEditor(pfx)) return;
   var url=getUrl(); if(!url){showStatus(pfx,'⚠️ URL टाका!','err');return;}
   if(!rowTracker[pfx]){showStatus(pfx,'⚠️ आधी शोधा — मग Update करा!','err');return;}
@@ -2606,6 +3109,8 @@ function updateRecord(pfx) {
     return;
   }
   data.action='update'; data.rowIndex=rowTracker[pfx];
+  if (window._studentFormEditVer > 0) data.expectedEditVer = window._studentFormEditVer;
+  if (forceOverwrite) data.forceOverwrite = '1';
   var savedRow=rowTracker[pfx];
 
   function doUpdate(d) {
@@ -2629,12 +3134,15 @@ function updateRecord(pfx) {
     }
   }
 
-  // फोटो बदलला असल्यास upload
   var fileInput = document.getElementById('s_photoInput');
   if(window._croppedEntryPhotoB64 || (fileInput && fileInput.files && fileInput.files[0])) {
     showStatus(pfx,'⏳ नवीन फोटो upload करत आहे...','ok');
     uploadPhotoToDrive(data.regNo||data.studentId||data.firstName, function(photoUrl){
-      data.photoUrl = photoUrl;
+      if (photoUrl && photoUrl.indexOf(PENDING_PHOTO_PREFIX) === 0) {
+        data.photoUrl = document.getElementById('s_photoUrl') ? document.getElementById('s_photoUrl').value : '';
+      } else {
+        data.photoUrl = photoUrl;
+      }
       doUpdate(data);
     });
   } else {
@@ -2646,9 +3154,18 @@ function updateRecord(pfx) {
 function proceedUpdateStudent(pfx,data,savedRow){
   showStatus(pfx,'⏳ Update होत आहे...','ok');
   smartSave(data,function(r){
+    if (r && r.code === 'conflict') {
+      showStatus(pfx, r.message || '⚠️ Conflict आढळला!', 'err');
+      if (pfx === 's') showStudentConflictBanner(r.message || 'या विद्यार्थ्याची नोंद सर्व्हरवर बदलली आहे.', 'update');
+      return;
+    }
     if(r.status==='ok'||r.status==='saved'||r.status==='sent'){
       showStatus(pfx,'✅ Row #'+savedRow+' Update झाला!','ok');
       data._rowIndex = savedRow;
+      if (r.editVer || (r.extra && r.extra.editVer)) {
+        data.editVer = r.editVer || r.extra.editVer;
+        window._studentFormEditVer = data.editVer;
+      }
       updateCacheEntry(data);
       rowTracker[pfx]=null;
       var ub=document.getElementById('s_updateBtn'); if(ub) ub.style.display='none';
@@ -3122,6 +3639,9 @@ function clearForm(pfx) {
     el.value='';
   });
   if(pfx==='s'){
+    window._studentFormEditVer = 0;
+    var cBan = document.getElementById('s_conflictBanner');
+    if (cBan) { cBan.style.display = 'none'; cBan.innerHTML = ''; }
     var n=document.getElementById('s_nationality'); if(n) n.value='Indian';
     var st=document.getElementById('s_state'); if(st) st.value='Maharashtra';
     var c=document.getElementById('s_country'); if(c) c.value='India';
@@ -6469,6 +6989,8 @@ function openPersonalContactModal(studentObj) {
   }
   if (phSt) phSt.textContent = '';
   if (stEl) stEl.textContent = '';
+  var cElM = document.getElementById('pcModalConflict');
+  if (cElM) { cElM.style.display = 'none'; cElM.innerHTML = ''; }
   var wEl = document.getElementById('pc_whatsapp');
   var cEl = document.getElementById('pc_contact');
   var aEl = document.getElementById('pc_alt');
@@ -6477,6 +6999,10 @@ function openPersonalContactModal(studentObj) {
   if (cEl) { cEl.value = d.contact || ''; cEl.disabled = false; }
   if (aEl) { aEl.value = d.alternateMobile || ''; aEl.disabled = false; }
   if (addrEl) { addrEl.value = d.address || ''; addrEl.disabled = false; }
+  var localPv = getLocalPhotoPreview(d.regNo);
+  if (localPv && phWrap) {
+    phWrap.innerHTML = '<img src="' + escAttr(localPv) + '" alt="photo">';
+  }
   var m = document.getElementById('personalContactModal');
   if (m) m.style.display = 'flex';
 }
@@ -6486,7 +7012,23 @@ function closePersonalContactModal() {
   if (m) m.style.display = 'none';
 }
 
-function savePersonalContactModal() {
+function pcRefreshStudentAfterConflict() {
+  var d = window._personalContactStudent;
+  if (!d || !d.regNo) return;
+  var cEl = document.getElementById('pcModalConflict');
+  if (cEl) cEl.style.display = 'none';
+  jsonpRequest({ action: 'search', q: String(d.regNo) }, function(r) {
+    if (r && r.status === 'found' && r.data) {
+      r.data._rowIndex = r.rowIndex;
+      updateCacheEntry(r.data);
+      openPersonalContactModal(r.data);
+      var stEl = document.getElementById('pcModalStatus');
+      if (stEl) { stEl.style.color = '#7ef7a0'; stEl.textContent = '✅ ताजी माहिती सर्व्हरवरून आणली!'; }
+    }
+  });
+}
+
+function savePersonalContactModal(forceOverwrite) {
   var d = window._personalContactStudent;
   if (!d) return;
   if (!canEditPersonalInfoForStudent(d)) {
@@ -6498,7 +7040,9 @@ function savePersonalContactModal() {
   var alt = (document.getElementById('pc_alt').value || '').trim();
   var addr = (document.getElementById('pc_address').value || '').trim();
   var stEl = document.getElementById('pcModalStatus');
+  var cEl = document.getElementById('pcModalConflict');
   var btn = document.getElementById('pcModalSaveBtn');
+  if (cEl) { cEl.style.display = 'none'; cEl.innerHTML = ''; }
   if (stEl) { stEl.style.color = '#ffe07a'; stEl.textContent = '⏳ जतन होत आहे...'; }
   if (btn) btn.disabled = true;
 
@@ -6516,10 +7060,24 @@ function savePersonalContactModal() {
     otherMobile: alt,
     updatedBy: currentUser ? currentUser.username : ''
   };
+  if (parseInt(d.editVer || '0', 10) > 0) payload.expectedEditVer = parseInt(d.editVer, 10);
+  if (forceOverwrite) payload.forceOverwrite = '1';
   var patch = { contact: contact, address: addr, whatsappMobile: wa, alternateMobile: alt };
   smartSave(payload, function(r) {
     if (btn) btn.disabled = false;
+    if (r && r.code === 'conflict') {
+      if (stEl) { stEl.style.color = '#ffb0b0'; stEl.textContent = '⚠️ सर्व्हरवर बदल आढळला!'; }
+      if (cEl) {
+        cEl.style.display = 'block';
+        cEl.innerHTML = '<div style="margin-bottom:6px">' + pmEsc(r.message || 'दुसऱ्या डिव्हाइसवरून बदल झाला आहे.') + '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+          '<button type="button" class="btn btn-blue btn-sm" onclick="pcRefreshStudentAfterConflict()">🔄 ताजी माहिती आणा</button>' +
+          '<button type="button" class="btn btn-orange btn-sm" onclick="savePersonalContactModal(true)">⚠️ Force Save</button></div>';
+      }
+      return;
+    }
     if (r && (r.status === 'ok' || r.queued)) {
+      if (r.editVer || (r.extra && r.extra.editVer)) patch.editVer = r.editVer || r.extra.editVer;
       patchLoadedStudentPersonal(d.regNo, patch);
       if (stEl) {
         stEl.style.color = '#7ef7a0';
@@ -6711,10 +7269,13 @@ function tchBuildAbsentListFromMap() {
   });
 }
 
+window._tchAttVerMap = window._tchAttVerMap || {};
 function tchLoadAttendanceForDate() {
   var dateEl = document.getElementById('tch_attDate');
   var date = (dateEl && dateEl.value) || new Date().toISOString().slice(0,10);
   if (dateEl && !dateEl.value) dateEl.value = date;
+  var cBan = document.getElementById('tch_attConflictBanner');
+  if (cBan) { cBan.style.display = 'none'; cBan.innerHTML = ''; }
   if (Object.prototype.hasOwnProperty.call(tchAttDateCache, date)) {
     tchAttMap = JSON.parse(JSON.stringify(tchAttDateCache[date] || {}));
     tchRenderAttendanceFiltered();
@@ -6726,6 +7287,7 @@ function tchLoadAttendanceForDate() {
     var absentMap = {};
     if (r && r.status === 'ok') {
       (r.data||[]).forEach(function(a){ absentMap[String(a.regNo)] = a.reason || ''; });
+      window._tchAttVerMap[date] = parseInt(r.attVer || '0', 10) || 0;
     }
     tchAttMap = absentMap;
     tchAttDateCache[date] = JSON.parse(JSON.stringify(absentMap));
@@ -7018,14 +7580,15 @@ function tchApplyOptimisticDashboardStats(absentList, date) {
   setTxt('tch_absentTotal2', absCnt);
 }
 
-function tchSaveAttendance() {
+function tchSaveAttendance(forceOverwrite) {
   var date = (document.getElementById('tch_attDate') || {}).value;
   var stEl = document.getElementById('tch_attStatus');
   var syncEl = document.getElementById('tch_attSyncBadge');
+  var cBan = document.getElementById('tch_attConflictBanner');
+  if (cBan) { cBan.style.display = 'none'; cBan.innerHTML = ''; }
   if (!date) { if (stEl) stEl.textContent = '⚠️ तारीख निवडा.'; return; }
   var absentList = tchBuildAbsentListFromMap();
 
-  // ⚡ Optimistic UI + Local Cache Update (तत्काळ सेव्ह)
   tchAttDateCache[date] = JSON.parse(JSON.stringify(tchAttMap));
   tchAbsentToday = absentList;
   tchRenderAttContactList(absentList);
@@ -7040,9 +7603,26 @@ function tchSaveAttendance() {
 
   var data = { action:'saveAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: date,
     absentJson: JSON.stringify(absentList), markedBy: currentUser.username };
+  var expVer = (window._tchAttVerMap && window._tchAttVerMap[date]) ? window._tchAttVerMap[date] : 0;
+  if (expVer > 0) data.expectedAttVer = expVer;
+  if (forceOverwrite) data.forceOverwrite = '1';
   smartSave(data, function(r) {
     if (syncEl) syncEl.style.display = 'none';
+    if (r && r.code === 'conflict') {
+      if (stEl) { stEl.style.color = '#ff9a9a'; stEl.textContent = '⚠️ सर्व्हरवर हजेरी बदलली आहे!'; }
+      if (cBan) {
+        cBan.style.display = 'block';
+        cBan.innerHTML = '<div style="font-weight:700;margin-bottom:6px">' + pmEsc(r.message || 'हजेरी दुसऱ्या डिव्हाइसवरून बदलली आहे.') + '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          '<button type="button" class="btn btn-blue btn-sm" onclick="tchLoadAttendanceForDate()">🔄 सर्व्हर हजेरी आणा</button>' +
+          '<button type="button" class="btn btn-orange btn-sm" onclick="tchSaveAttendance(true)">⚠️ Force Save</button></div>';
+      }
+      return;
+    }
     if (r && r.status === 'ok') {
+      if (r.attVer || (r.extra && r.extra.attVer)) {
+        window._tchAttVerMap[date] = r.attVer || r.extra.attVer;
+      }
       if (stEl) {
         stEl.style.color = '#7ef7a0';
         stEl.textContent = '✅ सर्व्हरवर पक्के जतन झाले (' + absentList.length + ' अनुपस्थित).';
@@ -7899,6 +8479,8 @@ function getDiagnosticsStorageInfo() {
     studentCount: studentCache.data ? studentCache.data.length : 0,
     studentLoaded: !!studentCache.loaded,
     pendingCount: pendingLoad().length,
+    pendingPhotosCount: photoQueueLoad().length,
+    pendingConflictCount: pendingLoad().filter(function(x) { return !!x.isConflict; }).length,
     cerrCount: cerrLoad().length,
     swState: (typeof window !== 'undefined' && window._sgsSwState) ? window._sgsSwState : 'अज्ञात'
   };
@@ -7921,6 +8503,8 @@ function saLoadDiagnostics() {
 
   jsonpRequest({ action: 'getSystemDiagnostics', requesterRole: currentUser ? currentUser.role : '' }, function(r) {
     var pingMs = Date.now() - tPing;
+    window._lastDiagnosticsServer = r || null;
+    window._lastDiagnosticsPingMs = pingMs;
     var lines = [];
     lines.push('📡 <b>सर्व्हर प्रतिसाद वेग:</b> <span style="color:' + (pingMs < 1500 ? '#7ef7a0' : '#ffd27a') + '">' + pingMs + ' ms</span> | सर्व्हर आवृत्ती: <b>' + escRpHtml((r && r.serverVersion) || '—') + '</b> (Web: ' + APP_VERSION + ')');
     if (r && r.status === 'ok') {
@@ -7932,7 +8516,7 @@ function saLoadDiagnostics() {
     lines.push('💾 <b>स्टोरेज (IndexedDB / PWA):</b> ' + (localInfo.idbSupported ? '<span style="color:#7ef7a0">✅ IndexedDB सक्रिय</span>' : '⚠️ localStorage Fallback') +
       ' | localStorage वापर: <b>' + localInfo.lsKb + ' KB</b> (' + localInfo.lsKeys + ' keys) | SWR मेमरी: ' + localInfo.swrMemCount + ' नोंदी');
     lines.push('📦 <b>ऑफलाईन PWA (Service Worker):</b> ' + escRpHtml(localInfo.swState) + ' | विद्यार्थी कॅशे: <b>' + localInfo.studentCount + '</b> | शेवटचा Daily सिंक: <b>' + escRpHtml(dailyDate) + '</b>');
-    lines.push('📶 <b>रांग व त्रुटी:</b> Pending Saves: <b style="color:' + (localInfo.pendingCount ? '#ffd27a' : '#7ef7a0') + '">' + localInfo.pendingCount + '</b> | Client Error नोंदी: <b>' + localInfo.cerrCount + '</b> | Client Roster Ver: <code>' + escRpHtml(String(syncMeta.ver || '—')) + '</code>');
+    lines.push('📶 <b>रांग व त्रुटी:</b> Pending Saves: <b style="color:' + (localInfo.pendingCount ? '#ffd27a' : '#7ef7a0') + '">' + localInfo.pendingCount + '</b> | Pending Photos: <b>' + localInfo.pendingPhotosCount + '</b> | Conflicts: <b>' + localInfo.pendingConflictCount + '</b> | Client Errors: <b>' + localInfo.cerrCount + '</b> | Roster Ver: <code>' + escRpHtml(String(syncMeta.ver || '—')) + '</code>');
     infoEl.innerHTML = lines.map(function(x) { return '<div style="margin-bottom:4px">' + x + '</div>'; }).join('');
 
     if (perfEl) {
@@ -7948,6 +8532,42 @@ function saLoadDiagnostics() {
       }
     }
   });
+}
+
+function saExportHealthReport() {
+  var localInfo = getDiagnosticsStorageInfo();
+  var syncMeta = { ver: '', serverTimeMs: 0 };
+  try { syncMeta = loadStudentSyncMeta(); } catch (eM) {}
+  var report = {
+    generatedAt: new Date().toISOString(),
+    appVersion: APP_VERSION,
+    user: currentUser ? { username: currentUser.username, role: currentUser.role, offline: !!currentUser.offline } : null,
+    online: (typeof navigator !== 'undefined') ? navigator.onLine : true,
+    userAgent: cerrUA(),
+    diagnostics: localInfo,
+    syncMeta: syncMeta,
+    serverPingMs: window._lastDiagnosticsPingMs || null,
+    serverDiagnostics: window._lastDiagnosticsServer || null,
+    pendingSavesMeta: pendingLoad().map(function(x) {
+      return { action: x.data && x.data.action, queuedAt: x.queuedAt, tries: x.tries || 0, failed: !!x.failed, isConflict: !!x.isConflict, lastError: x.lastError || '' };
+    }),
+    pendingPhotosMeta: photoQueueLoad().map(function(p) {
+      return { regNo: p.regNo, sizeBytes: p.sizeBytes, queuedAt: p.queuedAt, tries: p.tries || 0, failed: !!p.failed, lastError: p.lastError || '' };
+    }),
+    clientErrors: cerrLoad()
+  };
+  var jsonStr = JSON.stringify(report, null, 2);
+  try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(jsonStr); } catch (eCp) {}
+  var blob = new Blob([jsonStr], { type: 'application/json' });
+  var a = document.createElement('a'), d = new Date();
+  function z(n) { return (n < 10 ? '0' : '') + n; }
+  a.href = URL.createObjectURL(blob);
+  a.download = 'sgs_health_report_' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + '.json';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function() { URL.revokeObjectURL(a.href); if (a.parentNode) a.parentNode.removeChild(a); }, 500);
+  var stEl = document.getElementById('sa_diagStatus');
+  if (stEl) stEl.innerHTML = '<span style="color:#7ef7a0">✅ हेल्थ व क्रॅश रिपोर्ट (.json) डाउनलोड झाला आणि क्लिपबोर्डवर कॉपी केला!</span>';
 }
 
 function saClearServerCaches() {
@@ -8808,16 +9428,48 @@ if (typeof window !== 'undefined') {
     var b = document.getElementById('pwaInstallBtn'); if (b) b.style.display = 'none';
   });
   if (typeof window !== 'undefined') window._sgsSwState = 'नोंदणी प्रलंबित';
+  var _swUpdateTriggeredReload = false;
+  function showSwLiveUpdateBanner(waitingWorker) {
+    if (!waitingWorker) return;
+    window._waitingSwWorker = waitingWorker;
+    window._sgsSwState = '🚀 नवीन आवृत्ती तयार';
+    verBanner('🚀 अ‍ॅपची नवीन आवृत्ती डाउनलोड झाली आहे! <button type="button" class="btn btn-gold btn-sm" onclick="applyPwaLiveUpdate()">🔄 आत्ता अपडेट करा</button> <button type="button" class="btn btn-gray btn-sm" onclick="document.getElementById(\'verBanner\').remove()">नंतर</button>');
+  }
+  window.applyPwaLiveUpdate = function() {
+    var w = window._waitingSwWorker;
+    if (w) {
+      _swUpdateTriggeredReload = true;
+      w.postMessage({ type: 'SKIP_WAITING' });
+    } else {
+      verRefreshNow();
+    }
+  };
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function() {
       navigator.serviceWorker.register('./sw.js').then(function(reg) {
         window._sgsSwState = reg.active ? '✅ सक्रिय (Offline Ready)' : '⏳ सक्रिय होत आहे';
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          showSwLiveUpdateBanner(reg.waiting);
+        }
         reg.addEventListener('updatefound', function() {
           window._sgsSwState = '🔄 नवीन आवृत्ती डाउनलोड होत आहे';
+          var nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', function() {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              showSwLiveUpdateBanner(nw);
+            }
+          });
         });
       }).catch(function() {
         window._sgsSwState = '⚠️ नोंदणी अपयशी';
       });
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', function() {
+      if (_swUpdateTriggeredReload) {
+        _swUpdateTriggeredReload = false;
+        location.reload();
+      }
     });
   } else if (typeof window !== 'undefined') {
     window._sgsSwState = 'HTTP/HTTPS आवश्यक';
@@ -13315,13 +13967,9 @@ function handleCropPickerFile(inp) {
 }
 
 function loadFileIntoCropper(file) {
-  var r = new FileReader();
-  r.onload = function(ev) {
-    var img = new Image();
-    img.onload = function() { loadImageIntoCropper(img); };
-    img.src = ev.target.result;
-  };
-  r.readAsDataURL(file);
+  loadOrientedImageFromFile(file, function(img) {
+    loadImageIntoCropper(img);
+  });
 }
 
 function loadImageIntoCropper(img) {
@@ -13398,7 +14046,14 @@ function confirmCroppedPhoto() {
     var pst = document.getElementById(isModalTarget ? 'pcModalPhotoStatus' : 'prof_photoStatus');
     if (pst) { pst.style.display = 'block'; pst.style.color = '#ffe07a'; pst.textContent = '⏳ Upload (' + (res.bytes/1024).toFixed(1) + ' KB)...'; }
     uploadPhotoByChunks(reg, res.b64, 'image/jpeg', function(photoUrl, errMsg) {
-      if (photoUrl) {
+      if (photoUrl && photoUrl.indexOf(PENDING_PHOTO_PREFIX) === 0) {
+        var previewSrc = dataUri;
+        var pcWrapQ = document.getElementById('pcModalPhotoWrap');
+        if (pcWrapQ && isModalTarget) pcWrapQ.innerHTML = '<img src="' + escAttr(previewSrc) + '" alt="photo">';
+        var profImgQ = document.getElementById('prof_photoImg');
+        if (profImgQ && !isModalTarget) profImgQ.src = previewSrc;
+        if (pst) { pst.style.color = '#ffd27a'; pst.textContent = '📦 नेट नाही — फोटो ऑफलाइन रांगेत जतन (नेट आल्यावर Drive ला अपलोड होईल)'; }
+      } else if (photoUrl) {
         patchLoadedStudentPersonal(reg, { photoUrl: photoUrl });
         var pcWrap = document.getElementById('pcModalPhotoWrap');
         if (pcWrap && isModalTarget) {

@@ -1,5 +1,5 @@
-// SGS School Management System — Offline PWA App Shell Service Worker (V19.65)
-const CACHE_NAME = 'sgs-school-shell-v19.65';
+// SGS School Management System — Offline PWA App Shell Service Worker (V19.66)
+const CACHE_NAME = 'sgs-school-shell-v19.66';
 const CORE_SHELL_URLS = [
   './',
   './index.html',
@@ -25,7 +25,9 @@ self.addEventListener('install', function (event) {
         );
       });
     }).then(function () {
-      return self.skipWaiting();
+      if (!self.registration || !self.registration.active) {
+        return self.skipWaiting();
+      }
     })
   );
 });

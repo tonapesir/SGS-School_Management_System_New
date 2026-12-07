@@ -116,7 +116,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V19.66";   // V19.66: ॲप (script.js APP_VERSION) शी जुळते का हे क्लायंट ping वरून तपासतो
+var SERVER_VERSION = "V19.67";   // V19.67: ॲप (script.js APP_VERSION) व SCHEMA_VERSION शी जुळते का हे क्लायंट ping वरून तपासतो
+var SCHEMA_VERSION = 2;
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval"];
 function getJsonPropMap_(propName) {
   try {
     var raw = PropertiesService.getScriptProperties().getProperty(propName);
@@ -207,6 +209,8 @@ function doGetCore_(e) {
         status:"ok",
         message:"Connected! Sheet: " + ssName,
         version: SERVER_VERSION,
+        schemaVersion: SCHEMA_VERSION,
+        capabilities: SERVER_CAPABILITIES,
         acYear: currentAcYear_(),
         webAppUrl: getLiveWebAppUrl_(),
         serverTimeMs: Date.now(),
@@ -648,6 +652,8 @@ function handleAction(d, cb) {
       result = doRevokeAllSessionsApi(d);
     } else if (action === "clearServerCaches") {
       result = doClearServerCaches(d);
+    } else if (action === "bulkImportStudents") {
+      result = doBulkImportStudents(d);
     } else {
       return wrap(cb, {status:"error", message:"Unknown action: "+action});
     }
@@ -656,7 +662,8 @@ function handleAction(d, cb) {
     // Students sheet बदलणाऱ्या कृतींनंतर Roster Cache रद्द करा
     if (action === "save" || action === "update" || action === "upsert" || action === "updateClassDivision" ||
         action === "saveStudentContact" || action === "promoteStudents" || action === "undoPromotion" ||
-        action === "archivePassedOut" || action === "restorePassedOut" || action === "renumberRolls") {
+        action === "archivePassedOut" || action === "restorePassedOut" || action === "renumberRolls" ||
+        action === "bulkImportStudents") {
       invalidateRosterCache_();
     }
     if (action === "save_lc" || action === "update_lc" || action === "upsert_lc" ||
@@ -3718,6 +3725,8 @@ function doGetSystemDiagnostics(p, cb) {
     return wrap(cb, {
       status: "ok",
       serverVersion: SERVER_VERSION,
+      schemaVersion: SCHEMA_VERSION,
+      capabilities: SERVER_CAPABILITIES,
       acYear: currentAcYear_(),
       rosterVer: rVer,
       studentsCacheWarm: warmChunks > 0,
@@ -3975,6 +3984,212 @@ function doCheckDuplicate(p, cb) {
     return wrap(cb, {status:"ok", duplicate:false, match:null});
   } catch (err) {
     return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+// =====================================================================
+// ===== V19.67 — बल्क Excel / CSV विद्यार्थी इम्पोर्ट (फक्त Super User साठी) =====
+// =====================================================================
+function doBulkImportStudents(d) {
+  var authErr = authSuperOnly_(d, "बल्क Excel डेटा इम्पोर्ट");
+  if (authErr) return {status:"error", code:"forbidden", message:authErr};
+
+  var rows = [];
+  try { rows = JSON.parse(d.rowsJson || "[]"); } catch (eJson) {
+    return {status:"error", message:"अवैध JSON डेटा प्राप्त झाला."};
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return {status:"error", message:"इम्पोर्ट करण्यासाठी किमान एक विद्यार्थी ओळ आवश्यक आहे."};
+  }
+  if (rows.length > 200) {
+    return {status:"error", message:"एका टप्प्यात कमाल २०० ओळी पाठवा."};
+  }
+
+  var mode = String(d.mode || "upsert").toLowerCase();
+  if (mode !== "insert_only") mode = "upsert";
+  var backupFirst = String(d.backupFirst || "") === "1";
+
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(25000);
+    locked = true;
+    var sh = getOrCreateSheet("Students", MAIN_HEADERS);
+    if (backupFirst && sh.getLastRow() >= 2) {
+      var bkStamp = istTodayIso_() + "_" + Date.now().toString(36).slice(-4);
+      makeStudentsBackup_(sh, "Students_BeforeBulkImport_" + bkStamp, "Students_BeforeBulkImport_");
+    }
+
+    var lastRow = sh.getLastRow();
+    var existingRows = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, MAIN_HEADERS.length).getValues() : [];
+    var regToRowIdx = {};
+    var sidToRowIdx = {};
+    var aadharOwner = {};
+    for (var i = 0; i < existingRows.length; i++) {
+      var er = existingRows[i];
+      var rNum = i + 2;
+      var rReg = String(er[2] || "").trim().toLowerCase();
+      var rSid = String(er[3] || "").trim().toLowerCase();
+      var rAad = normDigits_(er[5]);
+      if (rReg) regToRowIdx[rReg] = rNum;
+      if (rSid) sidToRowIdx[rSid] = rNum;
+      if (rAad.length === 12 && rReg) aadharOwner[rAad] = rReg;
+    }
+
+    var acYear = currentAcYear_();
+    var ts = istTimestamp_();
+    var inserted = 0, updated = 0, skipped = 0;
+    var errors = [];
+    var changedRegs = [];
+    var rowsToAppend = [];
+
+    function pick(itemVal, existingVal) {
+      if (itemVal !== undefined && itemVal !== null && String(itemVal).trim() !== "") {
+        return String(itemVal).trim();
+      }
+      return existingVal !== undefined && existingVal !== null ? existingVal : "";
+    }
+
+    for (var idx = 0; idx < rows.length; idx++) {
+      var it = rows[idx] || {};
+      var regNo = String(it.regNo || "").trim();
+      var firstName = String(it.firstName || "").trim();
+      if (!regNo || !firstName) {
+        errors.push("ओळ " + (idx + 1) + ": Reg No व नाव आवश्यक आहे.");
+        continue;
+      }
+      var regKey = regNo.toLowerCase();
+      var sid = String(it.studentId || "").trim();
+      var nAad = normDigits_(it.aadhar || "");
+      if (it.aadhar && String(it.aadhar).trim() !== "" && nAad.length !== 12) {
+        errors.push("Reg " + regNo + ": आधार क्रमांक १२ अंकी हवा.");
+        continue;
+      }
+      if (nAad.length === 12 && aadharOwner[nAad] && aadharOwner[nAad] !== regKey) {
+        errors.push("Reg " + regNo + ": हा आधार क्रमांक आधीच Reg " + aadharOwner[nAad] + " ला आहे.");
+        continue;
+      }
+
+      var existingRowNum = regToRowIdx[regKey] || (sid ? sidToRowIdx[sid.toLowerCase()] : 0) || 0;
+      if (existingRowNum > 0) {
+        if (mode === "insert_only") {
+          skipped++;
+          continue;
+        }
+        var oldArr = existingRows[existingRowNum - 2];
+        var dobVal = pick(parseSheetIso_(it.dob) || it.dob, oldArr[16]);
+        var admVal = pick(parseSheetIso_(it.admissionDate) || it.admissionDate, oldArr[22]);
+        var mergedRow = [
+          oldArr[0] || ts,
+          acYear,
+          regNo,
+          pick(sid, oldArr[3]),
+          pick(it.bookNo, oldArr[4]),
+          nAad || oldArr[5] || "",
+          pick(it.iyatta, oldArr[6]),
+          pick(it.tukdi, oldArr[7]),
+          pick(it.pen, oldArr[8]),
+          pick(it.rollNo, oldArr[9]),
+          pick(firstName, oldArr[10]),
+          pick(it.motherName, oldArr[11]),
+          pick(it.gender, oldArr[12]),
+          pick(it.religion, oldArr[13]),
+          pick(it.caste, oldArr[14]),
+          pick(it.subcaste, oldArr[15]),
+          dobVal,
+          pick(it.dobWords, oldArr[17]),
+          pick(it.nationality, oldArr[18]),
+          pick(it.motherTongue, oldArr[19]),
+          pick(it.birthVillage, oldArr[20]),
+          pick(it.prevSchool, oldArr[21]),
+          admVal,
+          pick(it.admissionClass, oldArr[23]),
+          pick(it.contact, oldArr[24]),
+          pick(it.address, oldArr[25]),
+          pick(it.photoUrl, oldArr[26]),
+          pick(it.whatsappMobile, oldArr[27]),
+          pick(it.alternateMobile, oldArr[28]),
+          pick(it.category, oldArr[29]),
+          pick(it.minority, oldArr[30])
+        ];
+        sh.getRange(existingRowNum, 1, 1, MAIN_HEADERS.length).setValues([mergedRow]);
+        existingRows[existingRowNum - 2] = mergedRow;
+        if (nAad.length === 12) aadharOwner[nAad] = regKey;
+        bumpStudentEditVer_(regNo, sid);
+        changedRegs.push(regNo);
+        updated++;
+      } else {
+        var newDob = parseSheetIso_(it.dob) || String(it.dob || "").trim();
+        var newAdm = parseSheetIso_(it.admissionDate) || String(it.admissionDate || "").trim();
+        var newRow = [
+          ts,
+          acYear,
+          regNo,
+          sid,
+          String(it.bookNo || "").trim(),
+          nAad,
+          String(it.iyatta || "").trim(),
+          String(it.tukdi || "").trim(),
+          String(it.pen || "").trim(),
+          String(it.rollNo || "").trim(),
+          firstName,
+          String(it.motherName || "").trim(),
+          String(it.gender || "").trim(),
+          String(it.religion || "").trim(),
+          String(it.caste || "").trim(),
+          String(it.subcaste || "").trim(),
+          newDob,
+          String(it.dobWords || "").trim(),
+          String(it.nationality || "भारतीय").trim(),
+          String(it.motherTongue || "मराठी").trim(),
+          String(it.birthVillage || "").trim(),
+          String(it.prevSchool || "").trim(),
+          newAdm,
+          String(it.admissionClass || "").trim(),
+          String(it.contact || "").trim(),
+          String(it.address || "").trim(),
+          String(it.photoUrl || "").trim(),
+          String(it.whatsappMobile || "").trim(),
+          String(it.alternateMobile || "").trim(),
+          String(it.category || "").trim(),
+          String(it.minority || "").trim()
+        ];
+        rowsToAppend.push(newRow);
+        var projectedIdx = (lastRow >= 2 ? lastRow : 1) + rowsToAppend.length;
+        regToRowIdx[regKey] = projectedIdx;
+        if (sid) sidToRowIdx[sid.toLowerCase()] = projectedIdx;
+        if (nAad.length === 12) aadharOwner[nAad] = regKey;
+        bumpStudentEditVer_(regNo, sid);
+        changedRegs.push(regNo);
+        inserted++;
+      }
+    }
+
+    if (rowsToAppend.length > 0) {
+      var startAppendRow = Math.max(sh.getLastRow(), 1) + 1;
+      ensureRows_(sh, startAppendRow + rowsToAppend.length - 1);
+      sh.getRange(startAppendRow, 1, rowsToAppend.length, MAIN_HEADERS.length).setValues(rowsToAppend);
+    }
+    if (changedRegs.length > 0) {
+      recordStudentDelta_(changedRegs);
+    }
+
+    return {
+      rowIndex: 0,
+      mode: mode,
+      count: inserted + updated,
+      message: "✅ बल्क इम्पोर्ट: " + inserted + " नवे, " + updated + " अपडेट, " + skipped + " वगळले" + (errors.length ? (", " + errors.length + " त्रुटी") : ""),
+      extra: {
+        inserted: inserted,
+        updated: updated,
+        skipped: skipped,
+        errors: errors.slice(0, 40)
+      }
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
   }
 }
 

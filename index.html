@@ -2175,6 +2175,43 @@
     </div>
   </div>
 
+  <div class="card" id="sa_bulkImportCard" style="margin-bottom:16px;border:2px solid #d49b27">
+    <div class="card-header">
+      <div><h2>📥 बल्क Excel / CSV विद्यार्थी इम्पोर्ट (फक्त Super User)</h2><p>Excel (.xlsx / .xls) किंवा CSV फाइलमधून शेकडो विद्यार्थी एकाच वेळी जोडा/अपडेट करा (Dry-Run Diff तपासणीसह)</p></div>
+      <button type="button" class="btn btn-gold btn-sm" onclick="saDownloadSampleExcel()">📄 Sample Excel Template</button>
+    </div>
+    <div class="card-body">
+      <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+        <div class="fg" style="min-width:220px;flex:1">
+          <label>Excel / CSV फाइल निवडा (.xlsx, .xls, .csv)</label>
+          <input type="file" id="sa_bulkFileInput" accept=".xlsx,.xls,.csv" onchange="saPreviewBulkExcel(this)" style="padding:6px;background:var(--peach);border-radius:var(--r);border:1.5px solid var(--pb);width:100%">
+        </div>
+        <div class="fg w200">
+          <label>इम्पोर्ट मोड</label>
+          <select id="sa_bulkMode" onchange="saRenderBulkPreview()" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
+            <option value="upsert">नवीन जोडा + जुने अपडेट (Upsert)</option>
+            <option value="insert_only">फक्त नवीन विद्यार्थी जोडा (Insert Only)</option>
+          </select>
+        </div>
+        <div class="fg" style="flex:0 0 auto;padding-bottom:6px">
+          <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="sa_bulkBackupFirst" checked> इम्पोर्टपूर्वी स्वयंचलित Backup घ्या</label>
+        </div>
+      </div>
+      <div id="sa_bulkStatus" style="font-size:12.5px;margin-bottom:8px;color:#cfd8e8"></div>
+      <div id="sa_bulkSummary" style="display:none;margin-bottom:10px;padding:10px;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15);font-size:12.5px"></div>
+      <div id="sa_bulkActions" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button type="button" class="btn btn-green" id="sa_bulkRunBtn" onclick="saRunBulkImport()">🚀 सर्व्हरवर इम्पोर्ट सुरू करा</button>
+        <button type="button" class="btn btn-gray btn-sm" onclick="saClearBulkImport()">✖ साफ करा</button>
+      </div>
+      <div id="sa_bulkPreviewWrap" style="display:none;overflow-x:auto;max-height:360px;overflow-y:auto">
+        <table class="hist-table">
+          <thead><tr><th>स्थिती</th><th>ओळ</th><th>Reg No</th><th>संपूर्ण नाव</th><th>वर्ग / तुकडी</th><th>तपशील / बदल (Diff)</th></tr></thead>
+          <tbody id="sa_bulkPreviewTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <div class="card" style="margin-bottom:16px">
     <div class="card-header"><div><h2>💰 शाळा-व्यापी फी थकबाकी यादी</h2><p>सर्वाधिक थकबाकी असलेले विद्यार्थी प्रथम — संपूर्ण शाळेचे; Excel / PDF Export</p></div></div>
     <div class="card-body">
@@ -2488,7 +2525,10 @@
   <div class="tch-panel" id="tchp-roster">
     <div class="frow" style="gap:10px;margin-bottom:10px;align-items:flex-end;flex-wrap:wrap">
       <div class="fg" style="min-width:200px;flex:1"><label>शोधा (नाव / Reg No / PEN)</label><input id="tch_rosterSearch" placeholder="नाव / Reg / PEN टाइप करा..." oninput="tchRenderRoster()"></div>
-      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold btn-sm" onclick="openTeacherRosterIdCards()">🪪 वर्ग ID Cards (Print / PDF)</button></div>
+      <div class="fg" style="flex:0 0 auto;display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-blue btn-sm" id="tch_prefetchPhotosBtn" onclick="tchPrefetchClassPhotos()">📷 वर्ग फोटो ऑफलाइन कॅश</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="openTeacherRosterIdCards()">🪪 वर्ग ID Cards (Print / PDF)</button>
+      </div>
     </div>
     <div id="tch_rosterFilterBar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
     <div style="overflow-x:auto">
@@ -2804,28 +2844,31 @@
     <button class="btn btn-green" style="margin-left:6px;padding:6px 14px" onclick="openBatchIdCards()">🪪 ID Cards (Print / PDF)</button>
   </div>
 
-  <div style="overflow-x:auto">
-    <table id="srch_table" style="width:100%;border-collapse:collapse;font-size:13px;display:none">
-      <thead>
-        <tr style="background:var(--navy2);color:var(--gold);text-align:left">
-          <th class="master-only" style="padding:8px 10px;white-space:nowrap"><input type="checkbox" id="srch_selectAll" onchange="toggleSelectAllSearch(this)"></th>
-          <th style="padding:8px 10px;white-space:nowrap">फोटो</th>
-          <th style="padding:8px 10px;white-space:nowrap">रजि. क्र.</th>
-          <th style="padding:8px 10px;white-space:nowrap">Student ID</th>
-          <th style="padding:8px 10px;white-space:nowrap">PEN ID</th>
-          <th style="padding:8px 10px;min-width:160px">संपूर्ण नाव</th>
-          <th style="padding:8px 10px;white-space:nowrap">वर्ग</th>
-          <th style="padding:8px 10px;white-space:nowrap">तुकडी</th>
-          <th style="padding:8px 10px;white-space:nowrap">जन्म तारीख</th>
-          <th style="padding:8px 10px;white-space:nowrap">आधार</th>
-          <th style="padding:8px 10px;white-space:nowrap">कृती</th>
-        </tr>
-      </thead>
-      <tbody id="srch_tbody"></tbody>
-    </table>
-  </div>
-  <div id="srch_nodata" style="display:none;text-align:center;padding:30px;color:rgba(240,232,216,.8);font-size:14px">
-    😕 कोणताही विद्यार्थी सापडला नाही.
+  <div id="srch_splitWrap" class="search-split-layout">
+    <div style="overflow-x:auto;min-width:0">
+      <table id="srch_table" style="width:100%;border-collapse:collapse;font-size:13px;display:none">
+        <thead>
+          <tr style="background:var(--navy2);color:var(--gold);text-align:left">
+            <th class="master-only" style="padding:8px 10px;white-space:nowrap"><input type="checkbox" id="srch_selectAll" onchange="toggleSelectAllSearch(this)"></th>
+            <th style="padding:8px 10px;white-space:nowrap">फोटो</th>
+            <th style="padding:8px 10px;white-space:nowrap">रजि. क्र.</th>
+            <th style="padding:8px 10px;white-space:nowrap">Student ID</th>
+            <th style="padding:8px 10px;white-space:nowrap">PEN ID</th>
+            <th style="padding:8px 10px;min-width:160px">संपूर्ण नाव</th>
+            <th style="padding:8px 10px;white-space:nowrap">वर्ग</th>
+            <th style="padding:8px 10px;white-space:nowrap">तुकडी</th>
+            <th style="padding:8px 10px;white-space:nowrap">जन्म तारीख</th>
+            <th style="padding:8px 10px;white-space:nowrap">आधार</th>
+            <th style="padding:8px 10px;white-space:nowrap">कृती</th>
+          </tr>
+        </thead>
+        <tbody id="srch_tbody"></tbody>
+      </table>
+      <div id="srch_nodata" style="display:none;text-align:center;padding:30px;color:rgba(240,232,216,.8);font-size:14px">
+        😕 कोणताही विद्यार्थी सापडला नाही.
+      </div>
+    </div>
+    <aside id="srch_detailPane" class="search-detail-pane" style="display:none"></aside>
   </div>
 </div>
 
@@ -3699,6 +3742,22 @@ function getPhotoUrlByRegNo(regNo) {
       </div>
       <div id="cropModalStatus" style="font-size:12px;color:#ffd0d0"></div>
       <input type="file" id="cropPickerInput" accept="image/*" capture="environment" style="display:none" onchange="handleCropPickerFile(this)">
+    </div>
+  </div>
+</div>
+
+<!-- ===== PROFILE PHOTO LIGHTBOX MODAL ===== -->
+<div id="photoLightboxModal" class="mc-modal photo-lb-modal" style="display:none" onclick="if(event.target===this)closePhotoLightbox()">
+  <div class="mc-box photo-lb-box" role="dialog" aria-modal="true" aria-labelledby="photoLbTitle">
+    <div class="mc-head">
+      <div>
+        <h3 id="photoLbTitle">🖼️ विद्यार्थी फोटो</h3>
+        <div class="mc-sub" id="photoLbSub"></div>
+      </div>
+      <button type="button" class="cert-close" onclick="closePhotoLightbox()">✕ बंद करा</button>
+    </div>
+    <div class="photo-lb-stage" onclick="if(event.target===this)closePhotoLightbox()">
+      <img id="photoLbImg" src="" alt="विद्यार्थी पूर्ण फोटो">
     </div>
   </div>
 </div>

@@ -1,5 +1,6 @@
-// SGS School Management System — Offline PWA App Shell Service Worker (V19.66)
-const CACHE_NAME = 'sgs-school-shell-v19.66';
+// SGS School Management System — Offline PWA App Shell + 2-Tier Photo Thumbnail Cache (V19.67)
+const CACHE_NAME = 'sgs-school-shell-v19.67';
+const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
 const CORE_SHELL_URLS = [
   './',
   './index.html',
@@ -40,6 +41,7 @@ self.addEventListener('activate', function (event) {
           if (k.indexOf('sgs-school-shell-') === 0 && k !== CACHE_NAME) {
             return caches.delete(k);
           }
+          // Preserve PHOTO_CACHE_NAME across app-shell updates for offline class thumbnails
         })
       );
     }).then(function () {
@@ -55,7 +57,27 @@ self.addEventListener('fetch', function (event) {
   var url;
   try { url = new URL(req.url); } catch (e) { return; }
 
-  // Never intercept Google Apps Script API, Firebase, or cross-origin dynamic endpoints
+  // 2-Tier Photo Thumbnail Caching: Cache-First with background refresh for Google Drive thumbnails (w300)
+  if (url.hostname === 'drive.google.com' && url.pathname.indexOf('/thumbnail') === 0) {
+    event.respondWith(
+      caches.open(PHOTO_CACHE_NAME).then(function (cache) {
+        return cache.match(req).then(function (cached) {
+          var netFetch = fetch(req).then(function (netResp) {
+            if (netResp && (netResp.ok || netResp.type === 'opaque')) {
+              cache.put(req, netResp.clone()).catch(function () {});
+            }
+            return netResp;
+          }).catch(function () {
+            return cached || new Response('', { status: 504, statusText: 'Photo Offline' });
+          });
+          return cached || netFetch;
+        });
+      })
+    );
+    return;
+  }
+
+  // Never intercept Google Apps Script API, Firebase, or other cross-origin dynamic endpoints
   if (url.origin !== self.location.origin) {
     return;
   }

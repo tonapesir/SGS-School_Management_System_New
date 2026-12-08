@@ -1210,7 +1210,7 @@ function doVerifyPage(p, cb) {
         var rows = sh.getRange(2, 1, sh.getLastRow()-1, sh.getLastColumn()).getValues();
         var issueIdx = type === "LC" ? 18 : (type === "BF" ? 12 : (type === "AT" ? 9 : -1));
         for (var i=0;i<rows.length;i++) {
-          if ((rows[i][1]||"").toString() === serial) {
+          if ((rows[i][1]||"").toString().trim() === serial) {
             var issueVal = (issueIdx >= 0 && rows[i].length > issueIdx) ? rows[i][issueIdx] : null;
             found = { serial:String(rows[i][1]||""), regNo:String(rows[i][2]||""), firstName:String(rows[i][3]||""),
               iyatta:String(rows[i][6]||""), date:resolveCertDateIso_(rows[i][0], issueVal) || fmt(rows[i][0]) };
@@ -2247,7 +2247,7 @@ function doGetLCByReg(p, cb) {
       medium: t(r[24]), nextSchool: t(r[25]), lcCount: t(r[26]), feeStatus: t(r[27]),
       stxt60: t(r[28]), stxt61: t(r[29]), stxt62: t(r[30]), stxt63: t(r[31]), stxt67: t(r[32]), stxt68: t(r[33]), stxt69: t(r[34]), stxt70: t(r[35]), nationalityType: t(r[36]),
       approvedBy: t(r[37]), approvedRole: t(r[38]), approvedAt: t(r[39]), issuedBy: t(r[40])};
-    return wrap(cb, {status: "ok", found: true, count: all.length, serial: t(r[1]), timestamp: t(r[0]), data: data});
+    return wrap(cb, {status: "ok", found: true, count: all.length, serial: t(r[1]), verifySig: t(r[1]) ? qrVerifySig_("LC", t(r[1])) : "", timestamp: t(r[0]), data: data});
   } catch (err) {
     return wrap(cb, {status: "error", message: err.toString()});
   }

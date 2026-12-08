@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyBGYiNLoqwLzv_PB96FJrp_wZR1I3vz4iagF9n1UudtkohXoDypO6ehB4M4o314Cg_5g/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxp0-qlhsx-MEB6gh7i4w-MOykDu_PdAOCqwuFfbkpSGZJ7v-EQecMqlsc1qe0ahXUMHw/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -3717,9 +3717,79 @@ function closeCert() {
   document.body.style.overflow = '';
 }
 
-// ===== CERTIFICATE VERIFICATION QR CODE (Compact Verify URL + HMAC Sig + Canvas-to-PNG) =====
+// ===== CERTIFICATE VERIFICATION QR CODE (Pixel-Exact Matrix + White Quiet Zone + PNG) =====
+function buildQrPngElement_(text, displayPx, correctLevel) {
+  if (!text || typeof QRCode === 'undefined') return null;
+  var disp = displayPx || 72;
+  var tmp = document.createElement('div');
+  var qr = new QRCode(tmp, {
+    text: text,
+    width: 280,
+    height: 280,
+    colorDark: '#000000',
+    colorLight: '#ffffff',
+    correctLevel: (correctLevel !== undefined) ? correctLevel : QRCode.CorrectLevel.M
+  });
+
+  var pngUrl = '';
+  if (qr && qr._oQRCode && typeof qr._oQRCode.getModuleCount === 'function' && typeof qr._oQRCode.isDark === 'function') {
+    var nCount = qr._oQRCode.getModuleCount();
+    if (nCount > 0) {
+      var quiet = 3;
+      var modPx = Math.max(4, Math.floor(280 / (nCount + quiet * 2)));
+      var dim = (nCount + quiet * 2) * modPx;
+      var crisp = document.createElement('canvas');
+      crisp.width = dim;
+      crisp.height = dim;
+      var ctx = crisp.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, dim, dim);
+      ctx.fillStyle = '#000000';
+      for (var r = 0; r < nCount; r++) {
+        for (var c = 0; c < nCount; c++) {
+          if (qr._oQRCode.isDark(r, c)) {
+            ctx.fillRect((c + quiet) * modPx, (r + quiet) * modPx, modPx, modPx);
+          }
+        }
+      }
+      pngUrl = crisp.toDataURL('image/png');
+    }
+  }
+
+  if (!pngUrl) {
+    var cvs = tmp.querySelector('canvas');
+    if (cvs && typeof cvs.toDataURL === 'function') {
+      var pad = 16;
+      var padded = document.createElement('canvas');
+      padded.width = (cvs.width || 280) + pad * 2;
+      padded.height = (cvs.height || 280) + pad * 2;
+      var pctx = padded.getContext('2d');
+      pctx.fillStyle = '#ffffff';
+      pctx.fillRect(0, 0, padded.width, padded.height);
+      pctx.imageSmoothingEnabled = false;
+      pctx.drawImage(cvs, pad, pad);
+      pngUrl = padded.toDataURL('image/png');
+    }
+  }
+
+  if (pngUrl && pngUrl.indexOf('data:image/') === 0) {
+    var img = document.createElement('img');
+    img.src = pngUrl;
+    img.alt = 'QR Code';
+    img.style.cssText = 'width:' + disp + 'px;height:' + disp + 'px;display:block;margin:0 auto;background:#fff;image-rendering:pixelated';
+    return img;
+  }
+
+  var existingImg = tmp.querySelector('img');
+  if (existingImg && existingImg.getAttribute('src')) {
+    existingImg.style.cssText = 'width:' + disp + 'px;height:' + disp + 'px;display:block;margin:0 auto;background:#fff;padding:3px;box-sizing:border-box;image-rendering:pixelated';
+    return existingImg;
+  }
+  return tmp.firstChild ? tmp : null;
+}
+
 function buildCertQrElement_(qrData, sizePx) {
-  var sz = sizePx || 64;
+  var sz = sizePx || 72;
   var shortCode = String((qrData.type || 'CERT')).toUpperCase() + ':' + String(qrData.serial || '').trim();
   var candidates = [];
   if (qrData.url && /^https?:\/\//i.test(qrData.url)) {
@@ -3727,34 +3797,14 @@ function buildCertQrElement_(qrData, sizePx) {
     candidates.push({ text: qrData.url, level: QRCode.CorrectLevel.L });
     var noSig = qrData.url.replace(/&sig=[^&]*/i, '');
     if (noSig !== qrData.url) candidates.push({ text: noSig, level: QRCode.CorrectLevel.L });
-  } else {
-    var offlineTxt = [shortCode, 'Reg:' + (qrData.regNo || '-'), 'Dt:' + (qrData.date || '-')].join('|');
-    candidates.push({ text: offlineTxt, level: QRCode.CorrectLevel.M });
-    candidates.push({ text: offlineTxt, level: QRCode.CorrectLevel.L });
   }
+  candidates.push({ text: shortCode, level: QRCode.CorrectLevel.M });
   candidates.push({ text: shortCode, level: QRCode.CorrectLevel.L });
 
   for (var i = 0; i < candidates.length; i++) {
     try {
-      var tmp = document.createElement('div');
-      new QRCode(tmp, { text: candidates[i].text, width: sz, height: sz, correctLevel: candidates[i].level });
-      var cvs = tmp.querySelector('canvas');
-      if (cvs && typeof cvs.toDataURL === 'function') {
-        var pngUrl = cvs.toDataURL('image/png');
-        if (pngUrl && pngUrl.indexOf('data:image/') === 0) {
-          var img = document.createElement('img');
-          img.src = pngUrl;
-          img.alt = 'QR Code';
-          img.style.cssText = 'width:' + sz + 'px;height:' + sz + 'px;display:block;margin:0 auto';
-          return img;
-        }
-      }
-      var existingImg = tmp.querySelector('img');
-      if (existingImg && existingImg.getAttribute('src')) {
-        existingImg.style.cssText = 'width:' + sz + 'px;height:' + sz + 'px;display:block;margin:0 auto';
-        return existingImg;
-      }
-      if (tmp.firstChild) return tmp;
+      var el = buildQrPngElement_(candidates[i].text, sz, candidates[i].level);
+      if (el) return el;
     } catch (e) {}
   }
   return null;
@@ -3776,7 +3826,7 @@ function renderCertQR(qrData) {
       box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Poppins\',sans-serif">QR ऑफलाइन</div>';
       return;
     }
-    var qrEl = buildCertQrElement_(qrData, 64);
+    var qrEl = buildCertQrElement_(qrData, 72);
     if (!qrEl) {
       box.innerHTML = '<div style="font-size:6.5pt;color:#666;font-family:\'Poppins\',sans-serif">' + String(qrData.type || '') + ' #' + String(qrData.serial || '') + '</div>';
       return;
@@ -4218,13 +4268,19 @@ function showLCCert() {
   var lcSerial = lcNo || regNo;
   var verifyBase = getUrl();
   var lcSig = (lcNo && window._lcVerifySig) ? ('&sig=' + encodeURIComponent(window._lcVerifySig)) : '';
+  var lcVerifyUrl = '';
+  if (verifyBase && lcNo) {
+    lcVerifyUrl = verifyBase + '?action=verify&type=LC&serial=' + encodeURIComponent(lcNo) + lcSig;
+  } else if (verifyBase && regNo) {
+    lcVerifyUrl = verifyBase + '?action=verify&type=ID&regNo=' + encodeURIComponent(regNo);
+  }
   var lcQrData = {
-    type: 'LC',
+    type: lcNo ? 'LC' : 'ID',
     serial: lcSerial,
     regNo: regNo,
     name: fullName,
     date: leaveDate || today,
-    url: (verifyBase && lcSerial) ? (verifyBase + '?action=verify&type=LC&serial=' + encodeURIComponent(lcSerial) + lcSig) : ''
+    url: lcVerifyUrl
   };
   renderCertQR(lcQrData);
 }
@@ -11051,7 +11107,8 @@ function pmLoadFees() {
       feePaid: paid,
       pendingFee: parseFloat(r.balance) || 0,
       dateIso: asc.length ? (asc[asc.length - 1].date || '') : '',
-      updatedBy: asc.length ? (asc[asc.length - 1].updatedBy || '') : ''
+      updatedBy: asc.length ? (asc[asc.length - 1].updatedBy || '') : '',
+      verifySig: asc.length ? (asc[asc.length - 1].verifySig || '') : ''
     };
     box.innerHTML = html;
   });
@@ -11708,11 +11765,18 @@ function lcLoadSaved(sd, q, mainMsg) {
     if (!r || r.status !== 'ok') { showStatus('lc', mainMsg + ' | ⚠️ LC नोंद तपासता आली नाही: ' + friendlyMsg((r && r.message) || 'Failed'), 'err'); return; }
     if (!r.found) { showStatus('lc', mainMsg + ' | ℹ️ या Reg No ची LC नोंद नाही — LC विशेष माहिती रिकामी आहे.', 'ok'); return; }
     lcFillFromRecord(r.data || {});
-    if (isCertRole_()) lcSetVal('lc_stxt72', '');
+    if (isCertRole_()) {
+      lcSetVal('lc_stxt72', '');
+      window._lcVerifySig = '';
+    } else {
+      if (!((r.data && r.data.lcNo) || '') && r.serial) lcSetVal('lc_stxt72', r.serial);
+      window._lcVerifySig = r.verifySig || '';
+    }
     applyFormPermissions();
     updateLcWorkflowButtons();
+    var shownLcNo = (r.data && r.data.lcNo) || r.serial || '';
     var appTxt = (r.data && r.data.approvedBy) ? (' | मंजुरी: ' + r.data.approvedBy) : '';
-    showStatus('lc', mainMsg + ' | 📄 पूर्वीची LC नोंद भरली' + (r.data && r.data.lcNo ? ' (LC क्र. ' + r.data.lcNo + ')' : '') + appTxt + (r.count > 1 ? ' — एकूण ' + r.count + ' नोंदी, शेवटची वापरली' : ''), 'ok');
+    showStatus('lc', mainMsg + ' | 📄 पूर्वीची LC नोंद भरली' + (shownLcNo ? ' (LC क्र. ' + shownLcNo + ')' : '') + appTxt + (r.count > 1 ? ' — एकूण ' + r.count + ' नोंदी, शेवटची वापरली' : ''), 'ok');
   });
 }
 
@@ -15207,7 +15271,10 @@ function openIdCardsPrintModal(students) {
       var val = el.getAttribute('data-qr') || '';
       if (!val) return;
       el.innerHTML = '';
-      try { new QRCode(el, { text: val, width: 54, height: 54, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {}
+      try {
+        var qrEl = buildQrPngElement_(val, 58, QRCode.CorrectLevel.M) || buildQrPngElement_(val, 58, QRCode.CorrectLevel.L);
+        if (qrEl) el.appendChild(qrEl);
+      } catch (e) {}
     });
   }, 80);
 }
@@ -15267,7 +15334,10 @@ function openFeeReceiptModal(opts) {
     var qb = document.getElementById('frQrBox');
     if (qb && typeof QRCode !== 'undefined') {
       qb.innerHTML = '';
-      try { new QRCode(qb, { text: qrUrl, width: 64, height: 64, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {}
+      try {
+        var qrEl = buildQrPngElement_(qrUrl, 74, QRCode.CorrectLevel.M) || buildQrPngElement_(qrUrl, 74, QRCode.CorrectLevel.L);
+        if (qrEl) qb.appendChild(qrEl);
+      } catch (e) {}
     }
   }, 50);
 }
@@ -15333,7 +15403,8 @@ function pmOpenFeeReceipt() {
     pendingFee: pm.pendingFee,
     dateIso: pm.dateIso,
     updatedBy: pm.updatedBy,
-    mobile: d.whatsappMobile || d.alternateMobile || d.contact || ''
+    mobile: d.whatsappMobile || d.alternateMobile || d.contact || '',
+    verifySig: pm.verifySig || ''
   });
 }
 
@@ -15351,7 +15422,10 @@ function feeReceiptOpenPrintPdf() {
     var qrUrl = verifyBase ? (verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent(o.regNo || '') + feeSig) : ('FEE|' + (o.regNo || ''));
     if (qb && typeof QRCode !== 'undefined') {
       qb.innerHTML = '';
-      try { new QRCode(qb, { text: qrUrl, width: 64, height: 64, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {}
+      try {
+        var qrEl = buildQrPngElement_(qrUrl, 74, QRCode.CorrectLevel.M) || buildQrPngElement_(qrUrl, 74, QRCode.CorrectLevel.L);
+        if (qrEl) qb.appendChild(qrEl);
+      } catch (e) {}
     }
   }, 60);
 }

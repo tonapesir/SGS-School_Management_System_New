@@ -116,9 +116,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V19.67";   // V19.67: ॲप (script.js APP_VERSION) व SCHEMA_VERSION शी जुळते का हे क्लायंट ping वरून तपासतो
+var SERVER_VERSION = "V19.68";   // V19.68: QR HMAC-SHA256 डिजीटल स्वाक्षरी, WebP फोटो व Rate-Limit सुरक्षा
 var SCHEMA_VERSION = 2;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval"];
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit"];
 function getJsonPropMap_(propName) {
   try {
     var raw = PropertiesService.getScriptProperties().getProperty(propName);
@@ -286,6 +286,9 @@ function doGetCore_(e) {
   }
   if (p.action === "verify") {
     return doVerifyPage(p, cb);
+  }
+  if (p.action === "getQrVerifySig") {
+    return doGetQrVerifySig(p, cb);
   }
   // ===== CLASS TEACHER MODULE (V19.32) =====
   if (p.action === "getClassStudents") {
@@ -466,6 +469,16 @@ function handleAction(d, cb) {
     var action = d.action || "upsert";
     var result = {rowIndex:0, mode:"created"};
 
+    // ===== V19.68 Rate Limiting (Bulk / Password / Write Bursts) =====
+    var rlUser = (d.requesterUser || "anon").toString().toLowerCase();
+    var rlErr = null;
+    if (action === "bulkImportStudents") {
+      rlErr = checkRateLimit_("bulk_" + rlUser, 10, 120, "⏳ बल्क इम्पोर्ट खूप वेळा झाले — २ मिनिटांनी पुन्हा प्रयत्न करा.");
+    } else if (action === "save" || action === "update" || action === "upsert") {
+      rlErr = checkRateLimit_("st_" + rlUser, 80, 60, "⏳ खूप जलद Save विनंत्या — १ मिनिटांनी प्रयत्न करा.");
+    }
+    if (rlErr) return wrap(cb, rlErr);
+
     // ===== Offline "Pending Saves" queue साठी — तोच reqId पुन्हा आल्यास (retry) दुबार नोंद होऊ नये (V19.35) =====
     var reqKey = d.reqId ? ("req_" + d.reqId) : "";
     if (reqKey) {
@@ -523,6 +536,7 @@ function handleAction(d, cb) {
       result = writeRow(sh, rowToWrite, row);
       var newStVer = bumpStudentEditVer_(stVerKey, "");
       result.extra = Object.assign({}, result.extra || {}, { editVer: newStVer, regNo: d.regNo || "" });
+      result.verifySig = qrVerifySig_("ID", d.regNo || d.studentId || "");
       var deltaRegs = [d.regNo];
       if (auditOld && auditOld[2]) deltaRegs.push(auditOld[2]);
       recordStudentDelta_(deltaRegs);
@@ -557,6 +571,7 @@ function handleAction(d, cb) {
         appBy,appRole,appAt,issBy];
       result = writeRow(sh, rowToWrite, row);
       result.serial = lcSerial;
+      result.verifySig = qrVerifySig_("LC", String(lcSerial));
     } else if (action === "saveLcRequest") {
       result = doSaveLcRequest(d);
     } else if (action === "reviewLcRequest") {
@@ -575,6 +590,7 @@ function handleAction(d, cb) {
         d.remarks,d.address,d.contact];
       result = writeRow(sh, rowToWrite, row);
       result.serial = bfSerial;
+      result.verifySig = qrVerifySig_("BF", String(bfSerial));
     } else if (action === "save_at" || action === "upsert_at") {
       var sh = getOrCreateSheet("Attendance", AT_HEADERS);
       // ✅ सदैव नवीन row — प्रत्येक Attendance certificate ला स्वतंत्र serial नंबर
@@ -586,6 +602,7 @@ function handleAction(d, cb) {
         d.totalDays,d.presentDays,d.pct,d.fromDate,d.toDate,d.remarks];
       result = writeRow(sh, rowToWrite, row);
       result.serial = atSerial;
+      result.verifySig = qrVerifySig_("AT", String(atSerial));
     } else if (action === "saveAttendance") {
       result = doSaveAttendance(d);
     } else if (action === "saveNotice") {
@@ -674,6 +691,7 @@ function handleAction(d, cb) {
     }
     logAudit(d.auditUser || d.requesterUser, d.auditRole || d.requesterRole, action, result.serial || d.regNo || d.stxt1 || result.ref || "");
     var okResp = {status:"ok", rowIndex:result.rowIndex||0, action:action, mode:result.mode||"ok", serial:result.serial||"", count:result.count||0,
+      verifySig: result.verifySig || "",
       message: (result && result.message) ? result.message : "",
       editVer: (result && result.extra && result.extra.editVer) ? result.extra.editVer : 0,
       attVer: (result && result.extra && result.extra.attVer) ? result.extra.attVer : 0,
@@ -902,6 +920,7 @@ function doGetStudentHistory(p, cb) {
           type: type,
           serial: r[1],
           date: resolveCertDateIso_(r[0], issueVal) || fmt(r[0]),
+          verifySig: qrVerifySig_(type, r[1]),
           detail: detailFn(r)
         });
       }
@@ -939,6 +958,7 @@ function doGetAllCertificates(p, cb) {
           firstName: r[3],
           iyatta: (iyattaIdx >= 0 && r[iyattaIdx]) ? r[iyattaIdx].toString().trim() : "",
           tukdi: (tukdiIdx >= 0 && r[tukdiIdx]) ? r[tukdiIdx].toString().trim() : "",
+          verifySig: qrVerifySig_(type, r[1]),
           detail: detailFn(r)
         });
       }
@@ -1103,6 +1123,8 @@ function doDeleteUser(p, cb) {
 
 function doChangePassword(p, cb) {
   try {
+    var rlPw = checkRateLimit_("pw_" + ((p.requesterUser || p.username || "anon").toString().toLowerCase()), 12, 300, "⏳ Password बदलण्याचे खूप प्रयत्न झाले — ५ मिनिटांनी प्रयत्न करा.");
+    if (rlPw) return wrap(cb, rlPw);
     var sh = getUsersSheet();
     var username = (p.username||"").toString().trim();
     if (p._authed && p.requesterRole !== "super") username = (p.requesterUser || "").toString().trim(); // स्वतःचाच Password बदलता येतो
@@ -1123,14 +1145,60 @@ function doChangePassword(p, cb) {
   }
 }
 
+function doGetQrVerifySig(p, cb) {
+  try {
+    var type = (p.type || "ID").toString().trim().toUpperCase();
+    var date = (p.date || "").toString().trim();
+    var keysRaw = (p.keys || p.serial || p.regNo || "").toString();
+    var parts = keysRaw.split(",").map(function(s) { return s.trim(); }).filter(function(s) { return !!s; }).slice(0, 120);
+    var map = {};
+    parts.forEach(function(k) { map[k] = qrVerifySig_(type, k, date); });
+    return wrap(cb, { status: "ok", type: type, sig: parts.length === 1 ? map[parts[0]] : "", sigs: map });
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
+}
+
 // =====================================================
-// ✅ CERTIFICATE VERIFY PAGE — QR कोड scan केल्यावर उघडणारे पान (V19.9)
+// ✅ CERTIFICATE VERIFY PAGE — QR कोड scan केल्यावर उघडणारे पान (V19.68 HMAC-SHA256 Verified)
 // =====================================================
 function doVerifyPage(p, cb) {
   var type = (p.type||"").toString().toUpperCase();
   var serial = (p.serial||"").toString().trim();
   var regParam = (p.regNo||serial||"").toString().trim();
+  var dateParam = (p.date||"").toString().trim();
+  var sigParam = (p.sig||"").toString().trim();
   var isJson = (p.format || "").toString().toLowerCase() === "json" || !!cb;
+
+  var rlGlobal = checkRateLimit_("verify_global", 120, 60, "⏳ खूप QR पडताळणी विनंत्या आल्या — १ मिनिटांनी प्रयत्न करा.");
+  if (rlGlobal) {
+    if (isJson) return wrap(cb, rlGlobal);
+    return HtmlService.createHtmlOutput("<div style='font-family:sans-serif;max-width:420px;margin:40px auto;padding:24px;border:2px solid #b45309;border-radius:10px;text-align:center;background:#fffbeb'><h3>" + rlGlobal.message + "</h3></div>");
+  }
+
+  var signTargetKey = (type === "LC" || type === "BF" || type === "AT") ? serial : regParam;
+  if (sigParam && signTargetKey && !qrVerifySigMatches_(type, signTargetKey, sigParam, dateParam)) {
+    if (isJson) {
+      return wrap(cb, {
+        status: "tampered",
+        verified: false,
+        tampered: true,
+        sigVerified: false,
+        type: type,
+        message: "❌ बनावट किंवा छेडछाड केलेला QR कोड! (HMAC Digital Signature जुळली नाही)"
+      });
+    }
+    var badHtml = "<div style='font-family:sans-serif;max-width:420px;margin:40px auto;padding:24px;border:2px solid #991b1b;border-radius:10px;text-align:center;background:#fef2f2'>"
+      + "<div style='font-size:40px'>🚨</div>"
+      + "<h2 style='color:#991b1b'>Invalid / Tampered QR Code</h2>"
+      + "<p style='color:#7f1d1d'><b>बनावट किंवा छेडछाड केलेला QR कोड!</b><br>या प्रमाणपत्राची HMAC-SHA256 डिजीटल स्वाक्षरी शाळेच्या रेकॉर्डशी जुळत नाही.</p>"
+      + "</div>";
+    return HtmlService.createHtmlOutput(badHtml);
+  }
+
+  var sigVerified = !!(sigParam && signTargetKey && qrVerifySigMatches_(type, signTargetKey, sigParam, dateParam));
+  var legacyQr = !sigParam;
+
   var sheetMap = { LC:"LC", BF:"Bonafide", AT:"Attendance" };
   var sheetName = sheetMap[type];
   var found = null;
@@ -1156,7 +1224,7 @@ function doVerifyPage(p, cb) {
           }
         }
       }
-    } else if (type === "ID" && regParam) {
+    } else if ((type === "ID" || type === "PROFILE") && regParam) {
       var stSh = ss.getSheetByName("Students");
       if (stSh && stSh.getLastRow() > 1) {
         var rIdx = findRowByKey(stSh, 3, regParam) || findRowByKey(stSh, 4, regParam);
@@ -1173,6 +1241,30 @@ function doVerifyPage(p, cb) {
             acYear: String(sr[1] || ""),
             date: String(sr[1] || currentAcYear_())
           };
+        }
+      }
+    } else if (type === "GATEPASS" && regParam) {
+      elEnsureMigrated_();
+      var gDate = elDateValid_(dateParam) ? dateParam : todayStr();
+      var gSh = getELWeekSheet_(gDate, false);
+      if (gSh && gSh.getLastRow() > 1) {
+        var gRows = elReadAll_(gSh);
+        for (var gi = 0; gi < gRows.length; gi++) {
+          var gr = gRows[gi];
+          if (fmt(gr[1]) === gDate && (gr[4] || "").toString().trim().toLowerCase() === regParam.toLowerCase()) {
+            found = {
+              serial: String(p.pass || regParam),
+              regNo: String(gr[4] || regParam),
+              studentId: String(gr[5] || ""),
+              firstName: String(gr[6] || ""),
+              iyatta: String(gr[2] || ""),
+              tukdi: String(gr[3] || ""),
+              date: gDate,
+              period: gr[8] || "",
+              outStatus: String(gr[11] || "")
+            };
+            break;
+          }
         }
       }
     } else if (type === "FEE" && regParam) {
@@ -1212,14 +1304,14 @@ function doVerifyPage(p, cb) {
   } catch(e) {}
 
   if (isJson) {
-    if (found) return wrap(cb, {status:"ok", verified:true, type:type, data:found});
-    return wrap(cb, {status:"notfound", verified:false, type:type, message:"सदर नोंद आमच्या records मध्ये आढळली नाही."});
+    if (found) return wrap(cb, {status:"ok", verified:true, sigVerified:sigVerified, legacyQr:legacyQr, tampered:false, type:type, data:found});
+    return wrap(cb, {status:"notfound", verified:false, sigVerified:sigVerified, legacyQr:legacyQr, tampered:false, type:type, message:"सदर नोंद आमच्या records मध्ये आढळली नाही."});
   }
 
   var html;
   if (found) {
     var extraLines = "";
-    if (type === "ID") {
+    if (type === "ID" || type === "PROFILE") {
       extraLines = "<p><b>Class:</b> " + (found.iyatta || "") + " " + (found.tukdi || "") + "</p>"
         + (found.studentId ? "<p><b>Student ID:</b> " + found.studentId + "</p>" : "")
         + (found.dob ? "<p><b>DOB:</b> " + found.dob + "</p>" : "");
@@ -1227,11 +1319,17 @@ function doVerifyPage(p, cb) {
       extraLines = "<p><b>Class:</b> " + (found.iyatta || "") + " " + (found.tukdi || "") + " (" + (found.acYear || "") + ")</p>"
         + "<p><b>Total Fee:</b> ₹" + (found.totalFee || 0) + " | <b>Paid:</b> ₹" + (found.feePaid || 0) + "</p>"
         + "<p><b>Pending:</b> ₹" + (found.pendingFee || 0) + "</p>";
+    } else if (type === "GATEPASS") {
+      extraLines = "<p><b>Class:</b> " + (found.iyatta || "") + " " + (found.tukdi || "") + " | <b>Period:</b> " + (found.period || "-") + "</p>";
     }
-    var heading = type === "ID" ? "Student ID Verified" : (type === "FEE" ? "Fee Receipt Verified" : "Certificate Verified");
+    var sigBadge = sigVerified
+      ? "<div style='margin:10px auto;padding:6px 10px;border-radius:6px;background:#dcfce7;color:#166534;font-size:12px;font-weight:bold'>🔐 HMAC-SHA256 डिजीटल स्वाक्षरी प्रमाणित</div>"
+      : "<div style='margin:10px auto;padding:6px 10px;border-radius:6px;background:#f1f5f9;color:#475569;font-size:11.5px'>ℹ️ जुना QR कोड (डिजीटल स्वाक्षरीशिवाय)</div>";
+    var heading = (type === "ID" || type === "PROFILE") ? "Student ID Verified" : (type === "FEE" ? "Fee Receipt Verified" : (type === "GATEPASS" ? "Gate Pass Verified" : "Certificate Verified"));
     html = "<div style='font-family:sans-serif;max-width:420px;margin:40px auto;padding:24px;border:2px solid #1a7a3a;border-radius:10px;text-align:center;background:#f4fff4'>"
       + "<div style='font-size:40px'>✅</div>"
       + "<h2 style='color:#1a7a3a'>" + heading + "</h2>"
+      + sigBadge
       + "<p><b>Type:</b> " + type + "</p>"
       + "<p><b>Serial / Reg No:</b> " + found.serial + "</p>"
       + "<p><b>Reg No:</b> " + found.regNo + "</p>"
@@ -2616,6 +2714,7 @@ function doIssueLcFromRequest(d) {
       rowIndex: wRes.rowIndex,
       mode: "issued",
       serial: String(lcSerial),
+      verifySig: qrVerifySig_("LC", String(lcSerial)),
       ref: "LC#" + lcSerial + " (" + (reqRow[6] || "") + ")",
       extra: {request: objOut},
       message: "✅ LC Issue झाला! (लि.स.क्र. " + lcSerial + ") | मंजुरी: " + appBy + " — आता Print / PDF / Word उपलब्ध आहे."
@@ -2988,7 +3087,7 @@ function doSaveFees(d) {
       var sRow = [d.regNo||"", d.studentId||"", d.fullName||"", d.iyatta||"", d.tukdi||"", year, feePaid, nowStr, amount,
         (prev ? (parseInt(prev[9], 10) || 0) : 0) + 1, d.enteredBy||"", openingDue];
       if (sumRow) sum.getRange(sumRow, 1, 1, 12).setValues([sRow]); else sum.appendRow(sRow);
-      return {rowIndex: ev.getLastRow(), mode:"created", ref: d.fullName||d.regNo||""};
+      return {rowIndex: ev.getLastRow(), mode:"created", ref: d.fullName||d.regNo||"", verifySig: qrVerifySig_("FEE", d.regNo||"")};
     } finally { feeLock.releaseLock(); }
   } catch(err) {
     return {status:"error", message:err.toString()};
@@ -3017,7 +3116,7 @@ function doGetFees(p, cb) {
         readRowsAt_(ev, findRowsByValue_(ev, 2, regNo), 11).forEach(function(r) {
           if ((r[10] || "").toString() === "OPENING") { openingH += parseFloat(r[9]) || 0; return; }
           out.push({date:fmt(r[0])||r[0], regNo:r[1], studentId:r[2], fullName:r[3], iyatta:r[4], tukdi:r[5],
-            acYear:r[6], totalFee:r[7], feePaid:r[8], pendingFee:r[9], updatedBy:r[10]});
+            acYear:r[6], totalFee:r[7], feePaid:r[8], pendingFee:r[9], updatedBy:r[10], verifySig: qrVerifySig_("FEE", r[1])});
         });
       }
       // V19.54: त्या वर्षाची एकूण फी = त्या वर्षातील सर्वात अलीकडच्या जमा-नोंदीतील TotalFee (सध्याचे Setting नव्हे). नोंदच नसेल तर सध्याचे Setting — तसे स्पष्ट सांगतो.
@@ -3044,7 +3143,7 @@ function doGetFees(p, cb) {
         var cur = classSet ? classSet[key] : null;
         var paid = parseFloat(r[6]) || 0, opening = parseFloat(r[11]) || 0;
         out.push({date:(r[7]||"").toString(), regNo:r[0], studentId:r[1], fullName:r[2], iyatta: cur ? cur.iyatta : r[3], tukdi: cur ? cur.tukdi : r[4],
-          acYear:r[5], totalFee:total, feePaid:paid, openingDue:opening, pendingFee:Math.max(0, opening + total - paid), updatedBy:r[10]});
+          acYear:r[5], totalFee:total, feePaid:paid, openingDue:opening, pendingFee:Math.max(0, opening + total - paid), updatedBy:r[10], verifySig: qrVerifySig_("FEE", r[0])});
       });
     }
     return wrap(cb, {status:"ok", data: out, totalFeePerStudent: total});
@@ -4193,6 +4292,212 @@ function doBulkImportStudents(d) {
   }
 }
 
+// =====================================================================
+// ===== V19.67 — बल्क Excel / CSV विद्यार्थी इम्पोर्ट (फक्त Super User साठी) =====
+// =====================================================================
+function doBulkImportStudents(d) {
+  var authErr = authSuperOnly_(d, "बल्क Excel डेटा इम्पोर्ट");
+  if (authErr) return {status:"error", code:"forbidden", message:authErr};
+
+  var rows = [];
+  try { rows = JSON.parse(d.rowsJson || "[]"); } catch (eJson) {
+    return {status:"error", message:"अवैध JSON डेटा प्राप्त झाला."};
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return {status:"error", message:"इम्पोर्ट करण्यासाठी किमान एक विद्यार्थी ओळ आवश्यक आहे."};
+  }
+  if (rows.length > 200) {
+    return {status:"error", message:"एका टप्प्यात कमाल २०० ओळी पाठवा."};
+  }
+
+  var mode = String(d.mode || "upsert").toLowerCase();
+  if (mode !== "insert_only") mode = "upsert";
+  var backupFirst = String(d.backupFirst || "") === "1";
+
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(25000);
+    locked = true;
+    var sh = getOrCreateSheet("Students", MAIN_HEADERS);
+    if (backupFirst && sh.getLastRow() >= 2) {
+      var bkStamp = istTodayIso_() + "_" + Date.now().toString(36).slice(-4);
+      makeStudentsBackup_(sh, "Students_BeforeBulkImport_" + bkStamp, "Students_BeforeBulkImport_");
+    }
+
+    var lastRow = sh.getLastRow();
+    var existingRows = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, MAIN_HEADERS.length).getValues() : [];
+    var regToRowIdx = {};
+    var sidToRowIdx = {};
+    var aadharOwner = {};
+    for (var i = 0; i < existingRows.length; i++) {
+      var er = existingRows[i];
+      var rNum = i + 2;
+      var rReg = String(er[2] || "").trim().toLowerCase();
+      var rSid = String(er[3] || "").trim().toLowerCase();
+      var rAad = normDigits_(er[5]);
+      if (rReg) regToRowIdx[rReg] = rNum;
+      if (rSid) sidToRowIdx[rSid] = rNum;
+      if (rAad.length === 12 && rReg) aadharOwner[rAad] = rReg;
+    }
+
+    var acYear = currentAcYear_();
+    var ts = istTimestamp_();
+    var inserted = 0, updated = 0, skipped = 0;
+    var errors = [];
+    var changedRegs = [];
+    var rowsToAppend = [];
+
+    function pick(itemVal, existingVal) {
+      if (itemVal !== undefined && itemVal !== null && String(itemVal).trim() !== "") {
+        return String(itemVal).trim();
+      }
+      return existingVal !== undefined && existingVal !== null ? existingVal : "";
+    }
+
+    for (var idx = 0; idx < rows.length; idx++) {
+      var it = rows[idx] || {};
+      var regNo = String(it.regNo || "").trim();
+      var firstName = String(it.firstName || "").trim();
+      if (!regNo || !firstName) {
+        errors.push("ओळ " + (idx + 1) + ": Reg No व नाव आवश्यक आहे.");
+        continue;
+      }
+      var regKey = regNo.toLowerCase();
+      var sid = String(it.studentId || "").trim();
+      var nAad = normDigits_(it.aadhar || "");
+      if (it.aadhar && String(it.aadhar).trim() !== "" && nAad.length !== 12) {
+        errors.push("Reg " + regNo + ": आधार क्रमांक १२ अंकी हवा.");
+        continue;
+      }
+      if (nAad.length === 12 && aadharOwner[nAad] && aadharOwner[nAad] !== regKey) {
+        errors.push("Reg " + regNo + ": हा आधार क्रमांक आधीच Reg " + aadharOwner[nAad] + " ला आहे.");
+        continue;
+      }
+
+      var existingRowNum = regToRowIdx[regKey] || (sid ? sidToRowIdx[sid.toLowerCase()] : 0) || 0;
+      if (existingRowNum > 0) {
+        if (mode === "insert_only") {
+          skipped++;
+          continue;
+        }
+        var oldArr = existingRows[existingRowNum - 2];
+        var dobVal = pick(parseSheetIso_(it.dob) || it.dob, oldArr[16]);
+        var admVal = pick(parseSheetIso_(it.admissionDate) || it.admissionDate, oldArr[22]);
+        var mergedRow = [
+          oldArr[0] || ts,
+          acYear,
+          regNo,
+          pick(sid, oldArr[3]),
+          pick(it.bookNo, oldArr[4]),
+          nAad || oldArr[5] || "",
+          pick(it.iyatta, oldArr[6]),
+          pick(it.tukdi, oldArr[7]),
+          pick(it.pen, oldArr[8]),
+          pick(it.rollNo, oldArr[9]),
+          pick(firstName, oldArr[10]),
+          pick(it.motherName, oldArr[11]),
+          pick(it.gender, oldArr[12]),
+          pick(it.religion, oldArr[13]),
+          pick(it.caste, oldArr[14]),
+          pick(it.subcaste, oldArr[15]),
+          dobVal,
+          pick(it.dobWords, oldArr[17]),
+          pick(it.nationality, oldArr[18]),
+          pick(it.motherTongue, oldArr[19]),
+          pick(it.birthVillage, oldArr[20]),
+          pick(it.prevSchool, oldArr[21]),
+          admVal,
+          pick(it.admissionClass, oldArr[23]),
+          pick(it.contact, oldArr[24]),
+          pick(it.address, oldArr[25]),
+          pick(it.photoUrl, oldArr[26]),
+          pick(it.whatsappMobile, oldArr[27]),
+          pick(it.alternateMobile, oldArr[28]),
+          pick(it.category, oldArr[29]),
+          pick(it.minority, oldArr[30])
+        ];
+        sh.getRange(existingRowNum, 1, 1, MAIN_HEADERS.length).setValues([mergedRow]);
+        existingRows[existingRowNum - 2] = mergedRow;
+        if (nAad.length === 12) aadharOwner[nAad] = regKey;
+        bumpStudentEditVer_(regNo, sid);
+        changedRegs.push(regNo);
+        updated++;
+      } else {
+        var newDob = parseSheetIso_(it.dob) || String(it.dob || "").trim();
+        var newAdm = parseSheetIso_(it.admissionDate) || String(it.admissionDate || "").trim();
+        var newRow = [
+          ts,
+          acYear,
+          regNo,
+          sid,
+          String(it.bookNo || "").trim(),
+          nAad,
+          String(it.iyatta || "").trim(),
+          String(it.tukdi || "").trim(),
+          String(it.pen || "").trim(),
+          String(it.rollNo || "").trim(),
+          firstName,
+          String(it.motherName || "").trim(),
+          String(it.gender || "").trim(),
+          String(it.religion || "").trim(),
+          String(it.caste || "").trim(),
+          String(it.subcaste || "").trim(),
+          newDob,
+          String(it.dobWords || "").trim(),
+          String(it.nationality || "भारतीय").trim(),
+          String(it.motherTongue || "मराठी").trim(),
+          String(it.birthVillage || "").trim(),
+          String(it.prevSchool || "").trim(),
+          newAdm,
+          String(it.admissionClass || "").trim(),
+          String(it.contact || "").trim(),
+          String(it.address || "").trim(),
+          String(it.photoUrl || "").trim(),
+          String(it.whatsappMobile || "").trim(),
+          String(it.alternateMobile || "").trim(),
+          String(it.category || "").trim(),
+          String(it.minority || "").trim()
+        ];
+        rowsToAppend.push(newRow);
+        var projectedIdx = (lastRow >= 2 ? lastRow : 1) + rowsToAppend.length;
+        regToRowIdx[regKey] = projectedIdx;
+        if (sid) sidToRowIdx[sid.toLowerCase()] = projectedIdx;
+        if (nAad.length === 12) aadharOwner[nAad] = regKey;
+        bumpStudentEditVer_(regNo, sid);
+        changedRegs.push(regNo);
+        inserted++;
+      }
+    }
+
+    if (rowsToAppend.length > 0) {
+      var startAppendRow = Math.max(sh.getLastRow(), 1) + 1;
+      ensureRows_(sh, startAppendRow + rowsToAppend.length - 1);
+      sh.getRange(startAppendRow, 1, rowsToAppend.length, MAIN_HEADERS.length).setValues(rowsToAppend);
+    }
+    if (changedRegs.length > 0) {
+      recordStudentDelta_(changedRegs);
+    }
+
+    return {
+      rowIndex: 0,
+      mode: mode,
+      count: inserted + updated,
+      message: "✅ बल्क इम्पोर्ट: " + inserted + " नवे, " + updated + " अपडेट, " + skipped + " वगळले" + (errors.length ? (", " + errors.length + " त्रुटी") : ""),
+      extra: {
+        inserted: inserted,
+        updated: updated,
+        skipped: skipped,
+        errors: errors.slice(0, 40)
+      }
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
 function doSearchAction(p, cb) {
   try {
     var q = (p.q || "").toString().trim().toLowerCase();
@@ -4277,14 +4582,19 @@ function savePhotoData(regNo, photoData, mimeType) {
 
     stage = "getFolderById (Photo फोल्डर)";
     var folder = DriveApp.getFolderById(PHOTO_FOLDER_ID);
-    var fileName = cleanRegFileName(regNo) + ".jpg";
+    var cleanBase = cleanRegFileName(regNo);
+    var isWebp = /webp/i.test(String(mimeType || ""));
+    var finalMime = isWebp ? "image/webp" : (mimeType || "image/jpeg");
+    var fileName = cleanBase + (isWebp ? ".webp" : ".jpg");
     stage = "getFilesByName (जुनी फाइल शोध)";
     var oldFiles = [];
-    var existing = folder.getFilesByName(fileName);
-    while (existing.hasNext()) oldFiles.push(existing.next());
+    var exJpg = folder.getFilesByName(cleanBase + ".jpg");
+    while (exJpg.hasNext()) oldFiles.push(exJpg.next());
+    var exWebp = folder.getFilesByName(cleanBase + ".webp");
+    while (exWebp.hasNext()) oldFiles.push(exWebp.next());
 
     stage = "createFile (नवी फाइल)";
-    var blob = Utilities.newBlob(bytes, mimeType || "image/jpeg", fileName);
+    var blob = Utilities.newBlob(bytes, finalMime, fileName);
     var file = folder.createFile(blob);
     stage = "setSharing (Anyone with link — View)";
     var shareWarning = "";
@@ -4416,7 +4726,8 @@ function getPhotoUrlByRegNo(regNo) {
     var sh = getOrCreateSheet("Students", MAIN_HEADERS);
     var row = findRowByKey(sh, 3, regNo) || findRowByKey(sh, 4, regNo);
     var folder = DriveApp.getFolderById(PHOTO_FOLDER_ID);
-    var file = latestFileByName_(folder, cleanRegFileName(regNo) + ".jpg");
+    var cleanBase = cleanRegFileName(regNo);
+    var file = latestFileByName_(folder, cleanBase + ".webp") || latestFileByName_(folder, cleanBase + ".jpg");
     if (file) {
       var photoUrl = publicDriveUrl(file.getId());
       updateStudentPhotoUrl(regNo, photoUrl);
@@ -5386,6 +5697,35 @@ function authSecret_() {
 function hmacB64_(msg) {
   return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(msg, authSecret_()));
 }
+function qrSigKey_(type, serialOrReg, extraDate) {
+  var t = String(type || "ID").trim().toUpperCase();
+  var k = String(serialOrReg || "").trim();
+  if (t === "GATEPASS" && extraDate) k = k + "|" + String(extraDate).trim();
+  return "QR1|" + t + "|" + k;
+}
+function qrVerifySig_(type, serialOrReg, extraDate) {
+  var s = String(serialOrReg || "").trim();
+  if (!s) return "";
+  return hmacB64_(qrSigKey_(type, s, extraDate)).slice(0, 22);
+}
+function qrVerifySigMatches_(type, serialOrReg, sig, extraDate) {
+  if (!sig) return false;
+  var expected = qrVerifySig_(type, serialOrReg, extraDate);
+  if (!expected) return false;
+  return safeEq_(expected, String(sig).trim());
+}
+function checkRateLimit_(bucketKey, maxHits, windowSec, errMsg) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var k = "rl_" + String(bucketKey || "g").replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80);
+    var cnt = parseInt(cache.get(k) || "0", 10) || 0;
+    if (cnt >= (maxHits || 60)) {
+      return { status: "error", code: "rate_limit", message: errMsg || "⏳ खूप जलद विनंत्या आल्या — कृपया थोड्या वेळाने पुन्हा प्रयत्न करा." };
+    }
+    cache.put(k, String(cnt + 1), windowSec || 60);
+  } catch (eRl) {}
+  return null;
+}
 function safeEq_(a, b) {
   a = String(a); b = String(b);
   if (a.length !== b.length) return false;
@@ -5450,6 +5790,8 @@ function applyAuth_(p) {
 
 function doLogin(p, cb) {
   try {
+    var rlLogin = checkRateLimit_("login_burst", 120, 60, "⏳ एकाच वेळी खूप Login विनंत्या आल्या — थोड्या वेळाने प्रयत्न करा.");
+    if (rlLogin) return wrap(cb, rlLogin);
     var username = (p.username || "").toString().trim();
     var password = (p.password || "").toString();
     if (!username || !password) return wrap(cb, {status:"error", code:"badcred", message:"Username व Password आवश्यक आहे."});
@@ -6056,11 +6398,14 @@ function elStudentMap_() {
 }
 function elRowToObj_(r, stMap) {
   var st = stMap[(r[4] || "").toString().trim().toLowerCase()] || {};
-  return {date: fmt(r[1]), iyatta: (r[2] || "").toString(), tukdi: (r[3] || "").toString(), regNo: (r[4] || "").toString(), studentId: r[5],
+  var dStr = fmt(r[1]);
+  var regStr = (r[4] || "").toString();
+  return {date: dStr, iyatta: (r[2] || "").toString(), tukdi: (r[3] || "").toString(), regNo: regStr, studentId: r[5],
     fullName: r[6], type: (r[7] || "").toString(), period: parseInt(r[8], 10) || 0, recordedBy: r[9], recordedRole: r[10],
     status: (r[11] || "").toString(), markedBy: r[12] || "", markedAt: r[13] || "",
     gender: st.gender || "", rollNo: st.rollNo || "", contact: (st.contact || "").toString(), whatsapp: (st.whatsappMobile || "").toString(),
-    alt: (st.alternateMobile || "").toString(), photoUrl: st.photoUrl || ""};
+    alt: (st.alternateMobile || "").toString(), photoUrl: st.photoUrl || "",
+    verifySig: qrVerifySig_("GATEPASS", regStr, dStr)};
 }
 function elReadAll_(sh) {
   var n = sh.getLastRow() - 1;

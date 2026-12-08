@@ -1,5 +1,5 @@
-// SGS School Management System — Offline PWA App Shell + 2-Tier Photo Thumbnail Cache (V19.67)
-const CACHE_NAME = 'sgs-school-shell-v19.67';
+// SGS School Management System — Offline PWA App Shell + 2-Tier Photo Thumbnail Cache (V19.68)
+const CACHE_NAME = 'sgs-school-shell-v19.68';
 const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
 const CORE_SHELL_URLS = [
   './',

@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxRto5dcmBj-1G7nuHS6ikXWKxMe5sGv7GDe3631bp2MlWQ4WD1YN-XbyyTXSf86xMw6w/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyt5Aw2whplwwsmK9geux1fJkA2bRvjMChlL8Ad8oCPTy-tWzDy7-cdwaj8JWopm1dQrA/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -1474,9 +1474,9 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V19.67';
+var APP_VERSION = 'V19.68';
 var REQUIRED_SCHEMA_VERSION = 2;
-var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval'];
+var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit'];
 var SWR_PREFIX = 'sgs_swr:';
 var SWR_ROSTER_MAX_AGE_MS = 3 * 24 * 3600 * 1000;   // V19.60.1: शिक्षकाची वर्ग-यादी ३ दिवस (ऑफलाइन Login च्या मुदतीइतकी); बाकी २४ तास
 var SWR_MAX_AGE_MS = 24 * 3600 * 1000, SWR_MAX_ENTRY = 300 * 1024, SWR_MAX_TOTAL = 1024 * 1024;
@@ -2747,10 +2747,22 @@ function loadOrientedImageFromFile(file, onImg) {
   });
 }
 
+var _webpSupportCached = null;
+function preferredPhotoMime_() {
+  if (_webpSupportCached !== null) return _webpSupportCached ? 'image/webp' : 'image/jpeg';
+  try {
+    var c = document.createElement('canvas');
+    c.width = 4; c.height = 4;
+    _webpSupportCached = c.toDataURL('image/webp', 0.8).indexOf('data:image/webp') === 0;
+  } catch (e) { _webpSupportCached = false; }
+  return _webpSupportCached ? 'image/webp' : 'image/jpeg';
+}
+
 function compressPhoto(file, maxBytes, onDone) {
   loadOrientedImageFromFile(file, function(img) {
-    var maxSide = 260;
-    var quality = 0.78;
+    var mime = preferredPhotoMime_();
+    var maxSide = mime === 'image/webp' ? 280 : 260;
+    var quality = 0.80;
     var best = '';
     var bestBytes = Infinity;
 
@@ -2761,7 +2773,7 @@ function compressPhoto(file, maxBytes, onDone) {
       canvas.width = Math.max(70, Math.round(w * scale));
       canvas.height = Math.max(70, Math.round(h * scale));
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      var b64 = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+      var b64 = canvas.toDataURL(mime, quality).split(',')[1];
       var bytes = estimateBase64Bytes(b64);
       best = b64;
       bestBytes = bytes;
@@ -2769,7 +2781,7 @@ function compressPhoto(file, maxBytes, onDone) {
       if (quality > 0.42) quality -= 0.08;
       else maxSide = Math.max(90, Math.round(maxSide * 0.84));
     }
-    onDone(best, bestBytes);
+    onDone(best, bestBytes, mime);
   });
 }
 
@@ -2928,10 +2940,11 @@ function uploadPhotoToDrive(regNo, onDone) {
   var croppedB64 = window._croppedEntryPhotoB64;
   if (croppedB64) {
     var cbBytes = estimateBase64Bytes(croppedB64);
+    var croppedMime = window._croppedEntryPhotoMime || 'image/jpeg';
     showPhotoStatus('⏳ Drive upload (' + (cbBytes/1024).toFixed(1) + ' KB)...', 'info');
-    uploadPhotoByChunks(regNo, croppedB64, 'image/jpeg', function(photoUrl, errMsg){
+    uploadPhotoByChunks(regNo, croppedB64, croppedMime, function(photoUrl, errMsg){
       if (!photoUrl && errMsg) console.warn('Photo upload failed:', errMsg);
-      if (photoUrl) window._croppedEntryPhotoB64 = null;
+      if (photoUrl) { window._croppedEntryPhotoB64 = null; window._croppedEntryPhotoMime = null; }
       onDone(photoUrl);
     });
     return;
@@ -2948,14 +2961,14 @@ function uploadPhotoToDrive(regNo, onDone) {
   if (!url) { onDone(''); return; }
 
   showPhotoStatus('⏳ फोटो compress...', 'info');
-  compressPhoto(file, 10 * 1024, function(b64, sizeBytes) {
+  compressPhoto(file, 10 * 1024, function(b64, sizeBytes, mimeType) {
     showPhotoStatus('⏳ Drive upload (' + (sizeBytes/1024).toFixed(1) + ' KB)...', sizeBytes <= 10*1024 ? 'info' : 'err');
     if (sizeBytes > 10 * 1024) {
       showStatus('s','❌ फोटो 10KB खाली compress झाला नाही. कृपया छोटा/cropped फोटो निवडा.','err');
       onDone('');
       return;
     }
-    uploadPhotoByChunks(regNo, b64, 'image/jpeg', function(photoUrl, errMsg){
+    uploadPhotoByChunks(regNo, b64, mimeType || 'image/jpeg', function(photoUrl, errMsg){
       if (!photoUrl && errMsg) console.warn('Photo upload failed:', errMsg);
       onDone(photoUrl);
     });
@@ -3396,6 +3409,7 @@ function issueApprovedLC() {
       handleSaveResult('lc', r, '✅ LC Issue झाला! (लि.स.क्र. ' + (r.serial || '') + ')');
       if (r && r.status === 'ok' && r.serial) {
         if (lcNoEl) lcNoEl.value = r.serial;
+        window._lcVerifySig = r.verifySig || '';
         if (typeof recordMonthlyCertSaved_ === 'function') recordMonthlyCertSaved_('LC', r.serial, data.stxt1 || '', data.firstName || '', data.lcLeaveClass || data.iyatta || '', data.tukdi || '', data.lcDate || '', 'LC No: ' + r.serial);
         if (typeof showSaveNotif === 'function') showSaveNotif('📋', 'LC Issue झाला!', r.serial, 'लि.स.क्र.', 'LC Sheet मध्ये नोंद झाली.');
         updateLcWorkflowButtons();
@@ -3416,6 +3430,7 @@ function issueApprovedLC() {
       var resReq = r.request || (r.extra && r.extra.request) || null;
       var serial = r.serial || (resReq && resReq.issuedSerial) || '';
       if (lcNoEl) lcNoEl.value = serial;
+      window._lcVerifySig = r.verifySig || '';
       window._activeLcRequest = resReq || Object.assign({}, req, { status: 'Issued', issuedSerial: serial });
       var appInfo = (window._activeLcRequest && (window._activeLcRequest.approvedBy || window._activeLcRequest.approvedRole)) || '';
       showStatus('lc', '🎫 LC Issue झाला! (लि.स.क्र. ' + serial + (appInfo ? ' | मंजुरी: ' + appInfo : '') + ')', 'ok');
@@ -3594,6 +3609,7 @@ function saveBFData() {
     handleSaveResult('bf',r,'✅ Bonafide Save झाले! (बोना.क्र. '+(r.serial||'')+')');
     if(r && r.status==='ok') {
       if(bfCertEl && r.serial) bfCertEl.value = r.serial;
+      window._bfVerifySig = r.verifySig || '';
       if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('BF', r.serial || '', data.stxt1 || '', data.firstName || '', data.iyatta || '', data.tukdi || '', data.bfDate || '', 'Purpose: ' + (data.purpose || '—'));
       if(typeof showSaveNotif==='function') showSaveNotif('📄','Bonafide Save झाले!',r.serial||'','बोना. क्र.','Bonafide Sheet मध्ये नोंद झाली.');
     } else if(r && r.status==='error') {
@@ -3622,6 +3638,7 @@ function saveATData() {
     handleSaveResult('at',r,'✅ Attendance Save झाला! (उप.क्र. '+(r.serial||'')+')');
     if(r && r.status==='ok') {
       if(atCertEl && r.serial) atCertEl.value = r.serial;
+      window._atVerifySig = r.verifySig || '';
       if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('AT', r.serial || '', data.stxt1 || '', data.firstName || '', data.iyatta || '', data.tukdi || '', data.atDate || '', 'Purpose: ' + (data.purpose || '—'));
       if(typeof showSaveNotif==='function') showSaveNotif('✅','Attendance Save झाला!',r.serial||'','उपस्थिती क्र.','Attendance Sheet मध्ये नोंद झाली.');
     } else if(r && r.status==='error') {
@@ -4144,13 +4161,14 @@ function showLCCert() {
   openCert('📋 शाळा सोडल्याचा दाखला (LC)', html, 'a4');
   var lcSerial = lcNo || regNo;
   var verifyBase = getUrl();
+  var lcSig = (lcNo && window._lcVerifySig) ? ('&sig=' + encodeURIComponent(window._lcVerifySig)) : '';
   var lcQrData = {
     type: 'LC',
     serial: lcSerial,
     regNo: regNo,
     name: fullName,
     date: leaveDate || today,
-    url: (verifyBase && lcSerial) ? (verifyBase + '?action=verify&type=LC&serial=' + encodeURIComponent(lcSerial)) : ''
+    url: (verifyBase && lcSerial) ? (verifyBase + '?action=verify&type=LC&serial=' + encodeURIComponent(lcSerial) + lcSig) : ''
   };
   setTimeout(function() { renderCertQR(lcQrData); }, 60);
 }
@@ -4308,7 +4326,8 @@ function showBFCert() {
   </div>`;
 
   openCert(lang === 'en' ? '📄 Bonafide Certificate' : '📄 बोनाफाईड सर्टिफिकेट', lang === 'en' ? htmlEn : htmlMr, 'a4', 'BF');
-  var qrDataBF = certNo ? { type:'BF', serial:certNo, regNo:regNo, name:fullName, date:today, url:(getUrl() + '?action=verify&type=BF&serial=' + encodeURIComponent(certNo)) } : null;
+  var bfSig = (certNo && window._bfVerifySig) ? ('&sig=' + encodeURIComponent(window._bfVerifySig)) : '';
+  var qrDataBF = certNo ? { type:'BF', serial:certNo, regNo:regNo, name:fullName, date:today, url:(getUrl() + '?action=verify&type=BF&serial=' + encodeURIComponent(certNo) + bfSig) } : null;
   setTimeout(function(){ renderCertQR(qrDataBF); }, 60);
 }
 
@@ -4458,7 +4477,8 @@ function showATCert() {
   </div>`;
 
   openCert(lang === 'en' ? '✅ Attendance Certificate' : '✅ उपस्थिती दाखला', lang === 'en' ? htmlEn : htmlMr, 'a4', 'AT');
-  var qrDataAT = isSaved ? { type:'AT', serial:certNo, regNo:regNo, name:fullName, date:today, url:(getUrl() + '?action=verify&type=AT&serial=' + encodeURIComponent(certNo)) } : null;
+  var atSig = (isSaved && window._atVerifySig) ? ('&sig=' + encodeURIComponent(window._atVerifySig)) : '';
+  var qrDataAT = isSaved ? { type:'AT', serial:certNo, regNo:regNo, name:fullName, date:today, url:(getUrl() + '?action=verify&type=AT&serial=' + encodeURIComponent(certNo) + atSig) } : null;
   setTimeout(function(){ renderCertQR(qrDataAT); }, 60);
 }
 
@@ -8725,6 +8745,382 @@ function saExportHealthReport() {
   setTimeout(function() { URL.revokeObjectURL(a.href); if (a.parentNode) a.parentNode.removeChild(a); }, 500);
   var stEl = document.getElementById('sa_diagStatus');
   if (stEl) stEl.innerHTML = '<span style="color:#7ef7a0">✅ हेल्थ व क्रॅश रिपोर्ट (.json) डाउनलोड झाला आणि क्लिपबोर्डवर कॉपी केला!</span>';
+}
+
+var _saBulkParsedState = null;
+
+var SA_BULK_TEMPLATE_HEADERS = [
+  'Reg No','Student ID','Book No','Aadhar','Class','Division','PEN',
+  'Roll No','Full Name','Mother Name','Gender','Religion','Caste',
+  'Sub-caste','DOB','Nationality','Mother Tongue','Birth Place',
+  'Previous School','Admission Date','Admission Class','Contact',
+  'Address','WhatsApp Mobile No','Alternate Mobile No','Category','Minority'
+];
+
+var SA_BULK_ALIASES = {
+  'reg no':'regNo','regno':'regNo','reg':'regNo','registration no':'regNo','gr no':'regNo','grno':'regNo','general register':'regNo',
+  'नोंद क्र':'regNo','नोंद क्र.':'regNo','रजि क्र':'regNo','रजि. क्र.':'regNo','नोंदणी क्रमांक':'regNo',
+  'student id':'studentId','studentid':'studentId','saral id':'studentId','saral':'studentId','विद्यार्थी आयडी':'studentId','सरल आयडी':'studentId',
+  'book no':'bookNo','bookno':'bookNo','बुक क्र':'bookNo','बुक क्र.':'bookNo',
+  'aadhar':'aadhar','aadhaar':'aadhar','aadhar no':'aadhar','aadhaar no':'aadhar','आधार':'aadhar','आधार क्र':'aadhar','आधार क्र.':'aadhar','आधार क्रमांक':'aadhar',
+  'class':'iyatta','std':'iyatta','standard':'iyatta','iyatta':'iyatta','इयत्ता':'iyatta','वर्ग':'iyatta',
+  'division':'tukdi','div':'tukdi','section':'tukdi','tukdi':'tukdi','तुकडी':'tukdi',
+  'pen':'pen','pen id':'pen','pen no':'pen','अपार':'pen',
+  'roll no':'rollNo','rollno':'rollNo','roll':'rollNo','रोल नं':'rollNo','रोल नं.':'rollNo','हजेरी क्र':'rollNo',
+  'full name':'firstName','fullname':'firstName','student name':'firstName','name':'firstName','firstname':'firstName',
+  'संपूर्ण नाव':'firstName','विद्यार्थ्याचे नाव':'firstName','पूर्ण नाव':'firstName','नाव':'firstName',
+  'mother name':'motherName','mothername':'motherName','आईचे नाव':'motherName',
+  'gender':'gender','sex':'gender','लिंग':'gender',
+  'religion':'religion','धर्म':'religion',
+  'caste':'caste','जात':'caste',
+  'sub-caste':'subcaste','subcaste':'subcaste','sub caste':'subcaste','पोटजात':'subcaste',
+  'dob':'dob','date of birth':'dob','birth date':'dob','जन्मतारीख':'dob','जन्म दिनांक':'dob',
+  'dob words':'dobWords','dobwords':'dobWords',
+  'nationality':'nationality','राष्ट्रीयत्व':'nationality',
+  'mother tongue':'motherTongue','mothertongue':'motherTongue','मातृभाषा':'motherTongue',
+  'birth place':'birthVillage','birthplace':'birthVillage','birth village':'birthVillage','birthvillage':'birthVillage','जन्म ठिकाण':'birthVillage','जन्मगाव':'birthVillage',
+  'previous school':'prevSchool','prev school':'prevSchool','prevschool':'prevSchool','मागील शाळा':'prevSchool',
+  'admission date':'admissionDate','admissiondate':'admissionDate','प्रवेश दिनांक':'admissionDate',
+  'admission class':'admissionClass','admissionclass':'admissionClass','प्रवेश इयत्ता':'admissionClass',
+  'contact':'contact','mobile':'contact','phone':'contact','संपर्क':'contact','मोबाईल':'contact',
+  'address':'address','पत्ता':'address',
+  'photo url':'photoUrl','photourl':'photoUrl',
+  'whatsapp mobile no':'whatsappMobile','whatsapp':'whatsappMobile','whatsapp mobile':'whatsappMobile','whatsapp no':'whatsappMobile','व्हाट्सअप':'whatsappMobile',
+  'alternate mobile no':'alternateMobile','alternate mobile':'alternateMobile','alt mobile':'alternateMobile','पर्यायी मोबाईल':'alternateMobile',
+  'category':'category','प्रवर्ग':'category',
+  'minority':'minority','अल्पसंख्यांक':'minority'
+};
+
+var SA_BULK_DIFF_LABELS = {
+  studentId:'Student ID', bookNo:'Book No', aadhar:'आधार', iyatta:'इयत्ता', tukdi:'तुकडी',
+  pen:'PEN', rollNo:'Roll', firstName:'नाव', motherName:'आईचे नाव', gender:'लिंग',
+  religion:'धर्म', caste:'जात', subcaste:'पोटजात', dob:'जन्मतारीख', dobWords:'जन्मतारीख शब्द',
+  nationality:'राष्ट्रीयत्व', motherTongue:'मातृभाषा', birthVillage:'जन्मगाव', prevSchool:'मागील शाळा',
+  admissionDate:'प्रवेश दिनांक', admissionClass:'प्रवेश इयत्ता', contact:'संपर्क', address:'पत्ता',
+  whatsappMobile:'WhatsApp', alternateMobile:'पर्यायी मो.', category:'प्रवर्ग', minority:'अल्पसंख्यांक'
+};
+
+function saBulkMapHeader(rawHeader) {
+  var norm = String(rawHeader || '').replace(/\uFEFF/g, '').trim().toLowerCase().replace(/[_:\-]+/g, ' ').replace(/\s+/g, ' ');
+  return SA_BULK_ALIASES[norm] || '';
+}
+
+function saBulkNormDate(val) {
+  var s = String(val === null || val === undefined ? '' : val).trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  var dmy = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(s);
+  if (dmy) {
+    return dmy[3] + '-' + ('0' + dmy[2]).slice(-2) + '-' + ('0' + dmy[1]).slice(-2);
+  }
+  var num = Number(s);
+  if (!isNaN(num) && num >= 18000 && num <= 75000 && /^\d+(\.\d+)?$/.test(s)) {
+    var dt = new Date(Date.UTC(1899, 11, 30) + Math.round(num) * 86400000);
+    if (!isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
+  }
+  return s;
+}
+
+function saBulkNormClass(val) {
+  var s = String(val || '').trim();
+  if (!s) return '';
+  var m = { '५':'5th','5':'5th','5th':'5th','६':'6th','6':'6th','6th':'6th','७':'7th','7':'7th','7th':'7th','८':'8th','8':'8th','8th':'8th','९':'9th','9':'9th','9th':'9th','१०':'10th','10':'10th','10th':'10th' };
+  return m[s.toLowerCase()] || s;
+}
+
+function saDownloadSampleExcel() {
+  if (!currentUser || currentUser.role !== 'super') {
+    alert('⛔ फक्त Super User ला परवानगी आहे.');
+    return;
+  }
+  if (typeof XLSX === 'undefined') {
+    alert('Excel लायब्ररी लोड झालेली नाही. कृपया इंटरनेट तपासा.');
+    return;
+  }
+  var sampleRow = [
+    '6001','2026270910000123456','12','123456789012','5th','अ','21004567890',
+    '1','आर्यन सुरेश पाटील','सुनिता पाटील','मुलगा','हिंदू','मराठा',
+    'कुणबी','2015-06-15','भारतीय','मराठी','पाचोरा',
+    'जि. प. शाळा पाचोरा','2026-06-15','5th','9876543210',
+    'स्टेशन रोड, पाचोरा','9876543210','9823012345','OBC','नाही'
+  ];
+  var wb = XLSX.utils.book_new();
+  var ws = XLSX.utils.aoa_to_sheet([SA_BULK_TEMPLATE_HEADERS, sampleRow]);
+  XLSX.utils.book_append_sheet(wb, ws, 'Students');
+  XLSX.writeFile(wb, 'SGS_Bulk_Students_Template.xlsx');
+}
+
+function saClearBulkImport() {
+  _saBulkParsedState = null;
+  var inp = document.getElementById('sa_bulkFileInput');
+  if (inp) inp.value = '';
+  ['sa_bulkStatus','sa_bulkSummary','sa_bulkPreviewTbody'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  });
+  ['sa_bulkSummary','sa_bulkActions','sa_bulkPreviewWrap'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+}
+
+function saPreviewBulkExcel(inputEl) {
+  if (!currentUser || currentUser.role !== 'super') {
+    alert('⛔ फक्त Super User साठी राखीव आहे.');
+    if (inputEl) inputEl.value = '';
+    return;
+  }
+  var file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+  if (typeof XLSX === 'undefined') {
+    alert('Excel लायब्ररी (XLSX) उपलब्ध नाही.');
+    return;
+  }
+  var stEl = document.getElementById('sa_bulkStatus');
+  if (stEl) stEl.textContent = '⏳ फाइल वाचली जात आहे आणि Dry-Run Diff तपासणी सुरू आहे...';
+
+  function processWorkbook(arrBuf) {
+    try {
+      var wb = XLSX.read(new Uint8Array(arrBuf), { type: 'array', cellDates: false });
+      var firstSheet = wb.SheetNames && wb.SheetNames[0];
+      if (!firstSheet) throw new Error('Excel मध्ये कोणतीही Sheet सापडली नाही.');
+      var aoa = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1, defval: '' });
+      if (!aoa || aoa.length < 2) throw new Error('फाइलमध्ये Header व किमान एक विद्यार्थी ओळ आवश्यक आहे.');
+
+      var headers = aoa[0];
+      var colToField = headers.map(saBulkMapHeader);
+      var mappedHeaders = [], unmappedHeaders = [];
+      headers.forEach(function(h, idx) {
+        var hs = String(h || '').trim();
+        if (!hs) return;
+        if (colToField[idx]) mappedHeaders.push(hs + ' → ' + colToField[idx]);
+        else unmappedHeaders.push(hs);
+      });
+
+      var parsedRows = [];
+      for (var r = 1; r < aoa.length; r++) {
+        var row = aoa[r] || [];
+        var fields = {};
+        var hasData = false;
+        for (var c = 0; c < colToField.length; c++) {
+          var fk = colToField[c];
+          if (!fk) continue;
+          var raw = row[c] === undefined || row[c] === null ? '' : String(row[c]).trim();
+          if (raw) {
+            hasData = true;
+            if (fk === 'dob' || fk === 'admissionDate') raw = saBulkNormDate(raw);
+            else if (fk === 'iyatta' || fk === 'admissionClass') raw = saBulkNormClass(raw);
+            else if (fk === 'aadhar') raw = raw.replace(/\D/g, '');
+            fields[fk] = raw;
+          }
+        }
+        if (hasData) parsedRows.push({ sourceRowNum: r + 1, fields: fields });
+      }
+      _saBulkParsedState = { fileName: file.name, rows: parsedRows, mappedHeaders: mappedHeaders, unmappedHeaders: unmappedHeaders };
+      saRenderBulkPreview();
+    } catch (err) {
+      if (stEl) stEl.innerHTML = '<span style="color:#ff9e9e">❌ ' + escRpHtml(err.message || String(err)) + '</span>';
+    }
+  }
+
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    var buf = ev.target.result;
+    if ((!studentCache || !studentCache.loaded) && typeof bulkLoadAll === 'function' && navigator.onLine !== false) {
+      if (stEl) stEl.textContent = '⏳ सर्व्हरवरील विद्यमान विद्यार्थ्यांची यादी तपासण्यासाठी Load होत आहे...';
+      bulkLoadAll(function() { processWorkbook(buf); });
+    } else {
+      processWorkbook(buf);
+    }
+  };
+  reader.onerror = function() {
+    if (stEl) stEl.innerHTML = '<span style="color:#ff9e9e">❌ फाइल वाचताना त्रुटी आली.</span>';
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function saRenderBulkPreview() {
+  if (!_saBulkParsedState) return;
+  var stEl = document.getElementById('sa_bulkStatus');
+  var sumEl = document.getElementById('sa_bulkSummary');
+  var actEl = document.getElementById('sa_bulkActions');
+  var wrapEl = document.getElementById('sa_bulkPreviewWrap');
+  var tbody = document.getElementById('sa_bulkPreviewTbody');
+  var runBtn = document.getElementById('sa_bulkRunBtn');
+  var mode = (document.getElementById('sa_bulkMode') || {}).value || 'upsert';
+
+  var existing = (typeof studentCache !== 'undefined' && Array.isArray(studentCache.data)) ? studentCache.data : [];
+  var byReg = {}, bySid = {}, aadharOwner = {};
+  existing.forEach(function(s) {
+    var r = String(s.regNo || '').trim().toLowerCase();
+    var sid = String(s.studentId || '').trim().toLowerCase();
+    var aad = String(s.aadhar || '').replace(/\D/g, '');
+    if (r) byReg[r] = s;
+    if (sid) bySid[sid] = s;
+    if (aad.length === 12 && r) aadharOwner[aad] = r;
+  });
+
+  var seenRegs = {}, seenAadhar = {};
+  var counts = { newCnt: 0, updCnt: 0, sameCnt: 0, errCnt: 0 };
+  var analyzed = [];
+
+  _saBulkParsedState.rows.forEach(function(item) {
+    var f = item.fields;
+    var regNo = String(f.regNo || '').trim();
+    var firstName = String(f.firstName || '').trim();
+    var regKey = regNo.toLowerCase();
+    var sidKey = String(f.studentId || '').trim().toLowerCase();
+    var aad = String(f.aadhar || '').replace(/\D/g, '');
+    var kind = 'new', summary = '';
+
+    if (!regNo || !firstName) {
+      kind = 'error'; summary = 'Reg No व संपूर्ण नाव आवश्यक आहे.';
+    } else if (seenRegs[regKey]) {
+      kind = 'error'; summary = 'फाइलमध्ये Duplicate Reg No: ' + regNo;
+    } else if (f.aadhar && aad.length !== 12) {
+      kind = 'error'; summary = 'आधार क्रमांक १२ अंकी हवा.';
+    } else if (aad.length === 12 && seenAadhar[aad] && seenAadhar[aad] !== regKey) {
+      kind = 'error'; summary = 'फाइलमध्ये Duplicate आधार (' + aad + ').';
+    } else if (aad.length === 12 && aadharOwner[aad] && aadharOwner[aad] !== regKey) {
+      kind = 'error'; summary = 'आधार आधीच Reg ' + aadharOwner[aad] + ' ला नोंदलेला आहे.';
+    } else {
+      seenRegs[regKey] = true;
+      if (aad.length === 12) seenAadhar[aad] = regKey;
+      var ex = byReg[regKey] || (sidKey ? bySid[sidKey] : null);
+      if (!ex) {
+        kind = 'new';
+        summary = 'नवीन नोंद जोडली जाईल';
+        counts.newCnt++;
+      } else if (mode === 'insert_only') {
+        kind = 'unchanged';
+        summary = 'आधीपासून अस्तित्वात — Insert Only मुळे वगळले जाईल';
+        counts.sameCnt++;
+      } else {
+        var diffs = [];
+        Object.keys(f).forEach(function(k) {
+          if (k === 'regNo') return;
+          var nv = String(f[k] || '').trim();
+          if (!nv) return;
+          var ov = String(ex[k] || '').trim();
+          if (k === 'dob' || k === 'admissionDate') ov = saBulkNormDate(ov);
+          if (nv !== ov) {
+            diffs.push((SA_BULK_DIFF_LABELS[k] || k) + ': "' + (ov || '—') + '" → "' + nv + '"');
+          }
+        });
+        if (diffs.length > 0) {
+          kind = 'update';
+          summary = diffs.slice(0, 4).join(' | ') + (diffs.length > 4 ? ' (+' + (diffs.length - 4) + ' अधिक)' : '');
+          counts.updCnt++;
+        } else {
+          kind = 'unchanged';
+          summary = 'कोणताही बदल नाही';
+          counts.sameCnt++;
+        }
+      }
+    }
+    if (kind === 'error') counts.errCnt++;
+    analyzed.push({ sourceRowNum: item.sourceRowNum, regNo: regNo, firstName: firstName, iyatta: f.iyatta || '', tukdi: f.tukdi || '', kind: kind, summary: summary, fields: f });
+  });
+
+  _saBulkParsedState.analyzed = analyzed;
+  _saBulkParsedState.actionRows = analyzed.filter(function(r) { return r.kind === 'new' || r.kind === 'update'; });
+
+  if (stEl) {
+    stEl.innerHTML = '📄 <strong>' + escRpHtml(_saBulkParsedState.fileName) + '</strong> (' + analyzed.length + ' ओळी) तपासल्या'
+      + (_saBulkParsedState.unmappedHeaders.length ? ' — दुर्लक्षित कॉलम्स: <span style="color:#ffd26a">' + escRpHtml(_saBulkParsedState.unmappedHeaders.join(', ')) + '</span>' : '');
+  }
+  if (sumEl) {
+    sumEl.style.display = 'block';
+    sumEl.innerHTML = '<span style="color:#7ef7a0;font-weight:700">🆕 नवीन: ' + counts.newCnt + '</span> &nbsp;|&nbsp; '
+      + '<span style="color:#70c0ff;font-weight:700">✏️ अपडेट: ' + counts.updCnt + '</span> &nbsp;|&nbsp; '
+      + '<span style="color:#c8d0e0">⏸️ बदल नाही/वगळले: ' + counts.sameCnt + '</span> &nbsp;|&nbsp; '
+      + '<span style="color:#ff8f8f;font-weight:700">❌ त्रुटी: ' + counts.errCnt + '</span>';
+  }
+  if (actEl) actEl.style.display = 'flex';
+  if (runBtn) {
+    runBtn.disabled = _saBulkParsedState.actionRows.length === 0;
+    runBtn.textContent = '🚀 ' + _saBulkParsedState.actionRows.length + ' विद्यार्थी सर्व्हरवर इम्पोर्ट करा';
+  }
+  if (wrapEl) wrapEl.style.display = analyzed.length ? 'block' : 'none';
+  if (tbody) {
+    var badgeMap = {
+      new: '<span style="color:#7ef7a0;font-weight:700">🆕 नवीन</span>',
+      update: '<span style="color:#70c0ff;font-weight:700">✏️ अपडेट</span>',
+      unchanged: '<span style="color:#b8c4d8">⏸️ बदल नाही</span>',
+      error: '<span style="color:#ff8f8f;font-weight:700">❌ त्रुटी</span>'
+    };
+    tbody.innerHTML = analyzed.slice(0, 250).map(function(row) {
+      return '<tr>'
+        + '<td>' + (badgeMap[row.kind] || '') + '</td>'
+        + '<td>' + row.sourceRowNum + '</td>'
+        + '<td><strong>' + escRpHtml(row.regNo || '—') + '</strong></td>'
+        + '<td>' + escRpHtml(row.firstName || '—') + '</td>'
+        + '<td>' + escRpHtml(((row.iyatta || '—') + ' ' + (row.tukdi || '')).trim()) + '</td>'
+        + '<td style="font-size:12px">' + escRpHtml(row.summary) + '</td>'
+        + '</tr>';
+    }).join('');
+  }
+}
+
+function saRunBulkImport() {
+  if (!currentUser || currentUser.role !== 'super') {
+    alert('⛔ फक्त Super User साठी राखीव आहे.');
+    return;
+  }
+  if (!_saBulkParsedState || !_saBulkParsedState.actionRows || !_saBulkParsedState.actionRows.length) {
+    alert('इम्पोर्ट करण्यासाठी कोणतीही पात्र ओळ उपलब्ध नाही.');
+    return;
+  }
+  var actionRows = _saBulkParsedState.actionRows;
+  var mode = (document.getElementById('sa_bulkMode') || {}).value || 'upsert';
+  var backupFirst = !!(document.getElementById('sa_bulkBackupFirst') && document.getElementById('sa_bulkBackupFirst').checked);
+  if (!confirm(actionRows.length + ' विद्यार्थी (' + mode + ') सर्व्हरवर इम्पोर्ट करायचे का?' + (backupFirst ? '\n(इम्पोर्टपूर्वी स्वयंचलित Backup घेतला जाईल)' : ''))) return;
+
+  var runBtn = document.getElementById('sa_bulkRunBtn');
+  var stEl = document.getElementById('sa_bulkStatus');
+  if (runBtn) runBtn.disabled = true;
+
+  var CHUNK = 100;
+  var chunks = [];
+  for (var i = 0; i < actionRows.length; i += CHUNK) {
+    chunks.push(actionRows.slice(i, i + CHUNK).map(function(r) { return r.fields; }));
+  }
+
+  var totIns = 0, totUpd = 0, totSkip = 0, allErrors = [];
+  function sendChunk(idx) {
+    if (idx >= chunks.length) {
+      if (runBtn) runBtn.disabled = false;
+      if (stEl) {
+        stEl.innerHTML = '<span style="color:#7ef7a0;font-weight:700">✅ बल्क इम्पोर्ट पूर्ण! नवीन: ' + totIns
+          + ', अपडेट: ' + totUpd + ', वगळले: ' + totSkip
+          + (allErrors.length ? ', त्रुटी: ' + allErrors.length : '') + '</span>'
+          + (allErrors.length ? '<div style="color:#ffb3b3;font-size:12px;margin-top:4px">' + escRpHtml(allErrors.slice(0, 5).join(' | ')) + '</div>' : '');
+      }
+      if (typeof bulkLoadAll === 'function') bulkLoadAll(function() { try { if (typeof loadDashboardStats === 'function') loadDashboardStats(); } catch (e) {} });
+      return;
+    }
+    if (stEl) stEl.textContent = '⏳ टप्पा ' + (idx + 1) + ' / ' + chunks.length + ' सर्व्हरवर पाठवला जात आहे...';
+    fetchPost({
+      action: 'bulkImportStudents',
+      requesterUser: currentUser.username,
+      requesterRole: currentUser.role,
+      mode: mode,
+      backupFirst: (idx === 0 && backupFirst) ? '1' : '0',
+      rowsJson: JSON.stringify(chunks[idx])
+    }, function(res) {
+      if (!res || res.status !== 'ok') {
+        if (runBtn) runBtn.disabled = false;
+        if (stEl) stEl.innerHTML = '<span style="color:#ff9e9e">❌ टप्पा ' + (idx + 1) + ' अयशस्वी: ' + escRpHtml((res && res.message) || 'Unknown error') + '</span>';
+        return;
+      }
+      totIns += Number(res.inserted || 0);
+      totUpd += Number(res.updated || 0);
+      totSkip += Number(res.skipped || 0);
+      if (Array.isArray(res.errors)) allErrors = allErrors.concat(res.errors);
+      sendChunk(idx + 1);
+    });
+  }
+  sendChunk(0);
 }
 
 var _saBulkParsedState = null;
@@ -14611,8 +15007,9 @@ function renderCropCanvas() {
 
 function exportCroppedUnder10KB() {
   var srcCanvas = document.getElementById('cropPreviewCanvas');
-  if (!srcCanvas) return { b64: '', bytes: 0 };
-  var side = 220;
+  if (!srcCanvas) return { b64: '', bytes: 0, mimeType: 'image/jpeg' };
+  var mime = preferredPhotoMime_();
+  var side = mime === 'image/webp' ? 240 : 220;
   var q = 0.80;
   var best = '';
   var bestBytes = Infinity;
@@ -14621,7 +15018,7 @@ function exportCroppedUnder10KB() {
     out.width = side;
     out.height = side;
     out.getContext('2d').drawImage(srcCanvas, 0, 0, side, side);
-    var b64 = out.toDataURL('image/jpeg', q).split(',')[1];
+    var b64 = out.toDataURL(mime, q).split(',')[1];
     var bytes = estimateBase64Bytes(b64);
     best = b64;
     bestBytes = bytes;
@@ -14629,13 +15026,14 @@ function exportCroppedUnder10KB() {
     if (q > 0.42) q -= 0.08;
     else side = Math.max(100, Math.round(side * 0.85));
   }
-  return { b64: best, bytes: bestBytes };
+  return { b64: best, bytes: bestBytes, mimeType: mime };
 }
 
 function confirmCroppedPhoto() {
   var res = exportCroppedUnder10KB();
   if (!res.b64) return;
-  var dataUri = 'data:image/jpeg;base64,' + res.b64;
+  var mime = res.mimeType || 'image/jpeg';
+  var dataUri = 'data:' + mime + ';base64,' + res.b64;
   closePhotoCropModal();
   if (_cropState.target === 'profile' || _cropState.target === 'personal') {
     var isModalTarget = (_cropState.target === 'personal');
@@ -14645,7 +15043,7 @@ function confirmCroppedPhoto() {
     if (!canEditPersonalInfoForStudent(d)) { alert('⚠️ फक्त स्वतःच्या वर्गातील विद्यार्थ्याचा फोटो बदलता येईल.'); return; }
     var pst = document.getElementById(isModalTarget ? 'pcModalPhotoStatus' : 'prof_photoStatus');
     if (pst) { pst.style.display = 'block'; pst.style.color = '#ffe07a'; pst.textContent = '⏳ Upload (' + (res.bytes/1024).toFixed(1) + ' KB)...'; }
-    uploadPhotoByChunks(reg, res.b64, 'image/jpeg', function(photoUrl, errMsg) {
+    uploadPhotoByChunks(reg, res.b64, mime, function(photoUrl, errMsg) {
       if (photoUrl && photoUrl.indexOf(PENDING_PHOTO_PREFIX) === 0) {
         var previewSrc = dataUri;
         var pcWrapQ = document.getElementById('pcModalPhotoWrap');
@@ -14666,6 +15064,7 @@ function confirmCroppedPhoto() {
     });
   } else {
     window._croppedEntryPhotoB64 = res.b64;
+    window._croppedEntryPhotoMime = mime;
     var prev = document.getElementById('s_photoPreview');
     var ico = document.getElementById('s_photoIcon');
     var txt = document.getElementById('s_photoTxt');
@@ -14771,8 +15170,9 @@ function openFeeReceiptModal(opts) {
   var statusLabel = (parseFloat(o.pendingFee) || 0) <= 0 ? '✅ पूर्ण जमा (PAID)' : '⚠️ शिल्लक बाकी';
   var serialNo = 'FR-' + String(o.regNo || '0').replace(/\s+/g, '') + '-' + String(o.dateIso || salTodayIso()).replace(/-/g, '');
   var verifyBase = getUrl();
+  var feeSig = o.verifySig ? ('&sig=' + encodeURIComponent(o.verifySig)) : '';
   var qrUrl = verifyBase
-    ? (verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent(o.regNo || ''))
+    ? (verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent(o.regNo || '') + feeSig)
     : ('FEE|' + (o.regNo || '') + '|' + (o.feePaid || 0));
 
   cap.innerHTML =
@@ -14837,7 +15237,8 @@ function getCurrentTeacherFeeReceiptOpts() {
     pendingFee: pending,
     dateIso: latest ? (latest.date || '') : salTodayIso(),
     updatedBy: latest ? (latest.updatedBy || currentUser.label || '') : (currentUser ? currentUser.label : ''),
-    mobile: s.whatsappMobile || s.alternateMobile || s.contact || ''
+    mobile: s.whatsappMobile || s.alternateMobile || s.contact || '',
+    verifySig: latest ? (latest.verifySig || '') : ''
   };
 }
 
@@ -14885,7 +15286,8 @@ function feeReceiptOpenPrintPdf() {
     var qb = document.querySelector('#certContent #frQrBox');
     var o = _currentFeeReceipt || {};
     var verifyBase = getUrl();
-    var qrUrl = verifyBase ? (verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent(o.regNo || '')) : ('FEE|' + (o.regNo || ''));
+    var feeSig = o.verifySig ? ('&sig=' + encodeURIComponent(o.verifySig)) : '';
+    var qrUrl = verifyBase ? (verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent(o.regNo || '') + feeSig) : ('FEE|' + (o.regNo || ''));
     if (qb && typeof QRCode !== 'undefined') {
       qb.innerHTML = '';
       try { new QRCode(qb, { text: qrUrl, width: 64, height: 64, correctLevel: QRCode.CorrectLevel.M }); } catch (e) {}

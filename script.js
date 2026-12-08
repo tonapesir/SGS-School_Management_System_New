@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyt5Aw2whplwwsmK9geux1fJkA2bRvjMChlL8Ad8oCPTy-tWzDy7-cdwaj8JWopm1dQrA/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyBGYiNLoqwLzv_PB96FJrp_wZR1I3vz4iagF9n1UudtkohXoDypO6ehB4M4o314Cg_5g/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -2617,6 +2617,7 @@ function fillModule(pfx,d) {
     set('lc_stxt___pen',d.pen); set('lc_stxt___bookNo',d.bookNo);
     set('lc_stxt___subcaste',d.subcaste); set('lc_stxt___country',d.country||'India');
     set('lc_stxt72',''); // नवीन student load — LC serial reset
+    window._lcVerifySig = '';
     window._activeLcRequest = (window._lcRequestsList || []).filter(function(req) {
       return req.status !== 'Issued' && ((d.regNo && String(req.regNo) === String(d.regNo)) || (d.studentId && String(req.studentId) === String(d.studentId)));
     })[0] || null;
@@ -2633,6 +2634,7 @@ function fillModule(pfx,d) {
     set('bf_stxt___taluka',d.taluka); set('bf_stxt___district',d.birthDistrict);
     set('bf_stxt___pen',d.pen); set('bf_stxt___photoUrl',d.photoUrl||'');
     set('bf_stxt___certNo',''); // नवीन student load — serial reset
+    window._bfVerifySig = '';
     syncBFPurposeUI(''); // purpose dropdown reset
   } else if(pfx==='at'){
     set('at_regNo',d.regNo||d.studentId); set('at_stxt1',d.regNo||d.studentId);
@@ -2641,6 +2643,7 @@ function fillModule(pfx,d) {
     set('at_stxt8',d.tukdi); set('at_stxt57',new Date().toISOString().slice(0,10));
     set('at_stxt___pen',d.pen); set('at_stxt___photoUrl',d.photoUrl||'');
     set('at_stxt___certNo',''); // नवीन student load — serial reset
+    window._atVerifySig = '';
     syncATPurposeUI(''); // purpose dropdown reset
   }
 }
@@ -3669,7 +3672,9 @@ function clearForm(pfx) {
     var dupB = document.getElementById('s_dupWarnBox');
     if (dupB) { dupB.innerHTML = ''; dupB.style.display = 'none'; }
   }
-  if (pfx === 'lc') { window._activeLcRequest = null; lcApplyDefaults(); try { updateLcWorkflowButtons(); } catch (eLc) {} }   // V19.59
+  if (pfx === 'lc') { window._lcVerifySig = ''; window._activeLcRequest = null; lcApplyDefaults(); try { updateLcWorkflowButtons(); } catch (eLc) {} }   // V19.59
+  if (pfx === 'bf') { window._bfVerifySig = ''; }
+  if (pfx === 'at') { window._atVerifySig = ''; }
   rowTracker[pfx]=null;
   var ub=document.getElementById(pfx==='s'?'s_updateBtn':pfx+'_updateBtn');
   if(ub) ub.style.display='none';
@@ -3687,6 +3692,7 @@ function openCert(title, html, pageSize, kind) {
   modal.dataset.kind = kind || '';
   modal.dataset.twoup = '';
   modal._singleHtml = null;
+  modal._lastQrData = undefined;
   var tb = document.getElementById('certTwoUpBtn');
   if (tb) { tb.style.display = (kind === 'BF' || kind === 'AT') ? 'inline-block' : 'none'; tb.textContent = '🗂️ A4 वर २ प्रती'; }
   // मागील वेळी "२ प्रती" निवडलेले असल्यास आपोआप तसेच उघडा (QR तयार झाल्यानंतर)
@@ -3707,38 +3713,80 @@ function closeCert() {
   delete modal.dataset.pageSize;
   modal.dataset.twoup = '';
   modal._singleHtml = null;
+  modal._lastQrData = undefined;
   document.body.style.overflow = '';
 }
 
-// ===== CERTIFICATE VERIFICATION QR CODE (V19.9 — data embedded directly so scanning always shows info, even without opening the Apps Script link) =====
-function renderCertQR(qrData) {
-  var box = document.getElementById('certQrBox');
-  if (!box) return;
-  box.innerHTML = '';
-  if (!qrData || !qrData.serial || typeof QRCode === 'undefined') {
-    box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Poppins\',sans-serif">Save नंतर QR उपलब्ध</div>';
-    return;
+// ===== CERTIFICATE VERIFICATION QR CODE (Compact Verify URL + HMAC Sig + Canvas-to-PNG) =====
+function buildCertQrElement_(qrData, sizePx) {
+  var sz = sizePx || 64;
+  var shortCode = String((qrData.type || 'CERT')).toUpperCase() + ':' + String(qrData.serial || '').trim();
+  var candidates = [];
+  if (qrData.url && /^https?:\/\//i.test(qrData.url)) {
+    candidates.push({ text: qrData.url, level: QRCode.CorrectLevel.M });
+    candidates.push({ text: qrData.url, level: QRCode.CorrectLevel.L });
+    var noSig = qrData.url.replace(/&sig=[^&]*/i, '');
+    if (noSig !== qrData.url) candidates.push({ text: noSig, level: QRCode.CorrectLevel.L });
+  } else {
+    var offlineTxt = [shortCode, 'Reg:' + (qrData.regNo || '-'), 'Dt:' + (qrData.date || '-')].join('|');
+    candidates.push({ text: offlineTxt, level: QRCode.CorrectLevel.M });
+    candidates.push({ text: offlineTxt, level: QRCode.CorrectLevel.L });
   }
-  var typeLabel = { LC:'LC Certificate', BF:'Bonafide Certificate', AT:'Attendance Certificate' }[qrData.type] || qrData.type;
-  var lines = [
-    'Shri Govindram Seksaria High School, Pachora',
-    typeLabel,
-    'Serial No: ' + qrData.serial,
-    'Reg No: ' + (qrData.regNo || '-'),
-    'Name: ' + (qrData.name || '-'),
-    'Date: ' + (qrData.date || '-')
-  ];
-  if (qrData.url) lines.push('Verify: ' + qrData.url);
-  var text = lines.join('\n');
-  try {
-    var qrHolder = document.createElement('div');
-    new QRCode(qrHolder, { text: text, width: 68, height: 68, correctLevel: QRCode.CorrectLevel.M });
-    box.appendChild(qrHolder);
+  candidates.push({ text: shortCode, level: QRCode.CorrectLevel.L });
+
+  for (var i = 0; i < candidates.length; i++) {
+    try {
+      var tmp = document.createElement('div');
+      new QRCode(tmp, { text: candidates[i].text, width: sz, height: sz, correctLevel: candidates[i].level });
+      var cvs = tmp.querySelector('canvas');
+      if (cvs && typeof cvs.toDataURL === 'function') {
+        var pngUrl = cvs.toDataURL('image/png');
+        if (pngUrl && pngUrl.indexOf('data:image/') === 0) {
+          var img = document.createElement('img');
+          img.src = pngUrl;
+          img.alt = 'QR Code';
+          img.style.cssText = 'width:' + sz + 'px;height:' + sz + 'px;display:block;margin:0 auto';
+          return img;
+        }
+      }
+      var existingImg = tmp.querySelector('img');
+      if (existingImg && existingImg.getAttribute('src')) {
+        existingImg.style.cssText = 'width:' + sz + 'px;height:' + sz + 'px;display:block;margin:0 auto';
+        return existingImg;
+      }
+      if (tmp.firstChild) return tmp;
+    } catch (e) {}
+  }
+  return null;
+}
+
+function renderCertQR(qrData) {
+  var modal = document.getElementById('certModal');
+  if (modal) modal._lastQrData = qrData || null;
+  var boxes = document.querySelectorAll('#certContent .cert-qr-box, #certContent #certQrBox');
+  if (!boxes || !boxes.length) return;
+
+  Array.prototype.forEach.call(boxes, function(box) {
+    box.innerHTML = '';
+    if (!qrData || !qrData.serial) {
+      box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Poppins\',sans-serif">Save नंतर QR उपलब्ध</div>';
+      return;
+    }
+    if (typeof QRCode === 'undefined') {
+      box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Poppins\',sans-serif">QR ऑफलाइन</div>';
+      return;
+    }
+    var qrEl = buildCertQrElement_(qrData, 64);
+    if (!qrEl) {
+      box.innerHTML = '<div style="font-size:6.5pt;color:#666;font-family:\'Poppins\',sans-serif">' + String(qrData.type || '') + ' #' + String(qrData.serial || '') + '</div>';
+      return;
+    }
+    box.appendChild(qrEl);
     var lbl = document.createElement('div');
-    lbl.style.cssText = 'font-size:6pt;color:#555;margin-top:1mm;font-family:\'Poppins\',sans-serif';
+    lbl.style.cssText = 'font-size:6pt;color:#555;margin-top:0.8mm;font-family:\'Poppins\',sans-serif;line-height:1.1';
     lbl.textContent = 'Scan for Details';
     box.appendChild(lbl);
-  } catch(e) {}
+  });
 }
 
 // ===== PDF EXPORT FROM CERTIFICATE MODAL =====
@@ -3863,8 +3911,14 @@ function certToggleTwoUp(forceOn) {
     if (!pages.length) return;
     modal._singleHtml = content.innerHTML;
     var list = [];
-    Array.prototype.forEach.call(pages, function(p) { list.push(p.outerHTML.replace(/page-break-after:\s*always;?/g, '')); });
-    if (list.length === 1) list.push(list[0]);
+    Array.prototype.forEach.call(pages, function(p, idx) {
+      var htmlStr = p.outerHTML.replace(/page-break-after:\s*always;?/g, '');
+      if (idx > 0 || pages.length === 1) {
+        // Keep id="certQrBox" only on the first half; cloned halves use .cert-qr-box
+      }
+      list.push(htmlStr);
+    });
+    if (list.length === 1) list.push(list[0].replace(/id="certQrBox"/g, ''));
     var out = '';
     for (var i = 0; i < list.length; i += 2) {
       out += '<div class="cert-sheet2"><div class="cert-half">' + list[i] + '</div><div class="cert-cutline"></div><div class="cert-half">' + (list[i + 1] || '') + '</div></div>';
@@ -3872,12 +3926,14 @@ function certToggleTwoUp(forceOn) {
     content.innerHTML = out;
     modal.dataset.twoup = '1';
     if (btn) btn.textContent = '📄 १ प्रत (सामान्य)';
+    if (modal._lastQrData !== undefined) renderCertQR(modal._lastQrData);
     certFitHalves();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(certFitHalves);
   } else {
     if (modal._singleHtml) content.innerHTML = modal._singleHtml;
     modal.dataset.twoup = '';
     if (btn) btn.textContent = '🗂️ A4 वर २ प्रती';
+    if (modal._lastQrData !== undefined) renderCertQR(modal._lastQrData);
   }
   try { localStorage.setItem('sgs_cert_twoup', want ? '1' : '0'); } catch (e) {}
 }
@@ -4028,7 +4084,7 @@ function showLCCert() {
 
   var today = todayDate();
 
-  var lcQrBox = '<div id="certQrBox" style="position:absolute;top:7mm;right:8mm;width:21mm;text-align:center;z-index:6"></div>';
+  var lcQrBox = '<div id="certQrBox" class="cert-qr-box" style="position:absolute;top:7mm;right:8mm;width:21mm;text-align:center;z-index:6"></div>';
   var html = `
   <div class="cert-page a4" style="position:relative">
     ${lcQrBox}
@@ -4170,7 +4226,7 @@ function showLCCert() {
     date: leaveDate || today,
     url: (verifyBase && lcSerial) ? (verifyBase + '?action=verify&type=LC&serial=' + encodeURIComponent(lcSerial) + lcSig) : ''
   };
-  setTimeout(function() { renderCertQR(lcQrData); }, 60);
+  renderCertQR(lcQrData);
 }
 
 // ===== BONAFIDE CERTIFICATE — A4, NO BORDERS =====
@@ -4201,7 +4257,7 @@ function showBFCert() {
   var purpose = g('bf_stxt3');
   var remarks = g('bf_stxt6');
 
-  var qrBox = '<div id="certQrBox" style="position:absolute;top:8mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>';
+  var qrBox = '<div id="certQrBox" class="cert-qr-box" style="position:absolute;top:7mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>';
 
   var htmlMr = `
   <div class="cert-page a4-noborder cert-compact">
@@ -4326,9 +4382,10 @@ function showBFCert() {
   </div>`;
 
   openCert(lang === 'en' ? '📄 Bonafide Certificate' : '📄 बोनाफाईड सर्टिफिकेट', lang === 'en' ? htmlEn : htmlMr, 'a4', 'BF');
+  var verifyBaseBF = getUrl();
   var bfSig = (certNo && window._bfVerifySig) ? ('&sig=' + encodeURIComponent(window._bfVerifySig)) : '';
-  var qrDataBF = certNo ? { type:'BF', serial:certNo, regNo:regNo, name:fullName, date:today, url:(getUrl() + '?action=verify&type=BF&serial=' + encodeURIComponent(certNo) + bfSig) } : null;
-  setTimeout(function(){ renderCertQR(qrDataBF); }, 60);
+  var qrDataBF = certNo ? { type:'BF', serial:certNo, regNo:regNo, name:fullName, date:today, url:(verifyBaseBF ? (verifyBaseBF + '?action=verify&type=BF&serial=' + encodeURIComponent(certNo) + bfSig) : '') } : null;
+  renderCertQR(qrDataBF);
 }
 
 // ===== ATTENDANCE CERTIFICATE — A4, NO BORDERS =====
@@ -4362,7 +4419,7 @@ function showATCert() {
   var remarks = g('at_stxt14');
   var isSaved = certNo && certNo !== 'o';
 
-  var qrBox = '<div id="certQrBox" style="position:absolute;top:8mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>';
+  var qrBox = '<div id="certQrBox" class="cert-qr-box" style="position:absolute;top:7mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>';
 
   var htmlMr = `
   <div class="cert-page a4-noborder cert-compact">
@@ -4477,9 +4534,10 @@ function showATCert() {
   </div>`;
 
   openCert(lang === 'en' ? '✅ Attendance Certificate' : '✅ उपस्थिती दाखला', lang === 'en' ? htmlEn : htmlMr, 'a4', 'AT');
+  var verifyBaseAT = getUrl();
   var atSig = (isSaved && window._atVerifySig) ? ('&sig=' + encodeURIComponent(window._atVerifySig)) : '';
-  var qrDataAT = isSaved ? { type:'AT', serial:certNo, regNo:regNo, name:fullName, date:today, url:(getUrl() + '?action=verify&type=AT&serial=' + encodeURIComponent(certNo) + atSig) } : null;
-  setTimeout(function(){ renderCertQR(qrDataAT); }, 60);
+  var qrDataAT = isSaved ? { type:'AT', serial:certNo, regNo:regNo, name:fullName, date:today, url:(verifyBaseAT ? (verifyBaseAT + '?action=verify&type=AT&serial=' + encodeURIComponent(certNo) + atSig) : '') } : null;
+  renderCertQR(qrDataAT);
 }
 
 // PDF helpers
@@ -5233,6 +5291,7 @@ function buildBatchCertHTML(d, type) {
   if (type === 'AT') {
     return `<div class="cert-page a4-noborder cert-compact" style="page-break-after:always">
       <div class="cert-draft-watermark"><span>DRAFT</span></div>
+      <div class="cert-qr-box" style="position:absolute;top:7mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>
       <div class="cert-outer-border">
         <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:7.5pt;color:#555;margin-bottom:1mm">पाचोरा तालुका सहकारी शिक्षण संस्था संचलित,</div>
         <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</div>
@@ -5249,6 +5308,7 @@ function buildBatchCertHTML(d, type) {
   }
   return `<div class="cert-page a4-noborder cert-compact" style="page-break-after:always">
     <div class="cert-draft-watermark"><span>DRAFT</span></div>
+    <div class="cert-qr-box" style="position:absolute;top:7mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>
     <div class="cert-outer-border">
       <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:7.5pt;color:#555;margin-bottom:1mm">पाचोरा तालुका सहकारी शिक्षण संस्था संचलित,</div>
       <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</div>
@@ -5274,6 +5334,7 @@ function batchPrintCerts(type) {
     if (d) htmlParts.push(buildBatchCertHTML(d, type));
   });
   openCert(type === 'AT' ? '✅ Batch Attendance Certificates' : '📄 Batch Bonafide Certificates', htmlParts.join(''), 'a4', type === 'AT' ? 'AT' : 'BF');
+  renderCertQR(null);
 }
 
 // ===== RECENTLY SEARCHED (V19.8) =====

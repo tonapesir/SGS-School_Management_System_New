@@ -3087,6 +3087,7 @@ function doSaveFees(d) {
       var sRow = [d.regNo||"", d.studentId||"", d.fullName||"", d.iyatta||"", d.tukdi||"", year, feePaid, nowStr, amount,
         (prev ? (parseInt(prev[9], 10) || 0) : 0) + 1, d.enteredBy||"", openingDue];
       if (sumRow) sum.getRange(sumRow, 1, 1, 12).setValues([sRow]); else sum.appendRow(sRow);
+      invalidateDashCache_();
       return {rowIndex: ev.getLastRow(), mode:"created", ref: d.fullName||d.regNo||"", verifySig: qrVerifySig_("FEE", d.regNo||"")};
     } finally { feeLock.releaseLock(); }
   } catch(err) {
@@ -3662,10 +3663,39 @@ function doGetTeacherDashboard(p, cb) {
     }
 
     var lcReqSummaryT = countLcRequestStats_(iyatta, tukdi);
+    var rosterRegs = {};
+    for (var ri = 0; ri < roster.length; ri++) {
+      var rk = (roster[ri].regNo || "").toString().trim().toLowerCase();
+      if (rk) rosterRegs[rk] = true;
+    }
+    var classFeesTotal = 0;
+    try {
+      feesSummaryRows_(currentAcYear_()).forEach(function(fr) {
+        var fk = (fr[0] || "").toString().trim().toLowerCase();
+        if (fk && rosterRegs[fk]) classFeesTotal += (parseFloat(fr[6]) || 0);
+      });
+    } catch (eFee) {}
+    var attMarkedToday = absentList.length > 0;
+    if (!attMarkedToday) {
+      try {
+        var marksT = attMarksRowsForDate_(date);
+        if (marksT && marksT.length) {
+          for (var mi = 0; mi < marksT.length; mi++) {
+            if ((marksT[mi][1] || "").toString().trim() === iyatta && (marksT[mi][2] || "").toString().trim() === tukdi) {
+              attMarkedToday = true;
+              break;
+            }
+          }
+        }
+      } catch (eMark) {}
+    }
     var res = {
       status:"ok",
       totalStudents: totalStudents,
       absentCount: absentList.length,
+      todayAbsentCount: absentList.length,
+      attMarkedToday: attMarkedToday,
+      classFeesTotal: classFeesTotal,
       presentCount: totalStudents - absentList.length,
       absentList: absentList,
       birthdayStudents: birthdayStudents,
@@ -8114,7 +8144,7 @@ function doGetDailySummary(p, cb) {
   try {
     var e = authSuperMaster_(p, "रोजचा सारांश"); if (e) return wrap(cb, {status: "error", code: "forbidden", message: e});
     var date = ISO_DATE_RE.test((p.date || "").toString().trim()) ? p.date.toString().trim() : todayStr();
-    var ckey = "dsum_" + date + "_" + attVer_() + "_" + rosterVer_(), hit = (p.nocache === "1") ? null : cacheGetBig_(ckey);
+    var ckey = "dsum_" + date + "_" + attVer_() + "_" + rosterVer_() + "_" + dashVer_(), hit = (p.nocache === "1") ? null : cacheGetBig_(ckey);
     if (hit) { hit.cached = true; hit.status = "ok"; return wrap(cb, hit); }
     var res = dailySummaryCompute_(date);
     try { cachePutBig_(ckey, res, date === todayStr() ? 120 : 600); } catch (eC) {}

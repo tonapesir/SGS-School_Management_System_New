@@ -1583,13 +1583,44 @@
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px">
-    <div class="card-header"><div>💰 वर्गनिहाय जमा फी</div></div>
-    <div class="card-body" style="overflow-x:auto">
-      <table class="hist-table">
-        <thead><tr><th>वर्ग</th><th>एकूण जमा फी (₹)</th></tr></thead>
-        <tbody id="stats_feesTbody"><tr><td colspan="2">⏳ Load होत आहे...</td></tr></tbody>
-      </table>
+  <div class="card" style="margin-bottom:16px;border:1.5px solid rgba(232,160,32,.35)">
+    <div class="card-header">
+      <div>
+        <div>💰 वर्गनिहाय फी वसुली व थकबाकी तुलना (School Fee Report)</div>
+        <p style="font-size:12px;opacity:.85;margin-top:2px">सर्व इयत्ता व तुकड्यांची अपेक्षित फी, जमा रक्कम, थकबाकी %, आणि तारखेनुसार वसुली रजिस्टर (Master / Super)</p>
+      </div>
+      <div class="frow" style="gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-green btn-sm" id="stats_feeXlsBtn" onclick="statsExportFeeComparisonXlsx()" disabled>📊 Excel</button>
+        <button type="button" class="btn btn-gold btn-sm" id="stats_feePdfBtn" onclick="statsExportFeeComparisonPdf()" disabled>📥 PDF अहवाल</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="stats_feeControls" class="frow" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;display:none">
+        <div class="fg w150"><label>शैक्षणिक वर्ष</label><select id="stats_feeYear" style="padding:6px 8px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%"></select></div>
+        <div class="fg w150"><label>रजिस्टर तारीख (पासून)</label><input type="date" id="stats_feeFrom"></div>
+        <div class="fg w150"><label>तारीख (पर्यंत)</label><input type="date" id="stats_feeTo"></div>
+        <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-blue btn-sm" onclick="statsLoadFeeComparison(true)">🔍 तुलना व रजिस्टर पहा</button></div>
+      </div>
+      <div id="stats_feeSummary" style="font-size:12.5px;margin-bottom:10px"></div>
+      <div style="overflow-x:auto">
+        <table class="hist-table">
+          <thead id="stats_feesThead"><tr><th>वर्ग</th><th>एकूण जमा फी (₹)</th></tr></thead>
+          <tbody id="stats_feesTbody"><tr><td colspan="2">⏳ Load होत आहे...</td></tr></tbody>
+        </table>
+      </div>
+      <div id="stats_feeRegSection" style="display:none;margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.15)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <b style="font-size:13.5px;color:#ffd27a">📅 तारखेनुसार फी वसुली रजिस्टर</b>
+          <span id="stats_feeRegSummary" style="font-size:12px;color:#cfd8e8"></span>
+        </div>
+        <div id="stats_feeDailyChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
+        <div style="overflow-x:auto;max-height:340px;overflow-y:auto">
+          <table class="hist-table">
+            <thead><tr><th>दिनांक</th><th>Reg No</th><th>विद्यार्थी नाव</th><th>वर्ग</th><th>आज जमा</th><th>एकूण जमा</th><th>बाकी</th><th>नोंदवणारे</th></tr></thead>
+            <tbody id="stats_feeRegTbody"><tr><td colspan="8">माहिती उपलब्ध नाही.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -2219,6 +2250,7 @@
         <button class="btn btn-blue" onclick="saLoadPendingFees()">📋 यादी तयार करा</button>
         <button class="btn btn-green" id="sa_pfXlsBtn" onclick="saExportPendingXlsx()" disabled>📊 Excel</button>
         <button class="btn btn-green" id="sa_pfPdfBtn" onclick="saExportPendingPdf()" disabled>📥 PDF</button>
+        <button type="button" class="btn btn-gold" onclick="showPage('stats');setTimeout(function(){if(typeof statsLoadFeeComparison==='function')statsLoadFeeComparison(true);},150)">📈 वर्गनिहाय फी तुलना अहवाल</button>
       </div>
       <div id="sa_pfSummary" style="font-size:13px;margin-bottom:8px"></div>
       <div id="sa_pfStatus" style="font-size:12.5px;color:#cfd8e8;margin-bottom:8px"></div>
@@ -2230,9 +2262,18 @@
   </div>
 
   <div class="card" style="margin-bottom:16px;border:2px solid #e8a020">
-    <div class="card-header"><div><h2>🎓 वर्ग-बढती (Promotion) — शैक्षणिक वर्ष संपताना</h2>
-      <p>सर्व विद्यार्थ्यांना एकाच वेळी पुढच्या वर्गात हलवा. तुकडी तीच राहते. शैक्षणिक वर्षही बदलते, त्यामुळे नवीन वर्षाची फी ०₹ पासून सुरू होते.</p></div></div>
+    <div class="card-header">
+      <div><h2>🎓 वर्ग-बढती (Promotion) — शैक्षणिक वर्ष संपताना</h2>
+        <p>सर्व विद्यार्थ्यांना एकाच वेळी पुढच्या वर्गात हलवा. तुकडी तीच राहते. शैक्षणिक वर्षही बदलते, त्यामुळे नवीन वर्षाची फी ०₹ पासून सुरू होते.</p></div>
+      <button type="button" class="btn btn-blue btn-sm" onclick="promoRunPreCheck()">🩺 पदोन्नती पूर्व-तपासणी</button>
+    </div>
     <div class="card-body">
+      <div id="sa_promoPreCheck" style="margin-bottom:12px;padding:10px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.15);font-size:12.5px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <span>🩺 <b>पदोन्नती व आर्काइव्ह पूर्व-तपासणी (Integrity Check):</b> दुबार Reg/PEN, प्रलंबित LC, रिकाम्या तुकड्या/रोल नं. व Backup स्थिती तपासा.</span>
+          <button type="button" class="btn btn-gold btn-sm" onclick="promoRunPreCheck()">🔍 पूर्व-तपासणी चालवा</button>
+        </div>
+      </div>
       <div style="font-size:12px;color:var(--gold2);margin-bottom:10px">⚠️ 10th ला डिफॉल्ट बढती नाही (LC द्यायचा विषय). बढतीपूर्वी Students ची लपवलेली प्रत आपोआप तयार होते व खालून Undo करता येतो. तुकड्या बदलायच्या असल्यास बढतीनंतर मेंटेनन्स वापरा.</div>
       <div id="sa_promoRows" style="margin-bottom:12px">⏳ Load होत आहे...</div>
       <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">

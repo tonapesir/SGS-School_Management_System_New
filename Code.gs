@@ -116,9 +116,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V19.68";   // V19.68: QR HMAC-SHA256 डिजीटल स्वाक्षरी, WebP फोटो व Rate-Limit सुरक्षा
+var SERVER_VERSION = "V19.69";   // V19.69: Web Background Sync, पदोन्नती पूर्व-तपासणी व शाळा-व्यापी फी तुलना अहवाल
 var SCHEMA_VERSION = 2;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit"];
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport"];
 function getJsonPropMap_(propName) {
   try {
     var raw = PropertiesService.getScriptProperties().getProperty(propName);
@@ -375,6 +375,12 @@ function doGetCore_(e) {
   }
   if (p.action === "previewPromotion") {
     return doPreviewPromotion(p, cb);
+  }
+  if (p.action === "getPrePromotionCheck") {
+    return doGetPrePromotionCheck(p, cb);
+  }
+  if (p.action === "getSchoolFeeComparison") {
+    return doGetSchoolFeeComparison(p, cb);
   }
   if (p.action === "getAttendancePending") {
     return doGetAttendancePending(p, cb);
@@ -9993,5 +9999,408 @@ function doGetForm16ArchivePdf(p, cb) {
     });
   } catch (err) {
     return wrap(cb, { status: "error", message: "Form 16 PDF डाउनलोड त्रुटी: " + (err.message || err.toString()) });
+  }
+}
+
+// =====================================================================
+// ===== V19.69 — वार्षिक पदोन्नती पूर्व-तपासणी व शाळा-व्यापी फी तुलना अहवाल =====
+// =====================================================================
+function doGetPrePromotionCheck(p, cb) {
+  try {
+    var role = normRole_(p && p.requesterRole);
+    if (role !== "super" && role !== "master") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"ही पूर्व-तपासणी फक्त Super Master / Master पाहू शकतात."});
+    }
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var curYear = currentAcYear_();
+    var nextYear = nextAcYear_(curYear);
+    var lastClass = CLASS_ORDER_SRV[CLASS_ORDER_SRV.length - 1];
+    var roster = getRosterCached_("", "", true).data || [];
+
+    var regSeen = {}, penSeen = {};
+    var dupRegs = [], dupPens = [], missingDiv = [], missingRoll = [], wrongYear = [], lastClassStudents = [];
+    var classCounts = {};
+
+    roster.forEach(function(st) {
+      var rg = String(st.regNo || "").trim();
+      var nm = String(st.fullName || "").trim();
+      var iy = String(st.iyatta || "").trim();
+      var tk = String(st.tukdi || "").trim();
+      var rn = String(st.rollNo || "").trim();
+      var pen = String(st.pen || "").trim();
+      var yr = String(st.acYear || "").trim();
+      var clsLbl = (iy + " " + tk).trim();
+
+      classCounts[iy || "रिक्त"] = (classCounts[iy || "रिक्त"] || 0) + 1;
+
+      if (rg) {
+        var rKey = rg.toLowerCase();
+        if (regSeen[rKey]) dupRegs.push(rg + " (" + nm + ", " + clsLbl + ")");
+        else regSeen[rKey] = true;
+      }
+      if (pen) {
+        var pKey = pen.toLowerCase();
+        if (penSeen[pKey]) dupPens.push(pen + " — " + nm + " (" + rg + ")");
+        else penSeen[pKey] = true;
+      }
+      if (!tk) missingDiv.push(rg + " — " + nm + " (" + iy + ")");
+      if (!rn) missingRoll.push(rg + " — " + nm + " (" + clsLbl + ")");
+      if (yr && yr !== curYear) wrongYear.push(rg + " — " + nm + " (" + yr + ")");
+      if (iy === lastClass) lastClassStudents.push({regNo: rg, fullName: nm, tukdi: tk});
+    });
+
+    // Pending LC approval requests
+    var pendingLcReqs = [];
+    var lcReqSh = ss.getSheetByName("LCRequests");
+    if (lcReqSh && lcReqSh.getLastRow() > 1) {
+      lcReqSh.getRange(2, 1, lcReqSh.getLastRow() - 1, LC_REQUEST_HEADERS.length).getValues().forEach(function(r) {
+        var st = String(r[9] || "").trim().toUpperCase();
+        if (st === "PENDING" || st === "APPROVED") {
+          pendingLcReqs.push(String(r[4] || "") + " — " + String(r[6] || "") + " (" + String(r[7] || "") + " " + String(r[8] || "") + " • " + st + ")");
+        }
+      });
+    }
+
+    // 10th / Last class students without LC
+    var lcSet = {};
+    var lcSh = ss.getSheetByName("LC");
+    if (lcSh && lcSh.getLastRow() > 1) {
+      lcSh.getRange(2, 3, lcSh.getLastRow() - 1, 1).getValues().forEach(function(r) {
+        var k = String(r[0] || "").trim().toLowerCase();
+        if (k) lcSet[k] = true;
+      });
+    }
+    var lastNoLc = lastClassStudents.filter(function(st) {
+      return !lcSet[String(st.regNo || "").trim().toLowerCase()];
+    }).map(function(st) {
+      return st.regNo + " — " + st.fullName + (st.tukdi ? " (" + st.tukdi + ")" : "");
+    });
+
+    // Unsettled fee dues
+    feesEnsureMigrated_();
+    var totalFee = getTotalFeePerStudent();
+    var feeMap = {};
+    feesSummaryRows_(curYear).forEach(function(fr) {
+      var k = String(fr[0] || "").trim().toLowerCase();
+      if (k) feeMap[k] = { paid: parseFloat(fr[6]) || 0, opening: parseFloat(fr[11]) || 0 };
+    });
+    var duesCount = 0, duesSum = 0, lastClassDuesCount = 0, lastClassDuesSum = 0;
+    roster.forEach(function(st) {
+      var k = String(st.regNo || "").trim().toLowerCase();
+      var f = feeMap[k] || { paid: 0, opening: 0 };
+      var pending = Math.max(0, f.opening + totalFee - f.paid);
+      if (pending > 0) {
+        duesCount++;
+        duesSum += pending;
+        if (String(st.iyatta || "").trim() === lastClass) {
+          lastClassDuesCount++;
+          lastClassDuesSum += pending;
+        }
+      }
+    });
+
+    // Fresh backup status (48 hours)
+    var lastBk = null;
+    try { lastBk = JSON.parse(PropertiesService.getScriptProperties().getProperty("LAST_BACKUP") || "null"); } catch (eBk) {}
+    var bkTimeMs = (lastBk && lastBk.ok && lastBk.time) ? new Date(lastBk.time).getTime() : 0;
+    var bkHoursAgo = bkTimeMs ? Math.round((Date.now() - bkTimeMs) / 3600000) : null;
+    var bkFresh = !!(bkTimeMs && (Date.now() - bkTimeMs) <= 48 * 3600000);
+
+    var checks = [
+      {
+        key: "backup",
+        title: "ताजा Backup स्थिती (४८ तास)",
+        level: bkFresh ? "ok" : "blocker",
+        count: bkFresh ? 0 : 1,
+        detail: bkFresh
+          ? "✅ " + bkHoursAgo + " तासांपूर्वी यशस्वी Backup उपलब्ध आहे."
+          : "❌ ताजा Backup आढळला नाही — पदोन्नतीपूर्वी Backup घेणे अत्यंत आवश्यक आहे.",
+        items: []
+      },
+      {
+        key: "dup_reg",
+        title: "दुबार Reg No तपासणी",
+        level: dupRegs.length ? "blocker" : "ok",
+        count: dupRegs.length,
+        detail: dupRegs.length ? "❌ " + dupRegs.length + " दुबार Reg No सापडले (पदोन्नतीपूर्वी दुरुस्त करा)." : "✅ एकही दुबार Reg No नाही.",
+        items: dupRegs.slice(0, 25)
+      },
+      {
+        key: "dup_pen",
+        title: "दुबार PEN क्रमांक",
+        level: dupPens.length ? "warn" : "ok",
+        count: dupPens.length,
+        detail: dupPens.length ? "⚠️ " + dupPens.length + " दुबार PEN क्रमांक आढळले." : "✅ एकही दुबार PEN नाही.",
+        items: dupPens.slice(0, 25)
+      },
+      {
+        key: "lc_requests",
+        title: "प्रलंबित LC विनंत्या (Approval / Issue बाकी)",
+        level: pendingLcReqs.length ? "warn" : "ok",
+        count: pendingLcReqs.length,
+        detail: pendingLcReqs.length ? "⚠️ " + pendingLcReqs.length + " LC विनंत्या प्रलंबित आहेत — बढतीपूर्वी निकाली काढा." : "✅ सर्व LC विनंत्या पूर्ण आहेत.",
+        items: pendingLcReqs.slice(0, 25)
+      },
+      {
+        key: "last_class_lc",
+        title: lastClass + " (शेवटचा वर्ग) Pass-out व LC",
+        level: lastClassStudents.length ? "warn" : "ok",
+        count: lastNoLc.length,
+        detail: lastClassStudents.length
+          ? "⚠️ " + lastClass + " मध्ये " + lastClassStudents.length + " विद्यार्थी आहेत (LC बाकी: " + lastNoLc.length + ") — बढतीपूर्वी Pass-out Archive करा."
+          : "✅ " + lastClass + " मध्ये शिल्लक विद्यार्थी नाहीत.",
+        items: lastNoLc.slice(0, 25)
+      },
+      {
+        key: "missing_div",
+        title: "तुकडी (Division) रिकामी असलेले विद्यार्थी",
+        level: missingDiv.length ? "warn" : "ok",
+        count: missingDiv.length,
+        detail: missingDiv.length ? "⚠️ " + missingDiv.length + " विद्यार्थ्यांची तुकडी रिकामी आहे." : "✅ सर्व विद्यार्थ्यांची तुकडी भरलेली आहे.",
+        items: missingDiv.slice(0, 25)
+      },
+      {
+        key: "missing_roll",
+        title: "रोल नं. (Roll No) रिकामा असलेले विद्यार्थी",
+        level: missingRoll.length ? "warn" : "ok",
+        count: missingRoll.length,
+        detail: missingRoll.length ? "⚠️ " + missingRoll.length + " विद्यार्थ्यांचा रोल नं. रिकामा आहे." : "✅ सर्व विद्यार्थ्यांचे रोल नं. भरलेले आहेत.",
+        items: missingRoll.slice(0, 25)
+      },
+      {
+        key: "wrong_year",
+        title: "शैक्षणिक वर्ष विसंगती (चालू: " + curYear + ")",
+        level: wrongYear.length ? "warn" : "ok",
+        count: wrongYear.length,
+        detail: wrongYear.length ? "⚠️ " + wrongYear.length + " विद्यार्थ्यांचे वर्ष " + curYear + " पेक्षा वेगळे आहे." : "✅ सर्व विद्यार्थी चालू वर्ष " + curYear + " मध्ये आहेत.",
+        items: wrongYear.slice(0, 25)
+      },
+      {
+        key: "fee_dues",
+        title: "अपूर्ण फी थकबाकी आढावा",
+        level: duesCount > 0 ? "warn" : "ok",
+        count: duesCount,
+        detail: duesCount > 0
+          ? "ℹ️ " + duesCount + " विद्यार्थ्यांची एकूण ₹" + Math.round(duesSum) + " फी बाकी (" + lastClass + ": " + lastClassDuesCount + " विद्यार्थी, ₹" + Math.round(lastClassDuesSum) + ")."
+          : "✅ सर्व विद्यार्थ्यांची फी पूर्ण जमा आहे.",
+        items: []
+      }
+    ];
+
+    var blockers = checks.filter(function(c) { return c.level === "blocker"; }).length;
+    var warnings = checks.filter(function(c) { return c.level === "warn"; }).length;
+    return wrap(cb, {
+      status: "ok",
+      currentYear: curYear,
+      suggestedNewYear: nextYear,
+      lastClass: lastClass,
+      totalStudents: roster.length,
+      ready: blockers === 0,
+      blockersCount: blockers,
+      warningsCount: warnings,
+      checkedAt: Utilities.formatDate(new Date(), "Asia/Kolkata", "dd-MM-yyyy HH:mm"),
+      classCounts: classCounts,
+      checks: checks
+    });
+  } catch (err) {
+    return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+function doGetSchoolFeeComparison(p, cb) {
+  try {
+    var role = normRole_(p && p.requesterRole);
+    if (role !== "super" && role !== "master") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"ही शाळा-व्यापी फी तुलना पाहण्याचा अधिकार फक्त Master / Super Master यांना आहे."});
+    }
+    feesEnsureMigrated_();
+    var years = feeYearList_();
+    var year = normAcYear_(p.acYear);
+    var dateFrom = (p.dateFrom || "").toString().trim();
+    var dateTo = (p.dateTo || "").toString().trim();
+    var totalFee = getTotalFeePerStudent();
+
+    var fArch = isArchivedYear_(year);
+    var evSh = findYearSheet_("Fees", year);
+    if (fArch && !evSh && !archiveSS_(year)) {
+      return wrap(cb, {status:"error", code:"archive_missing", message:"📦 " + year + " ची Archive फाइल उघडता आली नाही."});
+    }
+
+    var roster = getRosterCached_("", "", false).data || [];
+    var rosterByReg = {};
+    roster.forEach(function(st) {
+      var k = String(st.regNo || "").trim().toLowerCase();
+      if (k) rosterByReg[k] = st;
+    });
+
+    // वर्ग-तुकडी निहाय तुलना (FeesSummary_<year> + Students roster)
+    var sumByReg = {};
+    feesSummaryRows_(year).forEach(function(fr) {
+      var rg = String(fr[0] || "").trim().toLowerCase();
+      if (!rg) return;
+      sumByReg[rg] = {
+        regNo: String(fr[0] || "").trim(),
+        fullName: String(fr[2] || "").trim(),
+        iyatta: String(fr[3] || "").trim(),
+        tukdi: String(fr[4] || "").trim(),
+        paid: parseFloat(fr[6]) || 0,
+        opening: parseFloat(fr[11]) || 0
+      };
+    });
+
+    var groups = {};
+    function ensureGrp(iy, tk) {
+      var key = (iy || "इतर") + "|" + (tk || "");
+      if (!groups[key]) {
+        groups[key] = {
+          iyatta: iy || "इतर",
+          tukdi: tk || "",
+          students: 0,
+          paidFull: 0,
+          partial: 0,
+          unpaid: 0,
+          expected: 0,
+          openingDue: 0,
+          collected: 0,
+          pending: 0,
+          pct: 0
+        };
+      }
+      return groups[key];
+    }
+
+    if (year === currentAcYear_()) {
+      roster.forEach(function(st) {
+        var g = ensureGrp(String(st.iyatta || "").trim(), String(st.tukdi || "").trim());
+        var k = String(st.regNo || "").trim().toLowerCase();
+        var f = sumByReg[k];
+        var paid = f ? f.paid : 0;
+        var opening = f ? f.opening : 0;
+        var exp = opening + totalFee;
+        var pend = Math.max(0, exp - paid);
+        g.students++;
+        g.expected += exp;
+        g.openingDue += opening;
+        g.collected += paid;
+        g.pending += pend;
+        if (pend <= 0 && exp > 0) g.paidFull++;
+        else if (paid > 0) g.partial++;
+        else g.unpaid++;
+      });
+    } else {
+      Object.keys(sumByReg).forEach(function(k) {
+        var f = sumByReg[k];
+        var st = rosterByReg[k];
+        var g = ensureGrp(f.iyatta || (st ? st.iyatta : ""), f.tukdi || (st ? st.tukdi : ""));
+        var exp = f.opening + totalFee;
+        var pend = Math.max(0, exp - f.paid);
+        g.students++;
+        g.expected += exp;
+        g.openingDue += f.opening;
+        g.collected += f.paid;
+        g.pending += pend;
+        if (pend <= 0 && exp > 0) g.paidFull++;
+        else if (f.paid > 0) g.partial++;
+        else g.unpaid++;
+      });
+    }
+
+    var TUKDI_ORD = ["अ","ब","क","ड","इ","फ","ग","ह","आय"];
+    var classRows = Object.keys(groups).map(function(k) {
+      var g = groups[k];
+      g.expected = Math.round(g.expected);
+      g.openingDue = Math.round(g.openingDue);
+      g.collected = Math.round(g.collected);
+      g.pending = Math.round(g.pending);
+      g.pct = g.expected > 0 ? Math.round((g.collected / g.expected) * 1000) / 10 : 0;
+      return g;
+    });
+    classRows.sort(function(a, b) {
+      var ca = classSortKey_(a.iyatta), cb2 = classSortKey_(b.iyatta);
+      if (ca !== cb2) return ca - cb2;
+      var ta = TUKDI_ORD.indexOf(a.tukdi), tb = TUKDI_ORD.indexOf(b.tukdi);
+      if (ta !== tb) return (ta === -1 ? 99 : ta) - (tb === -1 ? 99 : tb);
+      return a.tukdi < b.tukdi ? -1 : (a.tukdi > b.tukdi ? 1 : 0);
+    });
+
+    var totStudents = 0, totPaidFull = 0, totPartial = 0, totUnpaid = 0;
+    var totExpected = 0, totOpening = 0, totCollected = 0, totPending = 0;
+    classRows.forEach(function(g) {
+      totStudents += g.students;
+      totPaidFull += g.paidFull;
+      totPartial += g.partial;
+      totUnpaid += g.unpaid;
+      totExpected += g.expected;
+      totOpening += g.openingDue;
+      totCollected += g.collected;
+      totPending += g.pending;
+    });
+    var overallPct = totExpected > 0 ? Math.round((totCollected / totExpected) * 1000) / 10 : 0;
+
+    // तारखेनुसार फी वसुली रजिस्टर (Fees_<year> मधून प्रत्येक जमा हप्ता मोजून)
+    var register = [];
+    var dailyMap = {};
+    if (evSh && evSh.getLastRow() > 1) {
+      var evRows = evSh.getRange(2, 1, evSh.getLastRow() - 1, 11).getValues();
+      var prevPaidByReg = {};
+      for (var i = 0; i < evRows.length; i++) {
+        var r = evRows[i];
+        var rg = String(r[1] || "").trim().toLowerCase();
+        if (!rg) continue;
+        if (String(r[10] || "") === "OPENING") continue;
+        var cumPaid = parseFloat(r[8]) || 0;
+        var prevPaid = prevPaidByReg[rg] || 0;
+        var instAmt = Math.max(0, Math.round(cumPaid - prevPaid));
+        prevPaidByReg[rg] = cumPaid;
+
+        var dtIso = fmt(r[0]) || String(r[0] || "").slice(0, 10);
+        if (dateFrom && dtIso < dateFrom) continue;
+        if (dateTo && dtIso > dateTo) continue;
+
+        register.push({
+          date: dtIso,
+          regNo: String(r[1] || "").trim(),
+          fullName: String(r[3] || "").trim(),
+          iyatta: String(r[4] || "").trim(),
+          tukdi: String(r[5] || "").trim(),
+          amount: instAmt,
+          cumPaid: Math.round(cumPaid),
+          pending: Math.max(0, Math.round(parseFloat(r[9]) || 0)),
+          updatedBy: String(r[10] || "").trim()
+        });
+        if (!dailyMap[dtIso]) dailyMap[dtIso] = { date: dtIso, count: 0, amount: 0 };
+        dailyMap[dtIso].count++;
+        dailyMap[dtIso].amount += instAmt;
+      }
+    }
+    register.reverse();
+    var registerTotal = register.reduce(function(acc, x) { return acc + x.amount; }, 0);
+    var dailyTotals = Object.keys(dailyMap).sort().reverse().map(function(k) { return dailyMap[k]; });
+
+    return wrap(cb, {
+      status: "ok",
+      acYear: year,
+      years: years,
+      totalFeePerStudent: totalFee,
+      archived: fArch,
+      totals: {
+        students: totStudents,
+        paidFull: totPaidFull,
+        partial: totPartial,
+        unpaid: totUnpaid,
+        expected: totExpected,
+        openingDue: totOpening,
+        collected: totCollected,
+        pending: totPending,
+        pct: overallPct
+      },
+      classes: classRows,
+      registerCount: register.length,
+      registerTotal: registerTotal,
+      register: register.slice(0, 600),
+      dailyTotals: dailyTotals.slice(0, 90)
+    });
+  } catch (err) {
+    return wrap(cb, {status:"error", message:err.toString()});
   }
 }

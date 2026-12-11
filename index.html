@@ -714,6 +714,7 @@
         📜 <b>LC प्रक्रिया:</b> 1) प्रथम माहिती Save करा → 2) Super Master / Master किंवा संबंधित वर्गशिक्षकांची परवानगी घ्या → 3) परवानगी मिळाल्यानंतरच <b>'🎫 Issue LC'</b> करून क्रमांक जनरेट होईल व Print / PDF / Word डाउनलोड सुरू होईल.
       </div>
       <div id="lc_reqBanner" style="display:none;margin-bottom:12px"></div>
+      <div id="lc_feeCheckBanner" style="display:none;margin-bottom:12px"></div>
 
       <div class="searchbox">
         <label>🔍 विद्यार्थी शोधा (Reg No):</label>
@@ -1365,10 +1366,12 @@
       <div class="profile-headline">
         <h2 id="prof_name">—</h2>
         <div class="ph-meta" id="prof_meta">—</div>
+        <div id="prof_statusBanner" style="display:none;margin:6px 0"></div>
         <div class="profile-contact-row" id="prof_contactRow"></div>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-gold btn-sm" onclick="openSingleIdCardFromProfile()">🪪 ID Card Print / PDF</button>
           <button type="button" class="btn btn-blue btn-sm" id="prof_editContactBtn" style="display:none" onclick="openPersonalContactModal()">✏️ फोटो / पत्ता / मोबाईल बदला</button>
+          <button type="button" class="btn btn-green btn-sm master-only" id="prof_reactivateBtn" style="display:none" onclick="profReactivateStudent()">♻️ पुन्हा सक्रिय करा (Active)</button>
         </div>
       </div>
     </div>
@@ -1705,6 +1708,51 @@
       </div>
       <div id="fee_status" style="font-size:12.5px;margin-top:10px;color:#555"></div>
       <div style="font-size:11.5px;margin-top:6px;color:rgba(240,232,216,.8)">टीप: आधीच नोंदवलेल्या जमा-रकमेच्या नोंदी बदलत नाहीत — फक्त "थकीत फी"ची गणना यापुढे नवीन एकूण फी नुसार होईल.</div>
+      <div class="div" style="margin:14px 0"></div>
+      <div style="font-size:13.5px;font-weight:700;color:var(--gold2);margin-bottom:8px">📊 वर्गनिहाय वार्षिक फी ठरवा (5th ते 10th)</div>
+      <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="fg w100"><label>5th (₹)</label><input type="number" id="fee_cls_5th" min="0" placeholder="1000"></div>
+        <div class="fg w100"><label>6th (₹)</label><input type="number" id="fee_cls_6th" min="0" placeholder="1000"></div>
+        <div class="fg w100"><label>7th (₹)</label><input type="number" id="fee_cls_7th" min="0" placeholder="1000"></div>
+        <div class="fg w100"><label>8th (₹)</label><input type="number" id="fee_cls_8th" min="0" placeholder="1000"></div>
+        <div class="fg w100"><label>9th (₹)</label><input type="number" id="fee_cls_9th" min="0" placeholder="1000"></div>
+        <div class="fg w100"><label>10th (₹)</label><input type="number" id="fee_cls_10th" min="0" placeholder="1000"></div>
+        <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-blue" onclick="saveClassFeesWeb()">💾 वर्गनिहाय फी जतन करा</button></div>
+      </div>
+      <div id="fee_clsStatus" style="font-size:12.5px;margin-top:8px;color:#cfe0ff"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-header">
+      <div>
+        <h2>🗓️ सुट्ट्या व्यवस्थापन (Holidays Sync)</h2>
+        <p>येथे जोडलेल्या सुट्ट्या सर्व वर्गशिक्षक हजेरी रक्षकात व मासिक Muster मध्ये आपोआप लागू होतात</p>
+      </div>
+      <button type="button" class="btn btn-blue btn-sm" onclick="sgsLoadHolidaysFromServer(true, holRenderTable)">🔄 सर्व्हरवरून ताजे करा</button>
+    </div>
+    <div class="card-body">
+      <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+        <div class="fg w150"><label>तारीख</label><input type="date" id="hol_date"></div>
+        <div class="fg" style="min-width:190px;flex:1"><label>सुट्टीचे नाव / कारण</label><input type="text" id="hol_title" placeholder="उदा. गुढीपाडवा / गणेश चतुर्थी"></div>
+        <div class="fg w150">
+          <label>प्रकार</label>
+          <select id="hol_type" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;font-size:14px;width:100%">
+            <option value="शाळा सुट्टी">शाळा सुट्टी</option>
+            <option value="राष्ट्रीय सुट्टी">राष्ट्रीय सुट्टी</option>
+            <option value="सण / उत्सव">सण / उत्सव</option>
+            <option value="विशेष सुट्टी">विशेष सुट्टी</option>
+          </select>
+        </div>
+        <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold" onclick="holSaveWeb()">➕ सुट्टी जोडा / अद्ययावत करा</button></div>
+      </div>
+      <div id="hol_status" style="font-size:12.5px;margin-bottom:8px;color:#cfe0ff"></div>
+      <div style="overflow-x:auto;max-height:260px;overflow-y:auto">
+        <table class="hist-table">
+          <thead><tr><th>तारीख</th><th>सुट्टीचे नाव</th><th>प्रकार</th><th>कृती</th></tr></thead>
+          <tbody id="hol_listTbody"><tr><td colspan="4">⏳ सुट्ट्या Load होत आहेत...</td></tr></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -2594,6 +2642,7 @@
       <button type="button" class="btn btn-blue btn-sm" id="tch_attOnlyAbsentBtn" onclick="tchToggleOnlyAbsent()">फक्त गैरहजर (0)</button>
       <button type="button" class="btn btn-orange btn-sm" id="tch_attCopyPrevBtn" onclick="tchCopyPrevAbsent()">📋 कालचे गैरहजर कॉपी</button>
     </div>
+    <div id="tch_attHolidayBanner" style="display:none;font-size:12.5px;margin-bottom:8px;padding:8px 11px;border-radius:8px;background:rgba(212,144,42,.18);border:1px solid #d4902a;color:#ffd27a"></div>
     <div id="tch_attYestHint" style="display:none;font-size:12px;margin-bottom:8px;padding:6px 10px;border-radius:6px;background:rgba(240,180,50,.15);border:1px solid rgba(240,180,50,.4);color:#ffd27a"></div>
     <p style="font-size:12px;opacity:.85;margin-bottom:8px">फक्त <b>अनुपस्थित</b> विद्यार्थ्यांवर ✅ टिक करा — बाकी सर्व आपोआप उपस्थित धरले जातील. सर्व जण हजर असतील तर थेट <b>"✅ सर्व हजर (All Present)"</b> दाबा.</p>
     <div style="overflow-x:auto">
@@ -2756,6 +2805,7 @@
             <select id="tch_feesStudent" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;font-size:14px;width:100%" onchange="tchLoadFeesForStudent()"></select>
           </div>
           <div class="fg w150"><label>आज जमा रक्कम (₹)</label><input id="tch_feesAmount" type="number" placeholder="उदा. 200"></div>
+          <div class="fg w180"><label>टीप / संदर्भ (ऐच्छिक)</label><input id="tch_feesNote" type="text" placeholder="उदा. हप्ता १ / रोख"></div>
           <div class="fg" style="flex:0 0 auto"><button class="btn btn-gold" onclick="tchSaveFees()">➕ जमा नोंद करा</button></div>
         </div>
         <div id="tch_feesEntryStatus" style="font-size:12.5px;margin-top:6px;color:#555"></div>

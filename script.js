@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxH38HtCFZcYtsrhfXjrluRWRlZZPwm6KsQmnjt5bi3snIZB7vxCgKCHaJy5lv_wuY3Qw/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwzIUjJGsNtDhCnJRJ9gew6GL5KYkrE5Du1x-nQNXoHTtLG4dZowoZiLc0C59bHq14qwg/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -3399,6 +3399,33 @@ function canPrintOrDownloadLC_() {
   return !!(req && req.status === 'Issued' && serial);
 }
 
+function renderLcFeeCheckBanner_(feeCheck, studentStatus, lcSerial) {
+  var box = document.getElementById('lc_feeCheckBanner');
+  if (!box) return;
+  var parts = [];
+  if (studentStatus === 'LEFT') {
+    parts.push('<div style="padding:8px 11px;border-radius:8px;background:rgba(220,60,60,.18);border:1px solid #ff9a9a;color:#ffd0d0;font-size:12.5px;margin-bottom:6px">🚪 <b>हा विद्यार्थी आधीच शाळा सोडून गेला आहे (Status: LEFT)</b>' + (lcSerial ? ' • लि.स.क्र.: <b>' + pmEsc(lcSerial) + '</b>' : '') + '</div>');
+  }
+  if (feeCheck && typeof feeCheck === 'object') {
+    var pend = parseFloat(feeCheck.pendingFee) || 0;
+    var paid = parseFloat(feeCheck.feePaid) || 0;
+    var net = parseFloat(feeCheck.totalFee) || 0;
+    var open = parseFloat(feeCheck.openingDue) || 0;
+    if (pend > 0) {
+      parts.push('<div style="padding:8px 11px;border-radius:8px;background:rgba(232,160,32,.18);border:1px solid #e8a020;color:#ffd97d;font-size:12.5px">⚠️ <b>फी बाकी अलर्ट: ₹' + pend + ' शिल्लक!</b> (एकूण देय: ₹' + (net + open) + ' | जमा: ₹' + paid + ') — LC Issue करण्यापूर्वी फी क्लिअरन्स तपासा.</div>');
+    } else {
+      parts.push('<div style="padding:8px 11px;border-radius:8px;background:rgba(40,180,100,.15);border:1px solid #7ef7a0;color:#b8ffd0;font-size:12.5px">✅ <b>फी स्थिती: पूर्ण जमा (No Dues)</b> (एकूण: ₹' + (net + open) + ' | जमा: ₹' + paid + ')</div>');
+    }
+  }
+  if (parts.length) {
+    box.innerHTML = parts.join('');
+    box.style.display = 'block';
+  } else {
+    box.innerHTML = '';
+    box.style.display = 'none';
+  }
+}
+
 function lcReqBadgeHtml_(status) {
   if (status === 'Issued') return '<span class="lc-req-badge is-issued">🎫 Issue पूर्ण</span>';
   if (status === 'Approved') return '<span class="lc-req-badge is-approved">✅ मंजूर (Issue तयार)</span>';
@@ -3512,6 +3539,8 @@ function issueApprovedLC() {
         window._lcVerifySig = r.verifySig || '';
         if (typeof recordMonthlyCertSaved_ === 'function') recordMonthlyCertSaved_('LC', r.serial, data.stxt1 || '', data.firstName || '', data.lcLeaveClass || data.iyatta || '', data.tukdi || '', data.lcDate || '', 'LC No: ' + r.serial);
         if (typeof showSaveNotif === 'function') showSaveNotif('📋', 'LC Issue झाला!', r.serial, 'लि.स.क्र.', 'LC Sheet मध्ये नोंद झाली.');
+        try { patchCacheEntry(data.stxt1 || '', { studentStatus: 'LEFT', lcSerial: r.serial }); } catch (eP) {}
+        renderLcFeeCheckBanner_(null, 'LEFT', r.serial);
         updateLcWorkflowButtons();
       }
     });
@@ -3536,6 +3565,8 @@ function issueApprovedLC() {
       showStatus('lc', '🎫 LC Issue झाला! (लि.स.क्र. ' + serial + (appInfo ? ' | मंजुरी: ' + appInfo : '') + ')', 'ok');
       if (typeof recordMonthlyCertSaved_ === 'function') recordMonthlyCertSaved_('LC', serial, data.stxt1 || '', data.firstName || '', data.lcLeaveClass || data.iyatta || '', data.tukdi || '', data.lcDate || '', 'LC No: ' + serial);
       if (typeof showSaveNotif === 'function') showSaveNotif('🎫', 'LC Issue झाला!', serial, 'लि.स.क्र.', 'मंजुरी: ' + (appInfo || 'मंजूर'));
+      try { patchCacheEntry(data.stxt1 || req.regNo || '', { studentStatus: 'LEFT', lcSerial: serial }); } catch (eP2) {}
+      renderLcFeeCheckBanner_(resReq && resReq.feeCheck, 'LEFT', serial);
       updateLcWorkflowButtons();
       loadLcRequests('all', true);
     } else {
@@ -3611,6 +3642,7 @@ function openLcRequestInForm(requestId, navigate) {
   lcSetVal('lc_stxt___subcaste', f.subcaste || '');
   lcSetVal('lc_stxt72', req.issuedSerial || '');
   applyFormPermissions();
+  renderLcFeeCheckBanner_(req.feeCheck || null, req.status === 'Issued' ? 'LEFT' : (req.studentStatus || ''), req.issuedSerial || '');
   updateLcWorkflowButtons();
   showStatus('lc', req.status === 'Approved' ? '✅ परवानगी मंजूर (' + (req.approvedBy || req.approvedRole) + ') — आता Issue LC दाबा.' : (req.status === 'Issued' ? '🎫 Issue पूर्ण (लि.स.क्र. ' + (req.issuedSerial || '') + ')' : (req.status === 'Rejected' ? '❌ नाकारली — माहिती दुरुस्त करून पुन्हा Save करा.' : '⏳ परवानगी प्रलंबित आहे.')), req.status === 'Rejected' ? 'err' : 'ok');
 }
@@ -3632,8 +3664,15 @@ function renderLcReqQueue() {
     return items.slice(0, 20).map(function(req) {
       var stCls = req.status === 'Issued' ? 'is-issued' : (req.status === 'Approved' ? 'is-approved' : (req.status === 'Rejected' ? 'is-rejected' : 'is-pending'));
       var canRev = (mode === 'teacher' && currentUser && currentUser.role === 'teacher') || (mode !== 'teacher' && isLcReviewerRole_());
+      var feeTag = '';
+      if (req.feeCheck && typeof req.feeCheck === 'object') {
+        var fp = parseFloat(req.feeCheck.pendingFee) || 0;
+        feeTag = fp > 0
+          ? ' <span style="font-size:10.5px;padding:1px 6px;border-radius:10px;background:rgba(232,160,32,.2);color:#ffd97d;border:1px solid rgba(232,160,32,.4)">⚠️ फी बाकी ₹' + fp + '</span>'
+          : ' <span style="font-size:10.5px;padding:1px 6px;border-radius:10px;background:rgba(40,180,100,.18);color:#86efac;border:1px solid rgba(134,239,172,.35)">✅ फी पूर्ण</span>';
+      }
       var h = '<div class="lc-req-item ' + stCls + '">';
-      h += '<div class="lc-req-top"><b>' + pmEsc(req.fullName || '—') + '</b>' + lcReqBadgeHtml_(req.status) + '</div>';
+      h += '<div class="lc-req-top"><b>' + pmEsc(req.fullName || '—') + feeTag + '</b>' + lcReqBadgeHtml_(req.status) + '</div>';
       h += '<div style="font-size:12px;opacity:.9">Reg: ' + pmEsc(req.regNo || '—') + ' • ' + pmEsc(classToMr(req.iyatta || '') + ' ' + (req.tukdi || '')) + ' • Save: ' + pmEsc(req.requestedBy || '') + '</div>';
       if (req.approvedBy) h += '<div style="font-size:11.5px;color:#86efac">मंजुरी: ' + pmEsc(req.approvedBy) + ' (' + pmEsc(req.approvedRole || '') + ') • ' + pmEsc(req.approvedAt || '') + '</div>';
       if (req.approvalRemark) h += '<div style="font-size:11.5px;color:#fca5a5">शेरा: ' + pmEsc(req.approvalRemark) + '</div>';
@@ -3769,7 +3808,7 @@ function clearForm(pfx) {
     var dupB = document.getElementById('s_dupWarnBox');
     if (dupB) { dupB.innerHTML = ''; dupB.style.display = 'none'; }
   }
-  if (pfx === 'lc') { window._lcVerifySig = ''; window._activeLcRequest = null; lcApplyDefaults(); try { updateLcWorkflowButtons(); } catch (eLc) {} }   // V19.59
+  if (pfx === 'lc') { window._lcVerifySig = ''; window._activeLcRequest = null; renderLcFeeCheckBanner_(null, '', ''); lcApplyDefaults(); try { updateLcWorkflowButtons(); } catch (eLc) {} }   // V19.59
   if (pfx === 'bf') { window._bfVerifySig = ''; }
   if (pfx === 'at') { window._atVerifySig = ''; }
   rowTracker[pfx]=null;
@@ -5277,13 +5316,14 @@ function runSearch() {
         + '<div class="spc-name">' + (d.firstName||'—') + '</div>'
         + '<div class="spc-meta">' + (d.iyatta||'—') + ' | ' + (d.tukdi||'—') + ' | ' + (d.regNo||'—') + '</div></div></div>'
       : '<div style="width:34px;height:40px;background:#eef3ff;border-radius:3px;border:1px solid #c5d4e8;display:flex;align-items:center;justify-content:center;font-size:16px">👤</div>';
+    var leftTag = (d.studentStatus === 'LEFT') ? ' <span style="font-size:10px;padding:1px 6px;border-radius:10px;background:#fbe4e4;color:#a01414;border:1px solid #e6a8a8;font-weight:700">🚪 LC (Left)</span>' : '';
     return '<tr onclick="srchSelectDetail(' + key + ', this)" style="background:' + rowBg + ';border-bottom:1.5px solid #c5d4e8;cursor:pointer">'
       + '<td class="master-only" style="padding:7px 10px" onclick="event.stopPropagation()"><input type="checkbox" class="srch-row-check" value=\'' + JSON.stringify(d.regNo||d.studentId).replace(/'/g,"&#39;") + '\' onchange="updateBatchSelCount()"></td>'
       + '<td style="padding:7px 10px">' + photoCell + '</td>'
       + '<td style="padding:7px 10px;font-weight:800;color:#0a0a6a;font-size:14px">' + (d.regNo||'—') + '</td>'
       + '<td style="padding:7px 10px;font-weight:600;color:#1a1a2a">' + (d.studentId||'—') + '</td>'
       + '<td style="padding:7px 10px;font-weight:700;color:#0a4a2a">' + escRpHtml(d.pen||'—') + '</td>'
-      + '<td style="padding:7px 10px;font-weight:700;color:#0d0d0d;font-size:13.5px">' + (d.firstName||'—') + '</td>'
+      + '<td style="padding:7px 10px;font-weight:700;color:#0d0d0d;font-size:13.5px">' + (d.firstName||'—') + leftTag + '</td>'
       + '<td style="padding:7px 10px;text-align:center;font-weight:700;color:#1a1a2a">' + (d.iyatta||'—') + '</td>'
       + '<td style="padding:7px 10px;text-align:center;font-weight:700;color:#1a1a2a">' + (d.tukdi||'—') + '</td>'
       + '<td style="padding:7px 10px;white-space:nowrap;font-weight:600;color:#1a1a2a">' + fmtDobDisplay(d.dob) + '</td>'
@@ -5350,7 +5390,7 @@ function srchSelectDetail(rawKey, trEl) {
   dp.innerHTML = '<div class="srch-detail-hdr">'
     + photoHtml
     + '<div style="min-width:0;flex:1">'
-    + '<div style="font-size:15px;font-weight:800;color:#ffd97d;line-height:1.25">' + escRpHtml(d.firstName || '—') + '</div>'
+    + '<div style="font-size:15px;font-weight:800;color:#ffd97d;line-height:1.25">' + escRpHtml(d.firstName || '—') + (d.studentStatus === 'LEFT' ? ' <span style="font-size:10.5px;padding:2px 7px;border-radius:10px;background:#7a1818;color:#ffd0d0">🚪 LC Issued (Left)</span>' : '') + '</div>'
     + '<div style="font-size:12px;color:#9de8b8;margin-top:3px">' + escRpHtml((classToMrSafe(d.iyatta) || '') + ' ' + (d.tukdi || '')) + ' • Reg ' + escRpHtml(d.regNo || '—') + '</div>'
     + (thumbUrl ? '<div style="font-size:11px;color:#b8c8e8;margin-top:4px">🔍 फोटोवर क्लिक करून मोठा फोटो पहा</div>' : '')
     + '</div></div>'
@@ -5989,23 +6029,12 @@ function renderClassChart(classCounts) {
 // =====================================================
 // 🏠 DASHBOARD HERO, DAILY DIGEST & REFRESH (Android Parity)
 // =====================================================
-function dashInitHeader() {
+function dashUpdateHolidayBadge_() {
   var now = new Date();
-  var daysMr = ['रविवार','सोमवार','मंगळवार','बुधवार','गुरुवार','शुक्रवार','शनिवार'];
   var z = function(n) { return (n < 10 ? '0' : '') + n; };
-  var dDisp = daysMr[now.getDay()] + ', ' + z(now.getDate()) + '/' + z(now.getMonth() + 1) + '/' + now.getFullYear();
-  var dateEl = document.getElementById('dashHeroDate');
-  if (dateEl) dateEl.textContent = dDisp;
-
-  var mmdd = z(now.getMonth() + 1) + '-' + z(now.getDate());
-  var fixedHol = {
-    '01-26': 'प्रजासत्ताक दिन',
-    '02-19': 'छत्रपती शिवाजी महाराज जयंती',
-    '05-01': 'महाराष्ट्र दिन',
-    '08-15': 'स्वातंत्र्य दिन',
-    '10-02': 'महात्मा गांधी जयंती'
-  };
-  var holTitle = fixedHol[mmdd] || (now.getDay() === 0 ? 'रविवार सुट्टी' : '');
+  var iso = now.getFullYear() + '-' + z(now.getMonth() + 1) + '-' + z(now.getDate());
+  var map = (typeof sgsFixedHolidaysMap === 'function') ? sgsFixedHolidaysMap(now.getFullYear()) : {};
+  var holTitle = map[iso] || (now.getDay() === 0 ? 'रविवार सुट्टी' : '');
   var holBadge = document.getElementById('dashHolidayBadge');
   if (holBadge) {
     if (holTitle) {
@@ -6015,6 +6044,17 @@ function dashInitHeader() {
       holBadge.style.display = 'none';
     }
   }
+}
+
+function dashInitHeader() {
+  var now = new Date();
+  var daysMr = ['रविवार','सोमवार','मंगळवार','बुधवार','गुरुवार','शुक्रवार','शनिवार'];
+  var z = function(n) { return (n < 10 ? '0' : '') + n; };
+  var dDisp = daysMr[now.getDay()] + ', ' + z(now.getDate()) + '/' + z(now.getMonth() + 1) + '/' + now.getFullYear();
+  var dateEl = document.getElementById('dashHeroDate');
+  if (dateEl) dateEl.textContent = dDisp;
+  dashUpdateHolidayBadge_();
+  try { sgsLoadHolidaysFromServer(false, dashUpdateHolidayBadge_); } catch (eH) {}
   try { pendingUpdateBadge(); } catch (e) {}
 }
 
@@ -6182,6 +6222,22 @@ function renderStudentProfile(d) {
   var metaEl = document.getElementById('prof_meta');
   if (nameEl) nameEl.textContent = d.firstName || '—';
   if (metaEl) metaEl.textContent = 'इयत्ता ' + (d.iyatta || '—') + (d.tukdi ? ' - ' + d.tukdi : '') + '  |  Reg No: ' + (d.regNo || '—') + '  |  Student ID: ' + (d.studentId || '—');
+  var stBan = document.getElementById('prof_statusBanner');
+  var reactBtn = document.getElementById('prof_reactivateBtn');
+  var isLeft = (d.studentStatus === 'LEFT');
+  if (stBan) {
+    if (isLeft) {
+      stBan.style.display = 'block';
+      stBan.innerHTML = '<span style="display:inline-block;padding:4px 10px;border-radius:12px;background:rgba(220,60,60,.22);border:1px solid #ff9a9a;color:#ffd0d0;font-size:12px;font-weight:700">🚪 LC Issued (Left)' + (d.lcSerial ? ' • लि.स.क्र.: ' + pmEsc(d.lcSerial) : '') + (d.leftDate ? ' • ' + pmEsc(d.leftDate) : '') + '</span>';
+    } else {
+      stBan.style.display = 'none';
+      stBan.innerHTML = '';
+    }
+  }
+  if (reactBtn) {
+    var canReactivate = isLeft && currentUser && (currentUser.role === 'super' || currentUser.role === 'master');
+    reactBtn.style.display = canReactivate ? 'inline-flex' : 'none';
+  }
 
   // ===== Call / Message / WhatsApp बटणे — Mobile, WhatsApp Mobile, Alternate Mobile =====
   var row = document.getElementById('prof_contactRow');
@@ -6229,6 +6285,32 @@ function renderStudentProfile(d) {
       pstEl.textContent = '';
     }
   }
+}
+
+function profReactivateStudent() {
+  var d = window._lastProfileData;
+  if (!d || !d.regNo) return;
+  if (!currentUser || (currentUser.role !== 'super' && currentUser.role !== 'master')) {
+    alert('⚠️ अधिकार फक्त Super Master / Master यांना आहे.');
+    return;
+  }
+  if (!confirm(d.firstName + ' (Reg: ' + d.regNo + ') यांना पुन्हा सक्रिय (ACTIVE) करायचे का?\n\nयानंतर ते हजेरी, वर्ग यादी व फी याद्यांमध्ये दिसतील.')) return;
+  smartSaveRaw({
+    action: 'setStudentStatus',
+    regNo: String(d.regNo),
+    status: 'ACTIVE',
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      d.studentStatus = 'ACTIVE';
+      try { patchCacheEntry(d.regNo, { studentStatus: 'ACTIVE' }); } catch (e) {}
+      renderStudentProfile(d);
+      try { showCacheToast('✅ विद्यार्थी पुन्हा सक्रिय (ACTIVE) केला!', '#144d2a', '#fff'); } catch (e2) {}
+    } else {
+      alert('❌ ' + friendlyMsg((r && r.message) || 'स्थिती बदलली नाही.'));
+    }
+  });
 }
 
 // ===== Profile फोटो-कार्ड तयार करून WhatsApp वर पाठवणे (V19.30) =====
@@ -6772,14 +6854,24 @@ function mntSaveChange() {
   });
 }
 
-// ===== शाळेची एकूण फी ठरवणे (Maintenance — Super Master / Master) =====
+// ===== शाळेची एकूण फी व वर्गनिहाय फी ठरवणे (Maintenance — Super Master / Master) =====
 function feeLoadCurrentTotal() {
   var el = document.getElementById('fee_currentTotal');
-  if (!el) return;
-  el.textContent = '⏳';
-  jsonpRequest({action:'getFees', totalOnly:'1'}, function(r) {   // V19.42: फक्त एकूण फी — सर्व्हर कोणतीही Sheet वाचत नाही
-    el.textContent = (r && r.status === 'ok' && r.totalFeePerStudent) ? r.totalFeePerStudent : '—';
+  if (el) {
+    el.textContent = '⏳';
+    jsonpRequest({action:'getFees', totalOnly:'1'}, function(r) {
+      el.textContent = (r && r.status === 'ok' && r.totalFeePerStudent) ? r.totalFeePerStudent : '—';
+    });
+  }
+  jsonpRequest({action:'getClassFees'}, function(r) {
+    if (r && r.status === 'ok' && r.classFees) {
+      ['5th','6th','7th','8th','9th','10th'].forEach(function(cls) {
+        var inp = document.getElementById('fee_cls_' + cls);
+        if (inp && r.classFees[cls] !== undefined) inp.value = r.classFees[cls];
+      });
+    }
   });
+  try { sgsLoadHolidaysFromServer(false, holRenderTable); } catch (e) {}
 }
 
 function feeSaveTotal() {
@@ -6796,6 +6888,120 @@ function feeSaveTotal() {
       document.getElementById('fee_newTotal').value = '';
     } else {
       statusEl.textContent = '❌ ' + (r && r.message ? r.message : 'Failed');
+    }
+  });
+}
+
+function saveClassFeesWeb() {
+  if (!currentUser || (currentUser.role !== 'super' && currentUser.role !== 'master')) {
+    alert('⚠️ अधिकार फक्त Super Master / Master यांना आहे.');
+    return;
+  }
+  var st = document.getElementById('fee_clsStatus');
+  var map = {};
+  ['5th','6th','7th','8th','9th','10th'].forEach(function(cls) {
+    var inp = document.getElementById('fee_cls_' + cls);
+    var v = inp ? parseFloat(inp.value) : NaN;
+    if (!isNaN(v) && v >= 0) map[cls] = v;
+  });
+  if (!Object.keys(map).length) { if (st) st.textContent = '⚠️ किमान एका इयत्तेची फी टाका.'; return; }
+  if (st) st.textContent = '⏳ वर्गनिहाय फी जतन होत आहे...';
+  smartSaveRaw({
+    action: 'saveClassFees',
+    classFeesJson: JSON.stringify(map),
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      if (st) st.textContent = '✅ वर्गनिहाय फी जतन झाली!';
+    } else {
+      if (st) st.textContent = '❌ ' + friendlyMsg((r && r.message) || 'Save Failed');
+    }
+  });
+}
+
+// ===== सुट्ट्या व्यवस्थापन (Server-Synced Holidays) =====
+window._sgsHolidaysList = window._sgsHolidaysList || [];
+function sgsLoadHolidaysFromServer(nocache, cb) {
+  if (!getUrl()) { if (typeof cb === 'function') cb([]); return; }
+  var q = { action: 'getHolidays' };
+  if (nocache) q.nocache = '1';
+  jsonpRequest(q, function(r) {
+    if (r && r.status === 'ok' && Array.isArray(r.data)) {
+      window._sgsHolidaysList = r.data;
+      try {
+        var mapped = r.data.map(function(h) { return { dateIso: h.date || '', title: h.title || '', type: h.type || '' }; });
+        localStorage.setItem('sgs_holidays_v1', JSON.stringify(mapped));
+      } catch (e) {}
+      if (typeof cb === 'function') cb(r.data);
+    } else if (typeof cb === 'function') {
+      cb(window._sgsHolidaysList);
+    }
+  });
+}
+
+function holRenderTable() {
+  var tbody = document.getElementById('hol_listTbody');
+  if (!tbody) return;
+  var list = window._sgsHolidaysList || [];
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="4">ℹ️ सर्व्हरवर अद्याप कोणत्याही सुट्ट्या नोंदवलेल्या नाहीत.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(function(h) {
+    return '<tr>' +
+      '<td>' + pmEsc(tchFmtDate(h.date) || h.date) + '</td>' +
+      '<td><b>' + pmEsc(h.title || '') + '</b></td>' +
+      '<td>' + pmEsc(h.type || 'शाळा सुट्टी') + '</td>' +
+      '<td><button type="button" class="btn btn-red btn-sm" style="padding:3px 8px;font-size:11px" onclick="holDeleteWeb(\'' + pmEsc(h.date || '') + '\')">🗑️</button></td>' +
+    '</tr>';
+  }).join('');
+}
+
+function holSaveWeb() {
+  if (!currentUser || (currentUser.role !== 'super' && currentUser.role !== 'master')) {
+    alert('⚠️ सुट्टी जोडण्याचा अधिकार फक्त Super Master / Master यांना आहे.');
+    return;
+  }
+  var date = (document.getElementById('hol_date') || {}).value || '';
+  var title = ((document.getElementById('hol_title') || {}).value || '').trim();
+  var type = (document.getElementById('hol_type') || {}).value || 'शाळा सुट्टी';
+  var st = document.getElementById('hol_status');
+  if (!date || !title) { if (st) st.textContent = '⚠️ तारीख आणि सुट्टीचे नाव दोन्ही टाका.'; return; }
+  if (st) st.textContent = '⏳ जतन होत आहे...';
+  smartSaveRaw({
+    action: 'saveHoliday',
+    date: date,
+    title: title,
+    type: type,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      if (st) st.textContent = '✅ सुट्टी जतन झाली!';
+      if (document.getElementById('hol_title')) document.getElementById('hol_title').value = '';
+      sgsLoadHolidaysFromServer(true, function() { holRenderTable(); try { dashUpdateHolidayBadge_(); } catch (e) {} });
+    } else {
+      if (st) st.textContent = '❌ ' + friendlyMsg((r && r.message) || 'Save Failed');
+    }
+  });
+}
+
+function holDeleteWeb(dateIso) {
+  if (!dateIso || !confirm(dateIso + ' ही सुट्टी यादीतून काढायची का?')) return;
+  var st = document.getElementById('hol_status');
+  if (st) st.textContent = '⏳ काढत आहे...';
+  smartSaveRaw({
+    action: 'deleteHoliday',
+    date: dateIso,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      if (st) st.textContent = '✅ सुट्टी काढली!';
+      sgsLoadHolidaysFromServer(true, function() { holRenderTable(); try { dashUpdateHolidayBadge_(); } catch (e) {} });
+    } else {
+      if (st) st.textContent = '❌ ' + friendlyMsg((r && r.message) || 'Delete Failed');
     }
   });
 }
@@ -7469,9 +7675,10 @@ function tchRenderRoster() {
     return;
   }
   tbody.innerHTML = list.map(function(s) {
+    var leftBadge = (s.studentStatus === 'LEFT') ? ' <span style="font-size:10px;padding:1px 6px;border-radius:10px;background:rgba(220,60,60,.25);color:#ffb0b0;border:1px solid rgba(255,154,154,.4)">🚪 Left</span>' : '';
     return '<tr class="tch-roster-row" onclick="tchShowProfile(' + pmEsc(JSON.stringify(String(s.regNo))) + ')">' +
       '<td>' + pmEsc(s.rollNo||'') + '</td>' +
-      '<td>' + pmEsc(s.fullName||'') + tchMissingBadgesHtml(s) + '</td>' +
+      '<td>' + pmEsc(s.fullName||'') + leftBadge + tchMissingBadgesHtml(s) + '</td>' +
       '<td style="font-weight:700;color:#0a4a2a">' + pmEsc(s.pen||'—') + '</td><td>' + pmEsc(s.gender||'') + '</td>' +
       '<td>' + tchFmtDate(s.dob) + '</td><td onclick="event.stopPropagation()">' + tchContactCell(s) + '</td>' +
       '<td style="white-space:nowrap">' +
@@ -7776,9 +7983,9 @@ function tchContactCell(s) {
 }
 
 // ---- Dashboard ----
-function tchLoadDashboard() {
+function tchLoadDashboard(force) {
   var today = new Date().toISOString().slice(0,10);
-  swrRequest('tchDash:' + currentUser.iyatta + '|' + currentUser.tukdi + ':' + today, {action:'getTeacherDashboard', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: today}, function(r) {
+  swrRequest('tchDash:' + currentUser.iyatta + '|' + currentUser.tukdi + ':' + today, {action:'getTeacherDashboard', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: today, nocache: force ? '1' : ''}, function(r) {
     if (!r || r.status !== 'ok') return;
     document.getElementById('tch_totalStudents').textContent = r.totalStudents;
     document.getElementById('tch_presentToday').textContent = r.presentCount;
@@ -7803,7 +8010,7 @@ function tchLoadDashboard() {
     document.getElementById('tch_absentGirls').textContent = girls;
     document.getElementById('tch_absentBoys').textContent = boys;
     document.getElementById('tch_absentTotal2').textContent = r.absentCount;
-  });
+  }, {noStale: !!force});
   tchRenderCatAge();
   try { loadLcRequests('teacher', false); } catch (eLc) {}
 }
@@ -7836,9 +8043,30 @@ function tchPrevDateIso(iso) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+function tchUpdateHolidayBanner_(dateIso) {
+  var ban = document.getElementById('tch_attHolidayBanner');
+  if (!ban) return;
+  var date = dateIso || (document.getElementById('tch_attDate') || {}).value || new Date().toISOString().slice(0, 10);
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) { ban.style.display = 'none'; return; }
+  var dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  var holMap = (typeof sgsFixedHolidaysMap === 'function') ? sgsFixedHolidaysMap(Number(m[1])) : {};
+  var hTitle = holMap[date] || '';
+  if (dt.getDay() === 0) {
+    ban.style.display = 'block';
+    ban.textContent = '🏖️ निवडलेली तारीख (' + tchFmtDate(date) + ') रविवार आहे' + (hTitle ? ' (' + hTitle + ')' : '') + ' — सामान्यतः या दिवशी हजेरी नसते.';
+  } else if (hTitle) {
+    ban.style.display = 'block';
+    ban.textContent = '🏖️ सुट्टी अलर्ट: ' + tchFmtDate(date) + ' रोजी "' + hTitle + '" सुट्टी आहे.';
+  } else {
+    ban.style.display = 'none';
+  }
+}
+
 function tchInitAttendanceTab() {
   if (!tchRoster.length) { tchLoadRoster(function(){ tchLoadAttendanceForDate(); }); }
   else tchLoadAttendanceForDate();
+  try { sgsLoadHolidaysFromServer(false, function(){ tchUpdateHolidayBanner_(); }); } catch (eH) {}
   tchLoadSummary();
 }
 
@@ -7892,6 +8120,7 @@ function tchLoadAttendanceForDate() {
   var dateEl = document.getElementById('tch_attDate');
   var date = (dateEl && dateEl.value) || new Date().toISOString().slice(0,10);
   if (dateEl && !dateEl.value) dateEl.value = date;
+  tchUpdateHolidayBanner_(date);
   var cBan = document.getElementById('tch_attConflictBanner');
   if (cBan) { cBan.style.display = 'none'; cBan.innerHTML = ''; }
   if (Object.prototype.hasOwnProperty.call(tchAttDateCache, date)) {
@@ -8093,9 +8322,16 @@ function tchRenderAttendanceFiltered() {
       '<td>' + pmEsc(s.rollNo||'') + '</td>' +
       '<td>' + pmEsc(s.fullName||'') + yestNote + '</td>' +
       '<td><input type="checkbox" data-regno="' + pmEsc(regKey) + '" class="tch-absent-chk" ' + (isAbsent?'checked':'') + ' onchange="tchToggleReasonBox(this)"></td>' +
-      '<td><input type="text" class="tch-reason-box" data-regno="' + pmEsc(regKey) + '" value="' + pmEsc(reason) + '" oninput="tchUpdateAbsentReason(this)" style="width:100%;padding:4px 6px;font-size:12px" ' + (isAbsent?'':'disabled') + '></td>' +
+      '<td><div style="display:flex;gap:4px;align-items:center"><input type="text" class="tch-reason-box" data-regno="' + pmEsc(regKey) + '" value="' + pmEsc(reason) + '" oninput="tchUpdateAbsentReason(this)" style="flex:1;min-width:110px;padding:4px 6px;font-size:12px" ' + (isAbsent?'':'disabled') + '>' +
+        '<button type="button" class="btn btn-blue btn-sm" style="padding:3px 7px;font-size:10.5px;white-space:nowrap" title="अधिकृत / वैद्यकीय रजा म्हणून नोंदवा" onclick="tchSetApprovedLeave(' + pmEsc(JSON.stringify(regKey)) + ')">📝 रजा</button></div></td>' +
       '</tr>';
   }).join('');
+}
+
+function tchSetApprovedLeave(regNo) {
+  var rk = String(regNo || '');
+  tchAttMap[rk] = 'अधिकृत रजा';
+  tchRenderAttendanceFiltered();
 }
 
 function tchToggleReasonBox(chk) {
@@ -8198,7 +8434,7 @@ function tchApplyOptimisticDashboardStats(absentList, date) {
   setTxt('tch_absentTotal2', absCnt);
 }
 
-function tchSaveAttendance(forceOverwrite) {
+function tchSaveAttendance(forceOverwrite, allowHolidaySave) {
   var date = (document.getElementById('tch_attDate') || {}).value;
   var stEl = document.getElementById('tch_attStatus');
   var syncEl = document.getElementById('tch_attSyncBadge');
@@ -8224,8 +8460,19 @@ function tchSaveAttendance(forceOverwrite) {
   var expVer = (window._tchAttVerMap && window._tchAttVerMap[date]) ? window._tchAttVerMap[date] : 0;
   if (expVer > 0) data.expectedAttVer = expVer;
   if (forceOverwrite) data.forceOverwrite = '1';
+  if (allowHolidaySave) data.allowHolidaySave = '1';
   smartSave(data, function(r) {
     if (syncEl) syncEl.style.display = 'none';
+    if (r && r.code === 'holiday_guard') {
+      var hMsg = r.message || ('निवडलेली तारीख (' + date + ') सुट्टी / रविवार आहे. तरीही हजेरी Save करायची का?');
+      if (confirm('🏖️ ' + hMsg)) {
+        tchSaveAttendance(forceOverwrite, true);
+      } else if (stEl) {
+        stEl.style.color = '#ffd27a';
+        stEl.textContent = '🏖️ सुट्टी असल्याने हजेरी जतन रद्द केली.';
+      }
+      return;
+    }
     if (r && r.code === 'conflict') {
       if (stEl) { stEl.style.color = '#ff9a9a'; stEl.textContent = '⚠️ सर्व्हरवर हजेरी बदलली आहे!'; }
       if (cBan) {
@@ -8245,7 +8492,7 @@ function tchSaveAttendance(forceOverwrite) {
         stEl.style.color = '#7ef7a0';
         stEl.textContent = '✅ सर्व्हरवर पक्के जतन झाले (' + absentList.length + ' अनुपस्थित).';
       }
-      tchLoadDashboard();
+      tchLoadDashboard(true);
       tchLoadSummary();
     } else if (r && r.queued) {
       if (stEl) {
@@ -8453,57 +8700,85 @@ function tchLoadFeesForStudent() {
 
 function tchRenderStudentFeeStat(regNo) {
   var s = tchRoster.filter(function(x){ return String(x.regNo) === String(regNo); })[0] || {};
-  // tchFeesData येते already नवीन-ते-जुने (descending date) क्रमाने — त्यामुळे entries[0] म्हणजे सर्वात अलीकडची (latest cumulative) नोंद
   var entries = tchFeesData.filter(function(f){ return String(f.regNo) === String(regNo); });
   var latest = entries[0];
   var paid = latest ? (parseFloat(latest.feePaid)||0) : 0;
-  var opening = latest ? (parseFloat(latest.openingDue) || 0) : 0;   // V19.44: मागील वर्षाची पुढे आणलेली बाकी
-  var pending = Math.max(0, opening + tchTotalFeePerStudent - paid); // सध्याच्या (चालू) एकूण फी सेटिंगनुसार नेहमी ताजी गणना
+  var opening = latest ? (parseFloat(latest.openingDue) || 0) : 0;
+  var stuTotal = (latest && latest.totalFee !== undefined && latest.totalFee !== '') ? (parseFloat(latest.totalFee) || tchTotalFeePerStudent) : tchTotalFeePerStudent;
+  var conc = latest ? (parseFloat(latest.concession) || 0) : 0;
+  var pending = Math.max(0, opening + stuTotal - paid);
   document.getElementById('tch_studentFeeName').textContent = (s.rollNo||'') + ' - ' + (s.fullName||'');
   document.getElementById('tch_studentFeePaid').textContent = '₹' + paid;
-  document.getElementById('tch_studentFeePending').textContent = '₹' + pending + (opening ? ' (मागील बाकी ₹' + opening + ' सह)' : '');
-  document.getElementById('tch_totalFeeAmt').textContent = tchTotalFeePerStudent;
+  document.getElementById('tch_studentFeePending').textContent = '₹' + pending + (opening ? ' (मागील बाकी ₹' + opening + ' सह)' : '') + (conc > 0 ? ' [सवलत ₹' + conc + ']' : '');
+  document.getElementById('tch_totalFeeAmt').textContent = stuTotal;
   var hist = document.getElementById('tch_studentFeeHistory');
-  // V19.42: वर्ग-यादीत फक्त ताजी (सारांश) नोंद येते; प्रत्येक installment चा इतिहास त्या विद्यार्थ्यासाठी वेगळा मागवतो
   hist.textContent = '⏳ जमा इतिहास Load होत आहे...';
   jsonpRequest({action:'getFees', regNo: regNo, acYear: s.acYear || ''}, function(r) {
     var sel = document.getElementById('tch_feesStudent');
-    if (sel && String(sel.value) !== String(regNo)) return;   // दरम्यान दुसरा विद्यार्थी निवडला असल्यास जुने उत्तर दाखवू नका
+    if (sel && String(sel.value) !== String(regNo)) return;
+    if (r && r.status === 'ok' && r.totalFeePerStudent !== undefined) {
+      var netTot = parseFloat(r.totalFeePerStudent) || stuTotal;
+      var netOpen = parseFloat(r.openingDue) || opening;
+      var netBal = (r.balance !== undefined) ? (parseFloat(r.balance) || 0) : Math.max(0, netOpen + netTot - paid);
+      var netConc = parseFloat(r.concession) || 0;
+      document.getElementById('tch_totalFeeAmt').textContent = netTot;
+      document.getElementById('tch_studentFeePending').textContent = '₹' + netBal + (netOpen ? ' (मागील बाकी ₹' + netOpen + ' सह)' : '') + (netConc > 0 ? ' [सवलत ₹' + netConc + ']' : '');
+    }
     var hs = (r && r.status === 'ok') ? (r.data || []) : [];
-    // हे नवीन-ते-जुने येते; प्रत्येक installment ची स्वतंत्र रक्कम दाखवण्यासाठी cumulative FeePaid मधून क्रमवार फरक काढतो
     var asc = hs.slice().reverse();
     var prevPaid = 0;
     var lines = asc.map(function(f) {
       var cum = parseFloat(f.feePaid) || 0;
       var installment = cum - prevPaid;
       prevPaid = cum;
-      return tchFmtDate(f.date) + ' — ₹' + installment + ' (' + (f.updatedBy||'') + ')';
+      var rcptStr = f.receiptNo ? (' [' + pmEsc(f.receiptNo) + ']') : '';
+      var noteStr = f.note ? (' • ' + pmEsc(f.note)) : '';
+      return tchFmtDate(f.date) + rcptStr + ' — ₹' + installment + ' (' + pmEsc(f.updatedBy||'') + ')' + noteStr;
     });
     hist.innerHTML = lines.length ? ('<b>जमा इतिहास:</b><br>' + lines.join('<br>')) : 'अद्याप कोणतीही जमा नोंद नाही.';
   });
 }
 
-function tchSaveFees() {
+function tchSaveFees(allowDuplicate) {
   var regNo = document.getElementById('tch_feesStudent').value;
-  if (!regNo) { document.getElementById('tch_feesEntryStatus').textContent = '⚠️ आधी विद्यार्थी निवडा.'; return; }
+  var stEl = document.getElementById('tch_feesEntryStatus');
+  if (!regNo) { if (stEl) stEl.textContent = '⚠️ आधी विद्यार्थी निवडा.'; return; }
   var s = tchRoster.filter(function(x){ return String(x.regNo) === String(regNo); })[0] || {};
   var amount = document.getElementById('tch_feesAmount').value;
-  if (!amount || parseFloat(amount) <= 0) { document.getElementById('tch_feesEntryStatus').textContent = '⚠️ जमा रक्कम बरोबर टाका.'; return; }
+  var noteEl = document.getElementById('tch_feesNote');
+  var note = noteEl ? noteEl.value.trim() : '';
+  if (!amount || parseFloat(amount) <= 0) { if (stEl) stEl.textContent = '⚠️ जमा रक्कम बरोबर टाका.'; return; }
   var data = { action:'saveFees', regNo: regNo, studentId: s.studentId||'', fullName: s.fullName||'',
     iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, teacherIyatta: currentUser.iyatta, teacherTukdi: currentUser.tukdi,
-    acYear: s.acYear||'', amountPaid: amount, enteredBy: currentUser.username,
+    acYear: s.acYear||'', amountPaid: amount, note: note, enteredBy: currentUser.username,
     requesterUser: currentUser.username, requesterRole: currentUser.role };
-  document.getElementById('tch_feesEntryStatus').textContent = '⏳ Saving...';
+  if (allowDuplicate) data.allowDuplicate = '1';
+  if (stEl) stEl.textContent = '⏳ Saving...';
   smartSave(data, function(r) {
+    if (r && r.code === 'duplicate_fee') {
+      var dupMsg = r.message || ('आजच या विद्यार्थ्याची ₹' + amount + ' ची पावती नोंदवली आहे. तरीही पुन्हा जतन करायची का?');
+      if (confirm('⚠️ ' + dupMsg)) {
+        tchSaveFees(true);
+      } else if (stEl) {
+        stEl.textContent = 'ℹ️ दुबार फी नोंद रद्द केली.';
+      }
+      return;
+    }
     if (r && r.status === 'ok') {
-      var stEl = document.getElementById('tch_feesEntryStatus');
+      var rcpt = r.serial || (r.extra && r.extra.receiptNo) || '';
       if (stEl) {
-        stEl.innerHTML = '✅ जमा नोंद Save झाली! <button type="button" class="btn btn-gold btn-sm" style="margin-left:8px;padding:3px 10px" onclick="tchOpenCurrentFeeReceipt()">🧾 पावती Print / PDF / WhatsApp</button>';
+        stEl.innerHTML = '✅ जमा नोंद Save झाली!' + (rcpt ? ' (पावती क्र.: <b>' + pmEsc(rcpt) + '</b>)' : '') + ' <button type="button" class="btn btn-gold btn-sm" style="margin-left:8px;padding:3px 10px" onclick="tchOpenCurrentFeeReceipt()">🧾 पावती Print / PDF / WhatsApp</button>';
       }
       document.getElementById('tch_feesAmount').value = '';
+      if (noteEl) noteEl.value = '';
+      if (r.extra && r.extra.classFeesTotal !== undefined) {
+        var totEl = document.getElementById('tch_classFeesTotal');
+        if (totEl) totEl.textContent = '₹' + r.extra.classFeesTotal;
+      }
       tchLoadFeesTable(regNo);
+      tchLoadDashboard(true);
     } else {
-      document.getElementById('tch_feesEntryStatus').textContent = errTxt(r);
+      if (stEl) stEl.textContent = errTxt(r);
     }
   });
 }
@@ -8518,12 +8793,12 @@ function tchLoadFeesTable(reselectRegNo) {
     if (!tchRoster.length) { tbody.innerHTML = '<tr><td colspan="4">विद्यार्थी यादी उपलब्ध नाही.</td></tr>'; }
     else {
       tbody.innerHTML = tchRoster.map(function(s) {
-        // tchFeesData descending order मध्ये असल्याने entries[0] = त्या विद्यार्थ्याची सर्वात अलीकडची नोंद
         var entries = tchFeesData.filter(function(f){ return String(f.regNo) === String(s.regNo); });
         var latest = entries[0];
         var paid = latest ? (parseFloat(latest.feePaid)||0) : 0;
         var opening = latest ? (parseFloat(latest.openingDue) || 0) : 0;
-        var pending = Math.max(0, opening + tchTotalFeePerStudent - paid); // सध्याच्या (चालू) एकूण फी सेटिंगनुसार नेहमी ताजी गणना
+        var stuTot = (latest && latest.totalFee !== undefined && latest.totalFee !== '') ? (parseFloat(latest.totalFee) || tchTotalFeePerStudent) : tchTotalFeePerStudent;
+        var pending = Math.max(0, opening + stuTot - paid);
         classTotal += paid;
         var pendingStyle = pending > 0 ? 'color:#ff9090;font-weight:700' : 'color:#7be08a';
         return '<tr><td>' + pmEsc(s.rollNo||'') + '</td><td>' + pmEsc(s.fullName) + '</td><td>₹' + paid + '</td><td style="' + pendingStyle + '">₹' + pending + '</td></tr>';
@@ -10370,9 +10645,21 @@ function attaRender(prefix, r) {
   if (!r || r.status !== 'ok') { out.innerHTML = '❌ ' + ((r && r.message) || 'Load Failed'); return; }
   _attaLast[prefix] = r;
   archBanner(prefix + '_out', !!r.archived);   // V19.53
+  var shortList = Array.isArray(r.shortage75) ? r.shortage75 : [];
+  var shortCnt = (r.shortageCount !== undefined) ? r.shortageCount : shortList.length;
   var html = '<div style="margin-bottom:10px;font-size:13.5px">कार्यदिवस (हजेरी भरलेले): <b>' + r.workingDays + '</b> &nbsp;|&nbsp; सरासरी उपस्थिती: <b>' + (r.avgPct == null ? '—' : r.avgPct + '%') +
-    '</b> &nbsp;|&nbsp; सलग ' + r.minRun + '+ दिवस गैरहजर: <b style="color:#ff9a9a">' + r.streaks.length + '</b></div>';
+    '</b> &nbsp;|&nbsp; सलग ' + r.minRun + '+ दिवस गैरहजर: <b style="color:#ff9a9a">' + r.streaks.length + '</b>' +
+    ' &nbsp;|&nbsp; ७५% पेक्षा कमी: <b style="color:' + (shortCnt > 0 ? '#ff9a9a' : '#7ef7a0') + '">' + shortCnt + '</b></div>';
   if (!r.workingDays) html += '<div style="opacity:.8;margin-bottom:8px">ℹ️ या महिन्यात या वर्गाची हजेरी Save झालेली नाही.</div>';
+  if (shortList.length) {
+    html += '<div style="margin-bottom:12px;padding:10px 12px;border-radius:8px;background:rgba(220,60,60,.14);border:1px solid rgba(255,154,154,.35)"><b>⚠️ ७५% पेक्षा कमी उपस्थिती अलर्ट (' + shortList.length + ' विद्यार्थी)</b>' +
+      shortList.map(function(x) {
+        var msg = 'नमस्कार, आपला पाल्य ' + x.fullName + ' (' + x.iyatta + ' ' + x.tukdi + ') यांची ' + r.month + ' महिन्याची उपस्थिती ' + x.pct + '% (' + x.present + '/' + x.workingDays + ' दिवस) असून ती ७५% पेक्षा कमी आहे. कृपया विद्यार्थ्याला नियमित शाळेत पाठवावे. — श्री. गो. से. हायस्कूल, पाचोरा';
+        var effInfo = (x.approvedLeave > 0 && x.effectivePct != null && x.effectivePct !== x.pct) ? (' | सवलतीसह: ' + x.effectivePct + '%') : '';
+        return '<div style="margin-top:5px;font-size:12.5px">• <b>' + escRpHtml(x.fullName) + '</b> (Roll ' + escRpHtml(x.rollNo || '—') + ') — <b style="color:#ff9a9a">' + x.pct + '%</b> (' + x.present + '/' + x.workingDays + ' हजर' + effInfo + ') ' +
+          '<a href="' + waHref(x.mobile, msg) + '" target="_blank" rel="noopener" style="color:#7be08a;text-decoration:none">📲 पालक सूचना</a></div>';
+      }).join('') + '</div>';
+  }
   if (r.streaks.length) {
     html += '<div style="margin-bottom:12px"><b>⚠️ सलग गैरहजर विद्यार्थी (पालक संपर्क व फॉलो-अप)</b>' + r.streaks.map(function(x) {
       var m = 'नमस्कार, आपला पाल्य ' + x.fullName + ' (' + x.iyatta + ' ' + x.tukdi + ') हा/ही ' + x.from + ' ते ' + x.to + ' दरम्यान सलग ' + x.run + ' दिवस शाळेत गैरहजर आहे. कृपया कारण कळवावे. — श्री. गो. से. हायस्कूल, पाचोरा';
@@ -10396,11 +10683,12 @@ function attaRender(prefix, r) {
       '</div>';
     }).join('') + '</div>';
   }
-  html += '<div style="overflow-x:auto;max-height:480px;overflow-y:auto"><table class="hist-table"><thead><tr><th>Roll</th><th>नाव</th><th>तुकडी</th><th>कार्यदिवस</th><th>गैरहजर</th><th>उपस्थिती %</th><th>सलग</th></tr></thead><tbody>' +
+  html += '<div style="overflow-x:auto;max-height:480px;overflow-y:auto"><table class="hist-table"><thead><tr><th>Roll</th><th>नाव</th><th>तुकडी</th><th>कार्यदिवस</th><th>गैरहजर</th><th>अधिकृत रजा</th><th>उपस्थिती %</th><th>सवलतीसह %</th><th>सलग</th></tr></thead><tbody>' +
     r.students.map(function(x) {
       var col = x.pct == null ? '' : (x.pct < 75 ? 'color:#ff9a9a;font-weight:700' : (x.pct < 90 ? 'color:#ffd27a' : ''));
+      var effCol = x.effectivePct == null ? '' : (x.effectivePct < 75 ? 'color:#ff9a9a;font-weight:700' : 'color:#7ef7a0');
       return '<tr><td>' + escRpHtml(x.rollNo) + '</td><td>' + escRpHtml(x.fullName) + '</td><td>' + escRpHtml(x.tukdi) + '</td><td>' + x.workingDays + '</td><td>' + x.absent +
-        '</td><td style="' + col + '">' + (x.pct == null ? '—' : x.pct + '%') + '</td><td>' + (x.maxRun >= r.minRun ? '<b style="color:#ff9a9a">' + x.maxRun + '</b>' : x.maxRun) + '</td></tr>';
+        '</td><td>' + (x.approvedLeave || 0) + '</td><td style="' + col + '">' + (x.pct == null ? '—' : x.pct + '%') + '</td><td style="' + effCol + '">' + (x.effectivePct == null ? '—' : x.effectivePct + '%') + '</td><td>' + (x.maxRun >= r.minRun ? '<b style="color:#ff9a9a">' + x.maxRun + '</b>' : x.maxRun) + '</td></tr>';
     }).join('') + '</tbody></table></div>';
   out.innerHTML = html;
   var pb = document.getElementById(prefix + '_pdfBtn'); if (pb) pb.disabled = !r.students.length;
@@ -10408,11 +10696,12 @@ function attaRender(prefix, r) {
 function attaExportPdf(prefix) {
   var r = _attaLast[prefix];
   if (!r || !r.students.length) return;
+  var shortCnt = (r.shortageCount !== undefined) ? r.shortageCount : ((r.shortage75 && r.shortage75.length) || 0);
   exportTablePdf({
     title: 'मासिक हजेरी विश्लेषण — ' + r.iyatta + (r.tukdi ? ' ' + r.tukdi : '') + ' — ' + r.month,
-    subtitle: 'कार्यदिवस: ' + r.workingDays + ' | सरासरी उपस्थिती: ' + (r.avgPct == null ? '—' : r.avgPct + '%') + ' | सलग ' + r.minRun + '+ दिवस गैरहजर: ' + r.streaks.length,
-    headers: ['अ.क्र.', 'Roll', 'नाव', 'तुकडी', 'कार्यदिवस', 'गैरहजर', 'उपस्थिती %', 'सलग'],
-    rows: r.students.map(function(x, i) { return [i + 1, x.rollNo, x.fullName, x.tukdi, x.workingDays, x.absent, x.pct == null ? '—' : x.pct + '%', x.maxRun]; }),
+    subtitle: 'कार्यदिवस: ' + r.workingDays + ' | सरासरी उपस्थिती: ' + (r.avgPct == null ? '—' : r.avgPct + '%') + ' | सलग ' + r.minRun + '+ दिवस गैरहजर: ' + r.streaks.length + ' | ७५% कमी: ' + shortCnt,
+    headers: ['अ.क्र.', 'Roll', 'नाव', 'तुकडी', 'कार्यदिवस', 'गैरहजर', 'अधिकृत रजा', 'उपस्थिती %', 'सवलतीसह %', 'सलग'],
+    rows: r.students.map(function(x, i) { return [i + 1, x.rollNo, x.fullName, x.tukdi, x.workingDays, x.absent, x.approvedLeave || 0, x.pct == null ? '—' : x.pct + '%', x.effectivePct == null ? '—' : x.effectivePct + '%', x.maxRun]; }),
     filename: 'Attendance_Analysis_' + r.iyatta + (r.tukdi ? '_' + r.tukdi : '') + '_' + r.month + '.pdf',
     btn: document.getElementById(prefix + '_pdfBtn')
   });
@@ -11303,10 +11592,12 @@ function attaOverview() {
       var col = x.avgPct == null ? '' : (x.avgPct < 75 ? 'color:#ff9a9a;font-weight:700' : (x.avgPct < 90 ? 'color:#ffd27a' : 'color:#7be08a'));
       if (x.avgPct != null) { sumPct += x.avgPct; cnt++; }
       var today = x.todayMarked ? '<span style="color:#7be08a">✅ भरली (' + x.todayAbsent + ' गैरहजर)</span>' : '<span style="opacity:.6">⏳ बाकी</span>';
+      var sc = parseInt(x.shortageCount || 0, 10) || 0;
+      var scHtml = sc > 0 ? '<b style="color:#ff9a9a">⚠️ ' + sc + '</b>' : '<span style="color:#7be08a">0</span>';
       return '<tr style="cursor:pointer" onclick="attaPick(\'' + escRpHtml(x.iyatta) + '|' + escRpHtml(x.tukdi) + '\')"><td><b>' + escRpHtml(classToMr(x.iyatta) + ' ' + x.tukdi) + '</b></td><td>' + x.students +
-        '</td><td>' + x.days + '</td><td style="' + col + '">' + (x.avgPct == null ? '—' : x.avgPct + '%') + '</td><td>' + x.absentDays + '</td><td>' + today + '</td></tr>';
+        '</td><td>' + x.days + '</td><td style="' + col + '">' + (x.avgPct == null ? '—' : x.avgPct + '%') + '</td><td>' + scHtml + '</td><td>' + x.absentDays + '</td><td>' + today + '</td></tr>';
     }).join('');
-    document.getElementById('atta_ovTable').innerHTML = '<table class="hist-table"><thead><tr><th>वर्ग</th><th>विद्यार्थी</th><th>हजेरी भरलेले दिवस</th><th>सरासरी उपस्थिती</th><th>एकूण गैरहजर-दिवस</th><th>आजची हजेरी</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    document.getElementById('atta_ovTable').innerHTML = '<table class="hist-table"><thead><tr><th>वर्ग</th><th>विद्यार्थी</th><th>हजेरी भरलेले दिवस</th><th>सरासरी उपस्थिती</th><th>&lt; 75% अलर्ट</th><th>एकूण गैरहजर-दिवस</th><th>आजची हजेरी</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '<div style="font-size:12px;opacity:.7;margin-top:6px">ओळीवर दाबा = त्या वर्गाचे सविस्तर विश्लेषण (खाली). सरासरी उपस्थिती (शाळा): <b>' + (cnt ? Math.round(sumPct * 10 / cnt) / 10 + '%' : '—') + '</b></div>';
   });
 }
@@ -11453,36 +11744,128 @@ function pmLoadFees() {
     var asc = (r.data || []).slice().reverse(), prev = 0;
     var rows = asc.map(function(f) {
       var cum = parseFloat(f.feePaid) || 0, inst = cum - prev; prev = cum;
-      return '<tr><td>' + pmEsc(tchFmtDate(f.date)) + '</td><td>' + pmMoney(inst) + '</td><td>' + pmEsc(f.updatedBy || '') + '</td></tr>';
+      var instTxt = inst < 0 ? ('<span style="color:#ff9a9a">' + pmMoney(inst) + ' (दुरुस्ती)</span>') : pmMoney(inst);
+      return '<tr><td>' + pmEsc(tchFmtDate(f.date)) + '</td><td>' + pmEsc(f.receiptNo || '—') + '</td><td>' + instTxt + '</td><td>' + pmEsc(f.updatedBy || '') + (f.note ? '<br><small style="opacity:.75">' + pmEsc(f.note) + '</small>' : '') + '</td></tr>';
     });
     var paid = asc.length ? (parseFloat(asc[asc.length - 1].feePaid) || 0) : 0;
     var opening = parseFloat(r.openingDue) || 0;
+    var clsFee = parseFloat(r.classFee !== undefined ? r.classFee : r.totalFeePerStudent) || 0;
+    var conc = parseFloat(r.concession) || 0;
     var total = (r.yearTotalFee !== undefined) ? r.yearTotalFee : r.totalFeePerStudent;
     var html = '<div class="pm-sum">' +
-      '<div>एकूण फी<b>' + pmMoney(total) + '</b></div>' +
+      '<div>वर्ग फी<b>' + pmMoney(clsFee) + '</b></div>' +
+      (conc > 0 ? ('<div>सवलत (Waiver)<b>-' + pmMoney(conc) + '</b></div>') : '') +
+      '<div>निव्वळ फी<b>' + pmMoney(total) + '</b></div>' +
       '<div>मागील थकबाकी<b>' + pmMoney(opening) + '</b></div>' +
       '<div>एकूण भरलेले<b>' + pmMoney(paid) + '</b></div>' +
       '<div>बाकी<b>' + pmMoney(r.balance) + '</b></div></div>';
+    if (conc > 0 && r.concessionReason) html += '<div class="pm-note" style="background:#eef9f1;border-color:#93d8a7;color:#12542b">🎁 सवलत कारण: ' + pmEsc(r.concessionReason) + '</div>';
     if (r.totalFeeAssumed) html += '<div class="pm-note">⚠️ या वर्षाची जमा-नोंद नसल्याने "एकूण फी" सध्याच्या सेटिंगनुसार (' + pmMoney(total) + ') धरली आहे — जुन्या वर्षासाठी ती अचूक नसू शकते, म्हणून "बाकी" वर पूर्ण विश्वास ठेवू नका.</div>';
     else if (asc.length && r.archived) html += '<div class="pm-note" style="background:#eef4ff;border-color:#9bb8e6;color:#1a3a6a">ℹ️ एकूण फी त्या वर्षाच्या शेवटच्या जमा-नोंदीतील आहे (आजचे सेटिंग नव्हे).</div>';
     html += rows.length
-      ? '<div style="margin-top:10px"><b>जमा इतिहास (installments)</b></div><table><tr><th>तारीख</th><th>रक्कम</th><th>नोंदवले</th></tr>' + rows.join('') + '</table>'
+      ? '<div style="margin-top:10px"><b>जमा इतिहास (installments)</b></div><table><tr><th>तारीख</th><th>पावती क्र.</th><th>रक्कम</th><th>नोंदवले / टीप</th></tr>' + rows.join('') + '</table>'
       : '<div style="margin-top:10px">या वर्षाची कोणतीही जमा नोंद नाही.</div>';
     html += '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-gold btn-sm" onclick="pmOpenFeeReceipt()">🧾 पावती Print / PDF / WhatsApp</button>' +
       '</div>';
+    if (!r.archived && currentUser && (currentUser.role === 'super' || currentUser.role === 'master')) {
+      html += '<div style="margin-top:12px;padding:10px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.15)">' +
+        '<div style="font-size:12.5px;font-weight:700;color:var(--gold2);margin-bottom:6px">🎁 फी सवलत / माफी नोंद (Master/Super)</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+        '<input type="number" id="pm_concAmt" min="0" value="' + pmEsc(conc) + '" placeholder="सवलत ₹" style="width:105px;padding:5px 8px;border-radius:6px">' +
+        '<input type="text" id="pm_concReason" value="' + pmEsc(r.concessionReason || '') + '" placeholder="सवलत कारण (अनिवार्य)" style="flex:1;min-width:160px;padding:5px 8px;border-radius:6px">' +
+        '<button type="button" class="btn btn-blue btn-sm" onclick="pmSaveConcession()">💾 सवलत जतन करा</button>' +
+        '</div>' +
+        '<div style="font-size:12.5px;font-weight:700;color:#fca5a5;margin:10px 0 6px">🛠️ फी पावती दुरुस्ती / Void (Audit सह)</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+        '<input type="number" id="pm_adjAmt" placeholder="+/- दुरुस्ती ₹ (उदा. -500)" style="width:140px;padding:5px 8px;border-radius:6px">' +
+        '<input type="text" id="pm_adjRcpt" value="' + pmEsc(asc.length ? (asc[asc.length - 1].receiptNo || '') : '') + '" placeholder="पावती क्र. (ऐच्छिक)" style="width:140px;padding:5px 8px;border-radius:6px">' +
+        '<input type="text" id="pm_adjReason" placeholder="दुरुस्ती कारण (अनिवार्य)" style="flex:1;min-width:150px;padding:5px 8px;border-radius:6px">' +
+        '<button type="button" class="btn btn-orange btn-sm" onclick="pmAdjustFee()">🛠️ दुरुस्ती नोंदवा</button>' +
+        '</div></div>';
+    }
+    var lastRec = asc.length ? asc[asc.length - 1] : null;
     window._lastPmFeeSummary = {
       regNo: reg,
       acYear: yr,
       openingDue: opening,
+      classFee: clsFee,
+      concession: conc,
+      concessionReason: r.concessionReason || '',
       totalFee: parseFloat(total) || 0,
       feePaid: paid,
       pendingFee: parseFloat(r.balance) || 0,
-      dateIso: asc.length ? (asc[asc.length - 1].date || '') : '',
-      updatedBy: asc.length ? (asc[asc.length - 1].updatedBy || '') : '',
-      verifySig: asc.length ? (asc[asc.length - 1].verifySig || '') : ''
+      receiptNo: lastRec ? (lastRec.receiptNo || '') : '',
+      dateIso: lastRec ? (lastRec.date || '') : '',
+      updatedBy: lastRec ? (lastRec.updatedBy || '') : '',
+      verifySig: lastRec ? (lastRec.verifySig || '') : ''
     };
     box.innerHTML = html;
+  });
+}
+
+function pmSaveConcession() {
+  var d = window._lastProfileData || {};
+  var reg = _pm.reg, yr = pmYear();
+  if (!reg || !yr) return;
+  var amt = parseFloat((document.getElementById('pm_concAmt') || {}).value);
+  var reason = ((document.getElementById('pm_concReason') || {}).value || '').trim();
+  if (isNaN(amt) || amt < 0) { pmSetStatus('⚠️ वैध सवलत रक्कम टाका.'); return; }
+  if (amt > 0 && !reason) { pmSetStatus('⚠️ सवलतीचे कारण आवश्यक आहे.'); return; }
+  pmSetStatus('⏳ सवलत जतन होत आहे...');
+  smartSaveRaw({
+    action: 'saveFeeConcession',
+    regNo: reg,
+    studentId: d.studentId || '',
+    fullName: d.firstName || d.fullName || '',
+    iyatta: d.iyatta || '',
+    tukdi: d.tukdi || '',
+    acYear: yr,
+    concessionAmount: amt,
+    reason: reason,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      pmLoadFees();
+      try { showCacheToast('✅ फी सवलत अद्ययावत झाली!', '#144d2a', '#fff'); } catch (e) {}
+    } else {
+      pmSetStatus('❌ ' + friendlyMsg((r && r.message) || 'Save Failed'));
+    }
+  });
+}
+
+function pmAdjustFee() {
+  var d = window._lastProfileData || {};
+  var reg = _pm.reg, yr = pmYear();
+  if (!reg || !yr) return;
+  var amt = parseFloat((document.getElementById('pm_adjAmt') || {}).value);
+  var rcpt = ((document.getElementById('pm_adjRcpt') || {}).value || '').trim();
+  var reason = ((document.getElementById('pm_adjReason') || {}).value || '').trim();
+  if (isNaN(amt) || amt === 0) { pmSetStatus('⚠️ +/- दुरुस्ती रक्कम टाका (उदा. -500 किंवा 200).'); return; }
+  if (!reason) { pmSetStatus('⚠️ दुरुस्तीचे कारण आवश्यक आहे.'); return; }
+  if (!confirm('पावती दुरुस्ती ₹' + amt + ' (' + reason + ') नोंदवायची का?\n\nही Audit लॉग मध्ये जतन होईल.')) return;
+  pmSetStatus('⏳ दुरुस्ती नोंदवत आहे...');
+  smartSaveRaw({
+    action: 'adjustFeeEntry',
+    regNo: reg,
+    studentId: d.studentId || '',
+    fullName: d.firstName || d.fullName || '',
+    iyatta: d.iyatta || '',
+    tukdi: d.tukdi || '',
+    acYear: yr,
+    adjustAmount: amt,
+    targetReceiptNo: rcpt,
+    reason: reason,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      pmLoadFees();
+      try { showCacheToast('✅ फी दुरुस्ती नोंदली!', '#144d2a', '#fff'); } catch (e) {}
+    } else {
+      pmSetStatus('❌ ' + friendlyMsg((r && r.message) || 'Adjustment Failed'));
+    }
   });
 }
 function pmLoadTransport() {
@@ -12135,6 +12518,7 @@ function lcLoadSaved(sd, q, mainMsg) {
   jsonpRequest({action: 'getLCByReg', regNo: sd.regNo || '', studentId: sd.studentId || q || '', requesterRole: currentUser && currentUser.role}, function(r) {
     if (seq !== _lcSeq) return;   // दरम्यान दुसरा Reg No शोधला / Clear केला
     if (!r || r.status !== 'ok') { showStatus('lc', mainMsg + ' | ⚠️ LC नोंद तपासता आली नाही: ' + friendlyMsg((r && r.message) || 'Failed'), 'err'); return; }
+    renderLcFeeCheckBanner_(r.feeCheck || null, r.studentStatus || (sd && sd.studentStatus) || '', (r.data && r.data.lcNo) || r.serial || '');
     if (!r.found) { showStatus('lc', mainMsg + ' | ℹ️ या Reg No ची LC नोंद नाही — LC विशेष माहिती रिकामी आहे.', 'ok'); return; }
     lcFillFromRecord(r.data || {});
     if (isCertRole_()) {
@@ -15654,6 +16038,18 @@ function openIdCardsPrintModal(students) {
 // ---- 10: Fee Receipt Print / PDF / PNG Image + 1-Tap WhatsApp Modal ----
 var _currentFeeReceipt = null;
 
+function buildFeeReceiptVerifyUrl_(o) {
+  var verifyBase = getUrl();
+  var rcptNo = String((o && o.receiptNo) || '').trim();
+  var sig = String((o && (o.receiptSig || o.verifySig)) || '').trim();
+  var sigQ = sig ? ('&sig=' + encodeURIComponent(sig)) : '';
+  if (!verifyBase) return 'FEE|' + ((o && o.regNo) || '') + '|' + ((o && o.feePaid) || 0);
+  if (rcptNo) {
+    return verifyBase + '?action=verify&type=FEERCPT&rec=' + encodeURIComponent(rcptNo) + '&regNo=' + encodeURIComponent((o && o.regNo) || '') + sigQ;
+  }
+  return verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent((o && o.regNo) || '') + sigQ;
+}
+
 function openFeeReceiptModal(opts) {
   _currentFeeReceipt = opts || {};
   var modal = document.getElementById('feeReceiptModal');
@@ -15667,13 +16063,11 @@ function openFeeReceiptModal(opts) {
 
   var clsLabel = (typeof classToMr === 'function' ? classToMr(o.iyatta || '') : (o.iyatta || '')) + (o.tukdi ? ' ' + o.tukdi : '');
   var totalWithOpen = (parseFloat(o.openingDue) || 0) + (parseFloat(o.totalFee) || 0);
+  var conc = parseFloat(o.concession) || 0;
+  var clsFee = parseFloat(o.classFee) || ((parseFloat(o.totalFee) || 0) + conc);
   var statusLabel = (parseFloat(o.pendingFee) || 0) <= 0 ? '✅ पूर्ण जमा (PAID)' : '⚠️ शिल्लक बाकी';
-  var serialNo = 'FR-' + String(o.regNo || '0').replace(/\s+/g, '') + '-' + String(o.dateIso || salTodayIso()).replace(/-/g, '');
-  var verifyBase = getUrl();
-  var feeSig = o.verifySig ? ('&sig=' + encodeURIComponent(o.verifySig)) : '';
-  var qrUrl = verifyBase
-    ? (verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent(o.regNo || '') + feeSig)
-    : ('FEE|' + (o.regNo || '') + '|' + (o.feePaid || 0));
+  var serialNo = o.receiptNo || ('FR-' + String(o.regNo || '0').replace(/\s+/g, '') + '-' + String(o.dateIso || salTodayIso()).replace(/-/g, ''));
+  var qrUrl = buildFeeReceiptVerifyUrl_(o);
 
   cap.innerHTML =
     '<div class="fr-hdr">' +
@@ -15691,7 +16085,8 @@ function openFeeReceiptModal(opts) {
     '<table class="fr-table">' +
       '<tr><th>तपशील</th><th>रक्कम (₹)</th></tr>' +
       '<tr><td>मागील थकबाकी</td><td>' + pmMoney(o.openingDue || 0) + '</td></tr>' +
-      '<tr><td>वार्षिक ठरलेली फी</td><td>' + pmMoney(o.totalFee || 0) + '</td></tr>' +
+      (conc > 0 ? ('<tr><td>वर्ग वार्षिक फी</td><td>' + pmMoney(clsFee) + '</td></tr><tr><td>फी सवलत (' + pmEsc(o.concessionReason || 'सवलत') + ')</td><td style="color:#0a6b30">-' + pmMoney(conc) + '</td></tr>') : '') +
+      '<tr><td>निव्वळ वार्षिक फी</td><td>' + pmMoney(o.totalFee || 0) + '</td></tr>' +
       '<tr><td><b>एकूण देय फी</b></td><td><b>' + pmMoney(totalWithOpen) + '</b></td></tr>' +
       '<tr><td>आजपर्यंत जमा फी</td><td style="color:#0a6b30;font-weight:700">' + pmMoney(o.feePaid || 0) + '</td></tr>' +
       '<tr><td>शिल्लक बाकी</td><td style="color:' + ((parseFloat(o.pendingFee)||0) > 0 ? '#b91c1c' : '#0a6b30') + ';font-weight:700">' + pmMoney(o.pendingFee || 0) + ' (' + statusLabel + ')</td></tr>' +
@@ -15727,7 +16122,8 @@ function getCurrentTeacherFeeReceiptOpts() {
   var latest = entries[0];
   var paid = latest ? (parseFloat(latest.feePaid) || 0) : 0;
   var opening = latest ? (parseFloat(latest.openingDue) || 0) : 0;
-  var pending = Math.max(0, opening + tchTotalFeePerStudent - paid);
+  var stuTot = (latest && latest.totalFee !== undefined && latest.totalFee !== '') ? (parseFloat(latest.totalFee) || tchTotalFeePerStudent) : tchTotalFeePerStudent;
+  var pending = Math.max(0, opening + stuTot - paid);
   return {
     regNo: regNo,
     studentName: s.fullName || regNo,
@@ -15735,9 +16131,13 @@ function getCurrentTeacherFeeReceiptOpts() {
     tukdi: currentUser ? currentUser.tukdi : (s.tukdi || ''),
     acYear: s.acYear || '2026-27',
     openingDue: opening,
-    totalFee: tchTotalFeePerStudent,
+    classFee: latest ? (parseFloat(latest.classFee) || stuTot) : stuTot,
+    concession: latest ? (parseFloat(latest.concession) || 0) : 0,
+    concessionReason: latest ? (latest.concessionReason || '') : '',
+    totalFee: stuTot,
     feePaid: paid,
     pendingFee: pending,
+    receiptNo: latest ? (latest.receiptNo || '') : '',
     dateIso: latest ? (latest.date || '') : salTodayIso(),
     updatedBy: latest ? (latest.updatedBy || currentUser.label || '') : (currentUser ? currentUser.label : ''),
     mobile: s.whatsappMobile || s.alternateMobile || s.contact || '',
@@ -15753,7 +16153,8 @@ function tchOpenCurrentFeeReceipt() {
 function tchShareFeeWhatsAppText() {
   var o = getCurrentTeacherFeeReceiptOpts();
   if (!o) return;
-  var msg = 'नमस्कार, श्री. गो. से. हायस्कूल, पाचोरा. विद्यार्थी ' + o.studentName + ' (Reg ' + o.regNo + ', ' + (o.acYear || '') + ') यांची जमा फी ₹' + o.feePaid + ' असून शिल्लक बाकी ₹' + o.pendingFee + ' आहे.';
+  var rcptPart = o.receiptNo ? (' | पावती क्र.: ' + o.receiptNo) : '';
+  var msg = 'नमस्कार, श्री. गो. से. हायस्कूल, पाचोरा. विद्यार्थी ' + o.studentName + ' (Reg ' + o.regNo + ', ' + (o.acYear || '') + rcptPart + ') यांची जमा फी ₹' + o.feePaid + ' असून शिल्लक बाकी ₹' + o.pendingFee + ' आहे.';
   var mob = String(o.mobile || '').replace(/\D/g, '').slice(-10);
   var url = mob ? ('https://wa.me/91' + mob + '?text=' + encodeURIComponent(msg)) : ('https://wa.me/?text=' + encodeURIComponent(msg));
   window.open(url, '_blank', 'noopener');
@@ -15770,9 +16171,13 @@ function pmOpenFeeReceipt() {
     tukdi: d.tukdi || '',
     acYear: pm.acYear || d.acYear || '2026-27',
     openingDue: pm.openingDue,
+    classFee: pm.classFee || pm.totalFee,
+    concession: pm.concession || 0,
+    concessionReason: pm.concessionReason || '',
     totalFee: pm.totalFee,
     feePaid: pm.feePaid,
     pendingFee: pm.pendingFee,
+    receiptNo: pm.receiptNo || '',
     dateIso: pm.dateIso,
     updatedBy: pm.updatedBy,
     mobile: d.whatsappMobile || d.alternateMobile || d.contact || '',
@@ -15789,9 +16194,7 @@ function feeReceiptOpenPrintPdf() {
   setTimeout(function() {
     var qb = document.querySelector('#certContent #frQrBox');
     var o = _currentFeeReceipt || {};
-    var verifyBase = getUrl();
-    var feeSig = o.verifySig ? ('&sig=' + encodeURIComponent(o.verifySig)) : '';
-    var qrUrl = verifyBase ? (verifyBase + '?action=verify&type=FEE&regNo=' + encodeURIComponent(o.regNo || '') + feeSig) : ('FEE|' + (o.regNo || ''));
+    var qrUrl = buildFeeReceiptVerifyUrl_(o);
     if (qb && typeof QRCode !== 'undefined') {
       qb.innerHTML = '';
       try {

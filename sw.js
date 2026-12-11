@@ -1,5 +1,5 @@
-// SGS School Management System — Offline PWA App Shell + Photo Cache + Background Sync (V19.69)
-const CACHE_NAME = 'sgs-school-shell-v19.69';
+// SGS School Management System — Offline PWA App Shell + Photo Cache + Background Sync (V19.70)
+const CACHE_NAME = 'sgs-school-shell-v19.70';
 const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
 const BG_SYNC_TAG = 'sgs-offline-sync';
 const IDB_NAME = 'sgs_school_db_v1';
@@ -11,8 +11,8 @@ const BG_SYNC_META_KEY = 'bg_sync_meta_v1';
 const CORE_SHELL_URLS = [
   './',
   './index.html',
-  './script.js',
-  './style.css',
+  './script.js?v=19.70',
+  './style.css?v=19.70',
   './manifest.json'
 ];
 const OPTIONAL_SHELL_URLS = [
@@ -237,7 +237,13 @@ function flushOfflineQueuesInSw_() {
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(CORE_SHELL_URLS).then(function () {
+      return Promise.all(
+        CORE_SHELL_URLS.map(function (u) {
+          return fetch(new Request(u, { cache: 'reload' })).then(function (resp) {
+            if (resp && resp.ok) return cache.put(u, resp);
+          });
+        })
+      ).then(function () {
         return Promise.all(
           OPTIONAL_SHELL_URLS.map(function (u) {
             return fetch(u).then(function (resp) {
@@ -247,9 +253,7 @@ self.addEventListener('install', function (event) {
         );
       });
     }).then(function () {
-      if (!self.registration || !self.registration.active) {
-        return self.skipWaiting();
-      }
+      return self.skipWaiting();
     })
   );
 });
@@ -315,9 +319,9 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  // Same-origin App Shell: Network-First so code updates apply immediately, falling back to cache offline
+  // Same-origin App Shell: Network-First with cache: 'no-cache' revalidation so updates apply immediately, falling back to cache offline
   event.respondWith(
-    fetch(req).then(function (networkResp) {
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (networkResp) {
       if (networkResp && networkResp.ok && networkResp.type === 'basic') {
         var copy = networkResp.clone();
         caches.open(CACHE_NAME).then(function (cache) {
@@ -326,7 +330,7 @@ self.addEventListener('fetch', function (event) {
       }
       return networkResp;
     }).catch(function () {
-      return caches.match(req).then(function (cached) {
+      return caches.match(req, { ignoreSearch: true }).then(function (cached) {
         if (cached) return cached;
         if (req.mode === 'navigate') {
           return caches.match('./index.html');

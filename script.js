@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwzIUjJGsNtDhCnJRJ9gew6GL5KYkrE5Du1x-nQNXoHTtLG4dZowoZiLc0C59bHq14qwg/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyQ6vuNpYMIeUqbDNDl0VOTAi3G1uAJDH_jV0OwJ7Xr-TeuK5Zf_V6pHXjk9NLg9wiKPw/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -1476,7 +1476,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V19.68';
+var APP_VERSION = 'V19.70';
 var REQUIRED_SCHEMA_VERSION = 2;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -12433,19 +12433,83 @@ function verBanner(html) {
   if (!b) { b = document.createElement('div'); b.id = 'verBanner'; b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;background:#fff4d6;border:1px solid #e0c46a;color:#6a4a00;border-radius:10px;padding:8px 12px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.25)'; document.body.appendChild(b); }
   b.innerHTML = html;
 }
+function verDismissBanner() {
+  try {
+    if (_srvVer) sessionStorage.setItem('sgs_ver_dismissed', _srvVer);
+  } catch (e) {}
+  var b = document.getElementById('verBanner');
+  if (b) b.remove();
+}
 function verRefreshNow() {
-  try { if (window.caches) caches.keys().then(function(ks) { return Promise.all(ks.map(function(k) { return caches.delete(k); })); }).then(function() { location.reload(); }); else location.reload(); } catch (e) { location.reload(); }
+  try {
+    if (_srvVer) sessionStorage.setItem('sgs_ver_refresh_tried', _srvVer);
+    sessionStorage.removeItem('sgs_ver_dismissed');
+  } catch (e) {}
+  var reloadNow = function() { location.reload(); };
+  var timer = setTimeout(reloadNow, 2500);
+  var finish = function() { clearTimeout(timer); reloadNow(); };
+  try {
+    var tasks = [];
+    if (window.caches) {
+      tasks.push(
+        caches.keys().then(function(ks) {
+          return Promise.all(ks.filter(function(k) { return k.indexOf('sgs-school-shell-') === 0; }).map(function(k) { return caches.delete(k); }));
+        }).catch(function() {})
+      );
+    }
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      tasks.push(
+        navigator.serviceWorker.getRegistration().then(function(reg) {
+          if (!reg) return;
+          if (reg.waiting) {
+            try { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (eSw) {}
+          }
+          return reg.update().catch(function() {});
+        }).catch(function() {})
+      );
+    }
+    if (window.fetch) {
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '19.70');
+      ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
+        tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
+      });
+    }
+    Promise.all(tasks).then(finish, finish);
+  } catch (e) {
+    finish();
+  }
 }
 function verShowIfNeeded() {
   if (!_srvVer) return;
   var c = verCmp(_srvVer, APP_VERSION);
   var schemaOk = !_srvSchemaVer || _srvSchemaVer >= REQUIRED_SCHEMA_VERSION;
   var missingCaps = Array.isArray(_srvCaps) ? REQUIRED_CAPABILITIES.filter(function(cap) { return _srvCaps.indexOf(cap) === -1; }) : (c < 0 ? ['bulkImportStudents'] : []);
+  var dismissed = '';
+  var refreshTried = '';
+  try {
+    dismissed = sessionStorage.getItem('sgs_ver_dismissed') || '';
+    refreshTried = sessionStorage.getItem('sgs_ver_refresh_tried') || '';
+  } catch (e) {}
+  if (c <= 0 && !(!schemaOk || missingCaps.length)) {
+    try { sessionStorage.removeItem('sgs_ver_refresh_tried'); } catch (e2) {}
+    return;
+  }
   if (c > 0) {
-    verBanner('🔄 नवी आवृत्ती (' + pmEsc(_srvVer) + ') उपलब्ध आहे; तुमचे ॲप ' + pmEsc(APP_VERSION) + ' आहे. <button class="btn btn-gold btn-sm" onclick="verRefreshNow()">Refresh करा</button>');
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      try { navigator.serviceWorker.getRegistration().then(function(reg) { if (reg) reg.update().catch(function() {}); }); } catch (eReg) {}
+    }
+    if (dismissed === _srvVer) return;
+    if (refreshTried === _srvVer) {
+      if (isMasterOrClerk()) {
+        verBanner('ℹ️ सर्व्हर (' + pmEsc(_srvVer) + ') अद्ययावत आहे; वेब फाइल्स (' + pmEsc(APP_VERSION) + ') अजून होस्टवर अपडेट व्हायच्या आहेत. <button type="button" class="btn btn-gray btn-sm" onclick="verDismissBanner()">ठीक</button>');
+      }
+      return;
+    }
+    verBanner('🔄 नवी आवृत्ती (' + pmEsc(_srvVer) + ') उपलब्ध आहे; तुमचे ॲप ' + pmEsc(APP_VERSION) + ' आहे. <button type="button" class="btn btn-gold btn-sm" onclick="verRefreshNow()">Refresh करा</button> <button type="button" class="btn btn-gray btn-sm" onclick="verDismissBanner()">नंतर</button>');
   } else if (((c < 0 && verMinorCmp(_srvVer, APP_VERSION) < 0) || !schemaOk || missingCaps.length) && isMasterOrClerk()) {
+    if (dismissed === 'srv:' + _srvVer) return;
     var extra = (!schemaOk ? ' | Schema v' + _srvSchemaVer + ' < v' + REQUIRED_SCHEMA_VERSION : '') + (missingCaps.length ? ' | नवे फीचर्स नाहीत: ' + pmEsc(missingCaps.join(', ')) : '');
-    verBanner('⚠️ सर्व्हर (Apps Script) जुना आहे: ' + pmEsc(_srvVer) + ' (ॲप ' + pmEsc(APP_VERSION) + ')' + extra + '. Apps Script मध्ये Deploy → New version करा. <button class="btn btn-gray btn-sm" onclick="document.getElementById(\'verBanner\').remove()">ठीक</button>');
+    verBanner('⚠️ सर्व्हर (Apps Script) जुना आहे: ' + pmEsc(_srvVer) + ' (ॲप ' + pmEsc(APP_VERSION) + ')' + extra + '. Apps Script मध्ये Deploy → New version करा. <button type="button" class="btn btn-gray btn-sm" onclick="try{sessionStorage.setItem(\'sgs_ver_dismissed\',\'srv:' + pmEsc(_srvVer) + '\')}catch(e){};document.getElementById(\'verBanner\').remove()">ठीक</button>');
   }
 }
 function verCheck() {

@@ -56,6 +56,9 @@ var CLASS_FEES_CLASSES_ = ["5th","6th","7th","8th","9th","10th"];
 var STUDENT_STATUS_HEADERS = ["Timestamp","RegNo","StudentId","FullName","Class","Division","Status","LcSerial","LeaveDate","UpdatedBy"];
 var FEE_CONCESSION_HEADERS = ["Timestamp","RegNo","StudentId","FullName","Class","Division","ConcessionAmount","Reason","ApprovedBy","Active"];
 var HOLIDAYS_HEADERS = ["Date","Title","Type","AcYear","UpdatedBy"];
+var CERT_VOID_HEADERS = ["Timestamp","Type","Serial","RegNo","StudentName","Status","Reason","VoidedBy","VoidedRole"];
+var ABSENCE_FOLLOWUP_HEADERS = ["Timestamp","RegNo","StudentId","FullName","Class","Division","StreakDays","FromDate","ToDate","ContactMode","Reason","FollowupStatus","Note","FollowedBy","Month"];
+var ATT_BACKDATE_DAYS_DEFAULT = 1;
 // चालू शाळेची एकूण फी — Super Master/Master ने "मेंटेनन्स → शाळेची एकूण फी ठरवा" मधून ठरवलेली, PropertiesService मध्ये जतन
 function getTotalFeePerStudent() {
   try {
@@ -145,9 +148,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V19.70";   // V19.70: वर्गनिहाय फी/सवलत, पावती क्र., LC Fee/Left संरक्षण, सुट्टी रक्षक व ७५% हजेरी अलर्ट
+var SERVER_VERSION = "V19.73";   // V19.73: हाय-क्वालिटी 4:5 पासपोर्ट विद्यार्थी फोटो (<= 40 KB WebP, Blur तपासणी व w500 लोडिंग)
 var SCHEMA_VERSION = 3;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75"];
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer"];
 function getJsonPropMap_(propName) {
   try {
     var raw = PropertiesService.getScriptProperties().getProperty(propName);
@@ -244,7 +247,9 @@ function doGetCore_(e) {
         webAppUrl: getLiveWebAppUrl_(),
         serverTimeMs: Date.now(),
         rosterVer: rVerPing,
-        studentsCacheWarm: warmCache
+        studentsCacheWarm: warmCache,
+        attBackdateDays: getAttBackdateDays_(),
+        serverToday: todayStr()
       });
     } catch(ex) {
       return wrap(cb, {status:"error", message:"Script is deployed but NOT BOUND to a Sheet! Re-deploy from inside the Sheet."});
@@ -389,6 +394,18 @@ function doGetCore_(e) {
   if (p.action === "getHolidays") {
     return doGetHolidays(p, cb);
   }
+  if (p.action === "getAttendanceLockConfig") {
+    return doGetAttendanceLockConfig(p, cb);
+  }
+  if (p.action === "getAbsenceFollowups") {
+    return doGetAbsenceFollowups(p, cb);
+  }
+  if (p.action === "getMonthlyArchiveConfig") {
+    return doGetMonthlyArchiveConfig(p, cb);
+  }
+  if (p.action === "getMonthlyBackupData") {
+    return doGetMonthlyBackupData(p, cb);
+  }
   if (p.action === "getTeacherDashboard") {
     return doGetTeacherDashboard(p, cb);
   }
@@ -481,6 +498,8 @@ function doGetCore_(e) {
       p.action === "saveLcRequest" || p.action === "reviewLcRequest" || p.action === "issueLcFromRequest" ||
       p.action === "saveClassFees" || p.action === "saveFeeConcession" || p.action === "adjustFeeEntry" ||
       p.action === "setStudentStatus" || p.action === "saveHoliday" || p.action === "deleteHoliday" ||
+      p.action === "voidCertificate" || p.action === "saveAttendanceLockConfig" || p.action === "saveAbsenceFollowup" ||
+      p.action === "saveMonthlyArchiveConfig" || p.action === "runMonthlyArchiveNow" ||
       p.action === "provisionStaffUsers" || p.action === "enableAuthEnforcement" || p.action === "disableAuthEnforcement" ||
       p.action === "hashAllPasswords" || p.action === "revokeAllSessions" || p.action === "clearServerCaches") {
     return handleAction(p, cb);
@@ -681,6 +700,16 @@ function handleAction(d, cb) {
       result = doSaveHoliday(d);
     } else if (action === "deleteHoliday") {
       result = doDeleteHoliday(d);
+    } else if (action === "voidCertificate") {
+      result = doVoidCertificate(d);
+    } else if (action === "saveAttendanceLockConfig") {
+      result = doSaveAttendanceLockConfig(d);
+    } else if (action === "saveAbsenceFollowup") {
+      result = doSaveAbsenceFollowup(d);
+    } else if (action === "saveMonthlyArchiveConfig") {
+      result = doSaveMonthlyArchiveConfig(d);
+    } else if (action === "runMonthlyArchiveNow") {
+      result = doRunMonthlyArchiveNow(d);
     } else if (action === "startNewYear") {
       result = doStartNewYear(d);
     } else if (action === "archiveYear") {
@@ -749,7 +778,8 @@ function handleAction(d, cb) {
         action === "save_bf" || action === "upsert_bf" ||
         action === "save_at" || action === "upsert_at" ||
         action === "saveClassFees" || action === "saveFeeConcession" || action === "adjustFeeEntry" ||
-        action === "setStudentStatus" || action === "saveHoliday" || action === "deleteHoliday") {
+        action === "setStudentStatus" || action === "saveHoliday" || action === "deleteHoliday" ||
+        action === "voidCertificate") {
       invalidateDashCache_();
     }
     logAudit(d.auditUser || d.requesterUser, d.auditRole || d.requesterRole, action, result.serial || d.regNo || d.stxt1 || result.ref || "");
@@ -782,9 +812,11 @@ function logPrevKey_(key) {
   return y + "_" + ("0" + mo).slice(-2);
 }
 function logMigrated_() { return PropertiesService.getScriptProperties().getProperty("LOG_MIGRATED") === "1"; }
+var LOG_SKIP_ACTIONS = { ping:1, getAll:1, getStats:1, getDashboardStats:1, getAttendance:1, getAttendanceOverview:1, getAttendanceAnalytics:1, getStudentHistory:1, getStudentAudit:1, getMonthlyArchiveConfig:1, getMonthlyBackupData:1, getSheetCapacity:1, getSheetSizes:1 };
 function logSheet_(key, create) {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), name = "Log_" + key, sh = ss.getSheetByName(name);
-  if (sh || !create) return sh;
+  if (sh) return sh;
+  if (!create) return monthlyArchSheet_(name);
   try {
     sh = ss.insertSheet(name);
     trimNewSheet_(sh, LOG_HEADERS.length);
@@ -798,6 +830,7 @@ function logSheet_(key, create) {
 }
 function logAudit(user, role, action, refInfo) {
   try {
+    if (LOG_SKIP_ACTIONS[String(action || "").trim()]) return;
     var sh = logSheet_(logMonthKey_(new Date()), true);
     sh.appendRow([new Date().toLocaleString("en-IN"), user || "unknown", role || "", action || "", refInfo || ""]);
   } catch(e) {
@@ -979,6 +1012,7 @@ function doGetStudentHistory(p, cb) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var out = [];
 
+    var voidMapH = getCertVoidMap_(false);
     function scan(sheetName, type, issueDateIdx, detailFn) {
       var sh = ss.getSheetByName(sheetName);
       if (!sh || sh.getLastRow() < 2) return;
@@ -987,11 +1021,16 @@ function doGetStudentHistory(p, cb) {
         var r = rows[i];
         if ((r[2]||"").toString().trim().toLowerCase() !== regNo) continue;
         var issueVal = (issueDateIdx >= 0 && r.length > issueDateIdx) ? r[issueDateIdx] : null;
+        var vInfo = voidMapH[type + "|" + String(r[1] || "").trim()] || null;
         out.push({
           type: type,
           serial: r[1],
           date: resolveCertDateIso_(r[0], issueVal) || fmt(r[0]),
           verifySig: qrVerifySig_(type, r[1]),
+          voided: !!(vInfo && vInfo.voided),
+          voidReason: (vInfo && vInfo.voided) ? vInfo.reason : "",
+          voidedBy: (vInfo && vInfo.voided) ? vInfo.by : "",
+          voidedAt: (vInfo && vInfo.voided) ? vInfo.at : "",
           detail: detailFn(r)
         });
       }
@@ -1012,6 +1051,7 @@ function doGetAllCertificates(p, cb) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var out = [];
+    var voidMapA = getCertVoidMap_(false);
 
     function scan(sheetName, type, issueDateIdx, iyattaIdx, tukdiIdx, detailFn) {
       var sh = ss.getSheetByName(sheetName);
@@ -1021,6 +1061,7 @@ function doGetAllCertificates(p, cb) {
         var r = rows[i];
         if (!r[2] && !r[3]) continue;
         var issueVal = (issueDateIdx >= 0 && r.length > issueDateIdx) ? r[issueDateIdx] : null;
+        var vInfo = voidMapA[type + "|" + String(r[1] || "").trim()] || null;
         out.push({
           type: type,
           serial: r[1],
@@ -1030,6 +1071,10 @@ function doGetAllCertificates(p, cb) {
           iyatta: (iyattaIdx >= 0 && r[iyattaIdx]) ? r[iyattaIdx].toString().trim() : "",
           tukdi: (tukdiIdx >= 0 && r[tukdiIdx]) ? r[tukdiIdx].toString().trim() : "",
           verifySig: qrVerifySig_(type, r[1]),
+          voided: !!(vInfo && vInfo.voided),
+          voidReason: (vInfo && vInfo.voided) ? vInfo.reason : "",
+          voidedBy: (vInfo && vInfo.voided) ? vInfo.by : "",
+          voidedAt: (vInfo && vInfo.voided) ? vInfo.at : "",
           detail: detailFn(r)
         });
       }
@@ -1397,13 +1442,51 @@ function doVerifyPage(p, cb) {
     }
   } catch(e) {}
 
+  var isVoided = false;
+  if (found && (type === "LC" || type === "BF" || type === "AT")) {
+    var vInfoV = getCertVoidMap_(false)[type + "|" + String(found.serial || "").trim()];
+    if (vInfoV && vInfoV.voided) {
+      isVoided = true;
+      found.voided = true;
+      found.voidReason = vInfoV.reason || "";
+      found.voidedBy = vInfoV.by || "";
+      found.voidedAt = vInfoV.at || "";
+    } else {
+      found.voided = false;
+    }
+  }
+
   if (isJson) {
-    if (found) return wrap(cb, {status:"ok", verified:true, sigVerified:sigVerified, legacyQr:legacyQr, tampered:false, type:type, data:found});
-    return wrap(cb, {status:"notfound", verified:false, sigVerified:sigVerified, legacyQr:legacyQr, tampered:false, type:type, message:"सदर नोंद आमच्या records मध्ये आढळली नाही."});
+    if (found && isVoided) {
+      return wrap(cb, {
+        status:"voided",
+        verified:false,
+        voided:true,
+        sigVerified:sigVerified,
+        legacyQr:legacyQr,
+        tampered:false,
+        type:type,
+        data:found,
+        message:"🚫 हे प्रमाणपत्र शाळेकडून रद्द (VOID / CANCELLED) केलेले आहे!" + (found.voidReason ? (" कारण: " + found.voidReason) : "")
+      });
+    }
+    if (found) return wrap(cb, {status:"ok", verified:true, voided:false, sigVerified:sigVerified, legacyQr:legacyQr, tampered:false, type:type, data:found});
+    return wrap(cb, {status:"notfound", verified:false, voided:false, sigVerified:sigVerified, legacyQr:legacyQr, tampered:false, type:type, message:"सदर नोंद आमच्या records मध्ये आढळली नाही."});
   }
 
   var html;
-  if (found) {
+  if (found && isVoided) {
+    html = "<div style='font-family:sans-serif;max-width:420px;margin:40px auto;padding:24px;border:2px solid #b91c1c;border-radius:10px;text-align:center;background:#fef2f2'>"
+      + "<div style='font-size:42px'>🚫</div>"
+      + "<h2 style='color:#991b1b'>Certificate Cancelled / Voided</h2>"
+      + "<p style='color:#7f1d1d;font-weight:bold'>हे प्रमाणपत्र शाळेकडून अधिकृतरीत्या रद्द केलेले आहे (सध्या वैध नाही).</p>"
+      + "<p><b>Type:</b> " + type + " &nbsp;|&nbsp; <b>Serial:</b> " + found.serial + "</p>"
+      + "<p><b>Reg No:</b> " + found.regNo + " &nbsp;|&nbsp; <b>Name:</b> " + found.firstName + "</p>"
+      + (found.voidReason ? "<p style='color:#991b1b'><b>रद्द कारण:</b> " + found.voidReason + "</p>" : "")
+      + (found.voidedAt ? "<p style='font-size:12px;color:#7f1d1d'><b>रद्द दिनांक:</b> " + found.voidedAt + (found.voidedBy ? (" (" + found.voidedBy + ")") : "") + "</p>" : "")
+      + "<p style='font-size:12px;color:#666;margin-top:16px'>Shri Govindram Seksaria High School, Pachora</p>"
+      + "</div>";
+  } else if (found) {
     var extraLines = "";
     if (type === "ID" || type === "PROFILE") {
       extraLines = "<p><b>Class:</b> " + (found.iyatta || "") + " " + (found.tukdi || "") + "</p>"
@@ -1540,6 +1623,8 @@ function getAttMonthSheet_(name) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(name);
   if (sh) return sh;
+  var archivedSh = monthlyArchSheet_(name);
+  if (archivedSh) return archivedSh;
   sh = ss.insertSheet(name);
   trimNewSheet_(sh, DAILY_ATT_HEADERS.length);
   sh.appendRow(DAILY_ATT_HEADERS);
@@ -1637,6 +1722,38 @@ function doSaveAttendance(d) {
     var archErr = archivedWriteError_(date); if (archErr) return {status:"error", message: archErr};   // V19.53
     var shName = attMonthSheetName_(date);
     if (!shName) return {status:"error", message:"तारीख चुकीच्या स्वरूपात आहे (YYYY-MM-DD हवी)."};
+    var srvToday = todayStr();
+    if (!isMasterOrSuper_(d.requesterRole)) {
+      if (date > srvToday) {
+        return {
+          status: "error",
+          code: "future_date_locked",
+          date: date,
+          today: srvToday,
+          message: "🔒 भविष्यातील तारखेची हजेरी नोंदवता येत नाही."
+        };
+      }
+      var backLimit = getAttBackdateDays_();
+      if (backLimit >= 0) {
+        var dmA = ISO_DATE_RE.exec(date);
+        var dmT = ISO_DATE_RE.exec(srvToday);
+        if (dmA && dmT) {
+          var tA = Date.UTC(parseInt(dmA[1], 10), parseInt(dmA[2], 10) - 1, parseInt(dmA[3], 10));
+          var tT = Date.UTC(parseInt(dmT[1], 10), parseInt(dmT[2], 10) - 1, parseInt(dmT[3], 10));
+          var diffDays = Math.round((tT - tA) / 86400000);
+          if (diffDays > backLimit) {
+            return {
+              status: "error",
+              code: "backdate_locked",
+              backdateDays: backLimit,
+              date: date,
+              today: srvToday,
+              message: "🔒 मागील तारखेची हजेरी लॉक आहे! वर्गशिक्षक फक्त आजच्या" + (backLimit === 0 ? "च" : (" व मागील " + backLimit + " दिवसांच्या")) + " हजेरीची नोंद करू शकतात. जुन्या तारखेसाठी Super / Master ला विनंती करा."
+            };
+          }
+        }
+      }
+    }
     if (String(d.allowHolidaySave || "") !== "1") {
       var dmH = ISO_DATE_RE.exec(date);
       if (dmH) {
@@ -2150,12 +2267,13 @@ function hsYearCore_(regNo, year, passed) {
   out.transport = tl ? {nativeVillage: tl[6], travelMode: tl[7], transportContact: tl[8]} : null;
   if (!cls.iyatta && tl) cls = {iyatta: String(tl[4] || ""), tukdi: String(tl[5] || ""), roll: "", source: "प्रवास-नोंद"};
 
-  // हजेरी — गैरहजर नोंदी (Attendance_YYYY_MM) + त्या वर्गाची हजेरी भरलेले दिवस (AttMarks_YYYY_MM)
+  // हजेरी — गैरहजर नोंदी (Attendance_YYYY_MM / MonthlyArchive / Archive) + AttMarks_YYYY_MM + Att_Summary
   var ys = acYearStart_(year), months = [], totAbs = 0, totMarked = 0, anyMarked = false, absDates = [];
+  var attSumMap = readAttSummaryForStudentYear_(year, regNo);
   for (var i = 0; i < 12; i++) {
     var m = 6 + i, yy = ys; if (m > 12) { m -= 12; yy = ys + 1; }
-    var key = yy + "_" + hsP2_(m), nm = "Attendance_" + key;
-    var ash = ss.getSheetByName(nm) || archiveSheet_(nm);
+    var key = yy + "_" + hsP2_(m), monthDash = yy + "-" + hsP2_(m), nm = "Attendance_" + key;
+    var ash = ss.getSheetByName(nm) || monthlyArchSheet_(nm);
     var arows = ash ? readRowsAt_(ash, findRowsByValue_(ash, 5, regNo), 9) : [];
     var seenD = {}, list = [];
     arows.forEach(function(r) { var d = fmt(r[1]); if (seenD[d]) return; seenD[d] = 1; list.push({date: d, reason: (r[7] || "").toString()}); });
@@ -2169,9 +2287,17 @@ function hsYearCore_(regNo, year, passed) {
       });
       marked = Object.keys(ds).length; anyMarked = true; totMarked += marked;
     }
-    totAbs += list.length;
+    var absCountMonth = list.length;
+    if (!ash && mk === null && attSumMap[monthDash]) {
+      var sm = attSumMap[monthDash];
+      absCountMonth = sm.absent;
+      marked = sm.workingDays;
+      anyMarked = true;
+      totMarked += sm.workingDays;
+    }
+    totAbs += absCountMonth;
     list.forEach(function(x) { absDates.push(x); });
-    if (list.length || marked) months.push({month: yy + "-" + hsP2_(m), absent: list.length, markedDays: marked});
+    if (absCountMonth || marked) months.push({month: monthDash, absent: absCountMonth, markedDays: marked});
   }
   out.attendance = {absentDays: totAbs, markedDays: anyMarked ? totMarked : null,
     pct: (anyMarked && totMarked > 0) ? Math.round(Math.max(0, totMarked - totAbs) * 1000 / totMarked) / 10 : null,
@@ -2955,21 +3081,47 @@ function doGetStudentAudit(p, cb) {
     var regNo = (p.regNo || "").toString().trim();
     if (!regNo) return wrap(cb, {status: "error", message: "Reg No आवश्यक आहे."});
     var ss = SpreadsheetApp.getActiveSpreadsheet(), CAP = 300;
-    // (१) फील्ड-स्तरीय बदल
+    // (१) फील्ड-स्तरीय बदल (मुख्य Student_Audit + मासिक Archive मधील StudentAudit_YYYY_MM)
     var changes = [], ash = ss.getSheetByName("Student_Audit");
+    var auditBooks = [];
+    var curYrA = currentAcYear_();
+    var mArCur = monthlyArchSS_(curYrA, false);
+    if (mArCur) auditBooks.push(mArCur);
+    try {
+      var prevStart = acYearStart_(curYrA) - 1;
+      var prevYrA = prevStart + "-" + String(prevStart + 1).slice(-2);
+      var mArPrev = monthlyArchSS_(prevYrA, false);
+      if (mArPrev) auditBooks.push(mArPrev);
+    } catch (ePrv) {}
+    auditBooks.forEach(function(bk) {
+      var aNames = [];
+      bk.getSheets().forEach(function(s0) { if (/^StudentAudit_\d{4}_\d{2}$/.test(s0.getName())) aNames.push(s0.getName()); });
+      aNames.sort();
+      aNames.forEach(function(nm) {
+        var s1 = bk.getSheetByName(nm);
+        if (s1 && s1.getLastRow() > 1) {
+          readRowsAt_(s1, findRowsByValue_(s1, 4, regNo), AUDIT_HEADERS.length).forEach(function(r) {
+            changes.push({time: auditTimeText_(r[0]), user: r[1], role: r[2], action: r[4], field: r[5], oldVal: r[6], newVal: r[7]});
+          });
+        }
+      });
+    });
     if (ash && ash.getLastRow() > 1) {
       readRowsAt_(ash, findRowsByValue_(ash, 4, regNo), AUDIT_HEADERS.length).forEach(function(r) {
         changes.push({time: auditTimeText_(r[0]), user: r[1], role: r[2], action: r[4], field: r[5], oldVal: r[6], newVal: r[7]});
       });
-      changes.reverse();
     }
-    // (२) Activity Log (कोणी कोणती कृती केली — फील्ड नाही) — शेवटचे १२ महिने
-    var logs = [], names = [];
-    ss.getSheets().forEach(function(sh) { var n = sh.getName(); if (/^Log_\d{4}_\d{2}$/.test(n)) names.push(n); });
-    names.sort().reverse();
+    changes.reverse();
+    // (२) Activity Log (कोणी कोणती कृती केली — फील्ड नाही) — मुख्य + मासिक Archive (शेवटचे १२ महिने)
+    var logs = [], logMap = {};
+    ss.getSheets().forEach(function(sh) { var n = sh.getName(); if (/^Log_\d{4}_\d{2}$/.test(n)) logMap[n] = sh; });
+    auditBooks.forEach(function(bk) {
+      bk.getSheets().forEach(function(sh) { var n = sh.getName(); if (/^Log_\d{4}_\d{2}$/.test(n) && !logMap[n]) logMap[n] = sh; });
+    });
+    var names = Object.keys(logMap).sort().reverse();
     names.slice(0, 12).forEach(function(n) {
       if (logs.length >= CAP) return;
-      var sh = ss.getSheetByName(n), rs = readRowsAt_(sh, findRowsByValue_(sh, 5, regNo), 5);
+      var sh = logMap[n], rs = readRowsAt_(sh, findRowsByValue_(sh, 5, regNo), 5);
       rs.reverse().forEach(function(r) { if (logs.length < CAP) logs.push({time: auditTimeText_(r[0]), user: r[1], role: r[2], action: r[3]}); });
     });
     if (!logMigrated_()) {
@@ -4265,7 +4417,9 @@ function doGetTeacherDashboard(p, cb) {
       absentList: absentList,
       birthdayStudents: birthdayStudents,
       notices: notices,
-      pendingLcRequestsCount: lcReqSummaryT.pending
+      pendingLcRequestsCount: lcReqSummaryT.pending,
+      attBackdateDays: getAttBackdateDays_(),
+      serverToday: todayStr()
     };
     cachePutBig_(ckey, res, 90);
     return wrap(cb, res);
@@ -4899,212 +5053,6 @@ function doBulkImportStudents(d) {
   }
 }
 
-// =====================================================================
-// ===== V19.67 — बल्क Excel / CSV विद्यार्थी इम्पोर्ट (फक्त Super User साठी) =====
-// =====================================================================
-function doBulkImportStudents(d) {
-  var authErr = authSuperOnly_(d, "बल्क Excel डेटा इम्पोर्ट");
-  if (authErr) return {status:"error", code:"forbidden", message:authErr};
-
-  var rows = [];
-  try { rows = JSON.parse(d.rowsJson || "[]"); } catch (eJson) {
-    return {status:"error", message:"अवैध JSON डेटा प्राप्त झाला."};
-  }
-  if (!Array.isArray(rows) || rows.length === 0) {
-    return {status:"error", message:"इम्पोर्ट करण्यासाठी किमान एक विद्यार्थी ओळ आवश्यक आहे."};
-  }
-  if (rows.length > 200) {
-    return {status:"error", message:"एका टप्प्यात कमाल २०० ओळी पाठवा."};
-  }
-
-  var mode = String(d.mode || "upsert").toLowerCase();
-  if (mode !== "insert_only") mode = "upsert";
-  var backupFirst = String(d.backupFirst || "") === "1";
-
-  var lock = LockService.getScriptLock();
-  var locked = false;
-  try {
-    lock.waitLock(25000);
-    locked = true;
-    var sh = getOrCreateSheet("Students", MAIN_HEADERS);
-    if (backupFirst && sh.getLastRow() >= 2) {
-      var bkStamp = istTodayIso_() + "_" + Date.now().toString(36).slice(-4);
-      makeStudentsBackup_(sh, "Students_BeforeBulkImport_" + bkStamp, "Students_BeforeBulkImport_");
-    }
-
-    var lastRow = sh.getLastRow();
-    var existingRows = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, MAIN_HEADERS.length).getValues() : [];
-    var regToRowIdx = {};
-    var sidToRowIdx = {};
-    var aadharOwner = {};
-    for (var i = 0; i < existingRows.length; i++) {
-      var er = existingRows[i];
-      var rNum = i + 2;
-      var rReg = String(er[2] || "").trim().toLowerCase();
-      var rSid = String(er[3] || "").trim().toLowerCase();
-      var rAad = normDigits_(er[5]);
-      if (rReg) regToRowIdx[rReg] = rNum;
-      if (rSid) sidToRowIdx[rSid] = rNum;
-      if (rAad.length === 12 && rReg) aadharOwner[rAad] = rReg;
-    }
-
-    var acYear = currentAcYear_();
-    var ts = istTimestamp_();
-    var inserted = 0, updated = 0, skipped = 0;
-    var errors = [];
-    var changedRegs = [];
-    var rowsToAppend = [];
-
-    function pick(itemVal, existingVal) {
-      if (itemVal !== undefined && itemVal !== null && String(itemVal).trim() !== "") {
-        return String(itemVal).trim();
-      }
-      return existingVal !== undefined && existingVal !== null ? existingVal : "";
-    }
-
-    for (var idx = 0; idx < rows.length; idx++) {
-      var it = rows[idx] || {};
-      var regNo = String(it.regNo || "").trim();
-      var firstName = String(it.firstName || "").trim();
-      if (!regNo || !firstName) {
-        errors.push("ओळ " + (idx + 1) + ": Reg No व नाव आवश्यक आहे.");
-        continue;
-      }
-      var regKey = regNo.toLowerCase();
-      var sid = String(it.studentId || "").trim();
-      var nAad = normDigits_(it.aadhar || "");
-      if (it.aadhar && String(it.aadhar).trim() !== "" && nAad.length !== 12) {
-        errors.push("Reg " + regNo + ": आधार क्रमांक १२ अंकी हवा.");
-        continue;
-      }
-      if (nAad.length === 12 && aadharOwner[nAad] && aadharOwner[nAad] !== regKey) {
-        errors.push("Reg " + regNo + ": हा आधार क्रमांक आधीच Reg " + aadharOwner[nAad] + " ला आहे.");
-        continue;
-      }
-
-      var existingRowNum = regToRowIdx[regKey] || (sid ? sidToRowIdx[sid.toLowerCase()] : 0) || 0;
-      if (existingRowNum > 0) {
-        if (mode === "insert_only") {
-          skipped++;
-          continue;
-        }
-        var oldArr = existingRows[existingRowNum - 2];
-        var dobVal = pick(parseSheetIso_(it.dob) || it.dob, oldArr[16]);
-        var admVal = pick(parseSheetIso_(it.admissionDate) || it.admissionDate, oldArr[22]);
-        var mergedRow = [
-          oldArr[0] || ts,
-          acYear,
-          regNo,
-          pick(sid, oldArr[3]),
-          pick(it.bookNo, oldArr[4]),
-          nAad || oldArr[5] || "",
-          pick(it.iyatta, oldArr[6]),
-          pick(it.tukdi, oldArr[7]),
-          pick(it.pen, oldArr[8]),
-          pick(it.rollNo, oldArr[9]),
-          pick(firstName, oldArr[10]),
-          pick(it.motherName, oldArr[11]),
-          pick(it.gender, oldArr[12]),
-          pick(it.religion, oldArr[13]),
-          pick(it.caste, oldArr[14]),
-          pick(it.subcaste, oldArr[15]),
-          dobVal,
-          pick(it.dobWords, oldArr[17]),
-          pick(it.nationality, oldArr[18]),
-          pick(it.motherTongue, oldArr[19]),
-          pick(it.birthVillage, oldArr[20]),
-          pick(it.prevSchool, oldArr[21]),
-          admVal,
-          pick(it.admissionClass, oldArr[23]),
-          pick(it.contact, oldArr[24]),
-          pick(it.address, oldArr[25]),
-          pick(it.photoUrl, oldArr[26]),
-          pick(it.whatsappMobile, oldArr[27]),
-          pick(it.alternateMobile, oldArr[28]),
-          pick(it.category, oldArr[29]),
-          pick(it.minority, oldArr[30])
-        ];
-        sh.getRange(existingRowNum, 1, 1, MAIN_HEADERS.length).setValues([mergedRow]);
-        existingRows[existingRowNum - 2] = mergedRow;
-        if (nAad.length === 12) aadharOwner[nAad] = regKey;
-        bumpStudentEditVer_(regNo, sid);
-        changedRegs.push(regNo);
-        updated++;
-      } else {
-        var newDob = parseSheetIso_(it.dob) || String(it.dob || "").trim();
-        var newAdm = parseSheetIso_(it.admissionDate) || String(it.admissionDate || "").trim();
-        var newRow = [
-          ts,
-          acYear,
-          regNo,
-          sid,
-          String(it.bookNo || "").trim(),
-          nAad,
-          String(it.iyatta || "").trim(),
-          String(it.tukdi || "").trim(),
-          String(it.pen || "").trim(),
-          String(it.rollNo || "").trim(),
-          firstName,
-          String(it.motherName || "").trim(),
-          String(it.gender || "").trim(),
-          String(it.religion || "").trim(),
-          String(it.caste || "").trim(),
-          String(it.subcaste || "").trim(),
-          newDob,
-          String(it.dobWords || "").trim(),
-          String(it.nationality || "भारतीय").trim(),
-          String(it.motherTongue || "मराठी").trim(),
-          String(it.birthVillage || "").trim(),
-          String(it.prevSchool || "").trim(),
-          newAdm,
-          String(it.admissionClass || "").trim(),
-          String(it.contact || "").trim(),
-          String(it.address || "").trim(),
-          String(it.photoUrl || "").trim(),
-          String(it.whatsappMobile || "").trim(),
-          String(it.alternateMobile || "").trim(),
-          String(it.category || "").trim(),
-          String(it.minority || "").trim()
-        ];
-        rowsToAppend.push(newRow);
-        var projectedIdx = (lastRow >= 2 ? lastRow : 1) + rowsToAppend.length;
-        regToRowIdx[regKey] = projectedIdx;
-        if (sid) sidToRowIdx[sid.toLowerCase()] = projectedIdx;
-        if (nAad.length === 12) aadharOwner[nAad] = regKey;
-        bumpStudentEditVer_(regNo, sid);
-        changedRegs.push(regNo);
-        inserted++;
-      }
-    }
-
-    if (rowsToAppend.length > 0) {
-      var startAppendRow = Math.max(sh.getLastRow(), 1) + 1;
-      ensureRows_(sh, startAppendRow + rowsToAppend.length - 1);
-      sh.getRange(startAppendRow, 1, rowsToAppend.length, MAIN_HEADERS.length).setValues(rowsToAppend);
-    }
-    if (changedRegs.length > 0) {
-      recordStudentDelta_(changedRegs);
-    }
-
-    return {
-      rowIndex: 0,
-      mode: mode,
-      count: inserted + updated,
-      message: "✅ बल्क इम्पोर्ट: " + inserted + " नवे, " + updated + " अपडेट, " + skipped + " वगळले" + (errors.length ? (", " + errors.length + " त्रुटी") : ""),
-      extra: {
-        inserted: inserted,
-        updated: updated,
-        skipped: skipped,
-        errors: errors.slice(0, 40)
-      }
-    };
-  } catch (err) {
-    return {status:"error", message:err.toString()};
-  } finally {
-    if (locked) try { lock.releaseLock(); } catch (e) {}
-  }
-}
-
 function doSearchAction(p, cb) {
   try {
     var q = (p.q || "").toString().trim().toLowerCase();
@@ -5185,7 +5133,7 @@ function savePhotoData(regNo, photoData, mimeType) {
 
     // V19.45: आकार आधी तपासा — पूर्वी जुना फोटो आधी Trash होऊन मग आकार-त्रुटी यायची (जुना फोटो वाया).
     var bytes = Utilities.base64Decode(photoData);
-    if (bytes.length > 10240) return {status:"error", message:"Photo size is " + bytes.length + " bytes. Please compress below 10 KB."};
+    if (bytes.length > 46080) return {status:"error", message:"Photo size is " + bytes.length + " bytes. Please compress below 45 KB (target <= 40 KB)."};
 
     stage = "getFolderById (Photo फोल्डर)";
     var folder = DriveApp.getFolderById(PHOTO_FOLDER_ID);
@@ -6294,7 +6242,7 @@ var VALID_ROLES = ["super","master","deo","cert","teacher","peon","staff"];
 // Users sheet मध्ये "Peon" / " Teacher " / " Staff " असे मोठ्या अक्षरात किंवा space सह लिहिले तरी लहान अक्षरात बदलून तपासतो.
 function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
-var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1};   // V19.54: getFees/getTransport जोडले — शिक्षक वर्ग-यादी मोडमध्ये दुसऱ्या वर्गाची/संपूर्ण शाळेची फी मागवू शकत नाही
+var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1};   // V19.71: शिक्षक वर्ग मर्यादेत follow-up व lock config पाहू शकतात
 // Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला, स्वतःची रजा नोंदवही
 var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1, checkReqStatus:1};   // V19.61: logClientErrors — सर्व भूमिका (Token सह)
 // Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16, स्वतःची रजा नोंदवही आणि स्वतःचा Password बदलू शकतो
@@ -6781,6 +6729,18 @@ function doGetAttendanceAnalytics(p, cb) {
       (absReasonByReg[rg] = absReasonByReg[rg] || {})[d0] = String(r[7] || "").trim();
     }
 
+    var afLatest = {};
+    var afCounts = {};
+    try {
+      var afList = getAbsenceFollowupsList_(iyatta, tukdi, "", month);
+      afList.forEach(function(af) {
+        var rk = String(af.regNo || "").trim().toLowerCase();
+        if (!rk) return;
+        afCounts[rk] = (afCounts[rk] || 0) + 1;
+        if (!afLatest[rk]) afLatest[rk] = af;
+      });
+    } catch (eAf) {}
+
     var students = [], streaks = [], shortage75 = [], totalPct = 0, counted = 0;
     for (var k = 0; k < roster.length; k++) {
       var st = roster[k];
@@ -6806,12 +6766,16 @@ function doGetAttendanceAnalytics(p, cb) {
       var effectivePct = days.length ? Math.round((present + approvedLeave) * 1000 / days.length) / 10 : null;
       if (pct !== null) { totalPct += pct; counted++; }
       var mobile = (st.whatsappMobile || st.alternateMobile || st.contact || "").toString();
+      var latestAf = afLatest[rgLow] || null;
+      var afCnt = afCounts[rgLow] || 0;
       var stObj = {regNo: st.regNo, fullName: st.fullName, rollNo: st.rollNo, iyatta: st.iyatta, tukdi: st.tukdi,
         workingDays: days.length, absent: absent, approvedLeave: approvedLeave, unexcusedAbsent: unexcusedAbsent,
-        present: present, pct: pct, effectivePct: effectivePct, maxRun: maxRun, mobile: mobile};
+        present: present, pct: pct, effectivePct: effectivePct, maxRun: maxRun, mobile: mobile,
+        latestFollowup: latestAf, followupCount: afCnt};
       students.push(stObj);
       if (maxRun >= minRun) streaks.push({regNo: st.regNo, fullName: st.fullName, iyatta: st.iyatta, tukdi: st.tukdi,
-        run: maxRun, from: bestFrom, to: bestTo, mobile: mobile});
+        run: maxRun, from: bestFrom, to: bestTo, mobile: mobile,
+        latestFollowup: latestAf, followupCount: afCnt});
       if (days.length >= 3 && pct !== null && pct < 75) {
         shortage75.push(stObj);
       }
@@ -6833,6 +6797,257 @@ function doGetAttendanceAnalytics(p, cb) {
     return wrap(cb, resA);
   } catch (err) {
     return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+// =====================================================================
+// ===== V19.71 — प्रमाणपत्र रद्द (CertVoid) • मागील हजेरी लॉक • सलग गैरहजर पाठपुरावा =====
+// =====================================================================
+function getCertVoidMap_(forceRefresh) {
+  var ckey = "cert_void_map_v1";
+  if (!forceRefresh) {
+    var hit = cacheGetBig_(ckey);
+    if (hit) return hit;
+  }
+  var map = {};
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("CertVoid");
+    if (sh && sh.getLastRow() > 1) {
+      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, CERT_VOID_HEADERS.length).getValues();
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var t = String(r[1] || "").trim().toUpperCase();
+        var s = String(r[2] || "").trim();
+        if (!t || !s) continue;
+        var st = String(r[5] || "VOID").trim().toUpperCase();
+        map[t + "|" + s] = {
+          voided: st === "VOID",
+          status: st,
+          reason: String(r[6] || "").trim(),
+          by: String(r[7] || "").trim(),
+          role: String(r[8] || "").trim(),
+          at: String(r[0] || "").trim()
+        };
+      }
+    }
+  } catch (e) {}
+  cachePutBig_(ckey, map, 1800);
+  return map;
+}
+
+function doVoidCertificate(d) {
+  try {
+    if (!isMasterOrSuper_(d.requesterRole)) {
+      return {status:"error", code:"forbidden", message:"प्रमाणपत्र रद्द/पुनर्स्थापित करण्याचा अधिकार फक्त Super Master किंवा Master User यांनाच आहे."};
+    }
+    var type = String(d.type || "").trim().toUpperCase();
+    var serial = String(d.serial || "").trim();
+    var restore = String(d.restore || "") === "1";
+    var reason = String(d.reason || "").trim();
+    if (!type || !serial || (type !== "LC" && type !== "BF" && type !== "AT")) {
+      return {status:"error", message:"वैध प्रमाणपत्र प्रकार (LC/BF/AT) व अनुक्रमांक आवश्यक आहे."};
+    }
+    if (!restore && !reason) {
+      return {status:"error", message:"प्रमाणपत्र रद्द करण्यासाठी कारण देणे बंधनकारक आहे."};
+    }
+    var sheetMap = { LC:"LC", BF:"Bonafide", AT:"Attendance" };
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var cSh = ss.getSheetByName(sheetMap[type]);
+    var regNo = String(d.regNo || "").trim();
+    var studentName = String(d.studentName || "").trim();
+    var foundRow = false;
+    if (cSh && cSh.getLastRow() > 1) {
+      var vals = cSh.getRange(2, 1, cSh.getLastRow() - 1, 4).getValues();
+      for (var i = 0; i < vals.length; i++) {
+        if (String(vals[i][1] || "").trim() === serial) {
+          foundRow = true;
+          if (!regNo) regNo = String(vals[i][2] || "").trim();
+          if (!studentName) studentName = String(vals[i][3] || "").trim();
+          break;
+        }
+      }
+    }
+    if (!foundRow) {
+      return {status:"error", message:"अनुक्रमांक " + serial + " (" + type + ") शाळेच्या नोंदीत सापडला नाही."};
+    }
+    var sh = getOrCreateSheet("CertVoid", CERT_VOID_HEADERS);
+    var rowNum = 0;
+    if (sh.getLastRow() > 1) {
+      var vRows = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
+      for (var j = 0; j < vRows.length; j++) {
+        if (String(vRows[j][1] || "").trim().toUpperCase() === type && String(vRows[j][2] || "").trim() === serial) {
+          rowNum = j + 2;
+          break;
+        }
+      }
+    }
+    var by = resolveUserDisplayName_(d.requesterUser) || normRole_(d.requesterRole);
+    var byRole = normRole_(d.requesterRole);
+    var ts = istTimestamp_();
+    var status = restore ? "ACTIVE" : "VOID";
+    var finalReason = restore ? (reason || "पुनर्स्थापित (Restored)") : reason;
+    var res = writeRow(sh, rowNum, [ts, type, serial, regNo, studentName, status, finalReason, by, byRole]);
+    try { CacheService.getScriptCache().remove("cert_void_map_v1"); } catch (eC) {}
+    invalidateDashCache_();
+    return {
+      rowIndex: res.rowIndex,
+      mode: res.mode,
+      ref: type + "#" + serial + ":" + status,
+      extra: {
+        type: type,
+        serial: serial,
+        voided: !restore,
+        voidReason: !restore ? finalReason : "",
+        voidedBy: by,
+        voidedAt: ts
+      },
+      message: restore
+        ? "✅ प्रमाणपत्र (" + type + " #" + serial + ") पुन्हा वैध (Active) केले गेले आहे."
+        : "🚫 प्रमाणपत्र (" + type + " #" + serial + ") रद्द (VOID) केले आहे — आता QR स्कॅनवर रद्द स्थिती दिसेल."
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
+  }
+}
+
+function getAttBackdateDays_() {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty("ATT_BACKDATE_DAYS");
+    if (raw === null || raw === "") return ATT_BACKDATE_DAYS_DEFAULT;
+    var n = parseInt(raw, 10);
+    return isNaN(n) ? ATT_BACKDATE_DAYS_DEFAULT : n;
+  } catch (e) {
+    return ATT_BACKDATE_DAYS_DEFAULT;
+  }
+}
+
+function doGetAttendanceLockConfig(p, cb) {
+  return wrap(cb, {
+    status: "ok",
+    backdateDays: getAttBackdateDays_(),
+    today: todayStr()
+  });
+}
+
+function doSaveAttendanceLockConfig(d) {
+  try {
+    if (!isMasterOrSuper_(d.requesterRole)) {
+      return {status:"error", code:"forbidden", message:"मागील हजेरी लॉक बदलण्याचा अधिकार फक्त Super / Master ला आहे."};
+    }
+    var days = parseInt(d.backdateDays, 10);
+    if (isNaN(days) || days < -1 || days > 365) {
+      return {status:"error", message:"वैध दिवस निवडा (-1 अमर्याद, 0 फक्त आज, 1, 2, 3, 7)."};
+    }
+    PropertiesService.getScriptProperties().setProperty("ATT_BACKDATE_DAYS", String(days));
+    invalidateDashCache_();
+    var label = days < 0 ? "लॉक बंद (कोणत्याही मागील तारखेची मुभा)" : (days === 0 ? "फक्त आजची तारीख" : ("आज + मागील " + days + " दिवस"));
+    return {
+      rowIndex: 0,
+      mode: "updated",
+      ref: "ATT_BACKDATE_DAYS:" + days,
+      extra: { backdateDays: days, today: todayStr() },
+      message: "✅ हजेरी संपादन मर्यादा जतन झाली: " + label
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
+  }
+}
+
+function getAbsenceFollowupsList_(iyatta, tukdi, regNo, month) {
+  var out = [];
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AbsenceFollowup");
+  if (!sh || sh.getLastRow() < 2) return out;
+  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, ABSENCE_FOLLOWUP_HEADERS.length).getValues();
+  var reqIy = String(iyatta || "").trim();
+  var reqTu = String(tukdi || "").trim();
+  var reqRg = String(regNo || "").trim().toLowerCase();
+  var reqMo = String(month || "").trim();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var r = rows[i];
+    var rRg = String(r[1] || "").trim();
+    var rIy = String(r[4] || "").trim();
+    var rTu = String(r[5] || "").trim();
+    var rMo = String(r[14] || "").trim();
+    if (reqIy && rIy !== reqIy) continue;
+    if (reqTu && rTu !== reqTu) continue;
+    if (reqRg && rRg.toLowerCase() !== reqRg) continue;
+    if (reqMo && rMo && rMo !== reqMo) continue;
+    out.push({
+      timestamp: String(r[0] || "").trim(),
+      regNo: rRg,
+      studentId: String(r[2] || "").trim(),
+      fullName: String(r[3] || "").trim(),
+      iyatta: rIy,
+      tukdi: rTu,
+      streakDays: parseInt(r[6], 10) || 0,
+      fromDate: fmt(r[7]) || String(r[7] || "").trim(),
+      toDate: fmt(r[8]) || String(r[8] || "").trim(),
+      contactMode: String(r[9] || "").trim(),
+      reason: String(r[10] || "").trim(),
+      status: String(r[11] || "").trim(),
+      note: String(r[12] || "").trim(),
+      by: String(r[13] || "").trim(),
+      month: rMo
+    });
+  }
+  return out;
+}
+
+function doGetAbsenceFollowups(p, cb) {
+  try {
+    var role = normRole_(p.requesterRole);
+    if (!isMasterOrClerk_(role) && role !== "teacher") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"पाठपुरावा नोंदी पाहण्याचा अधिकार नाही."});
+    }
+    var list = getAbsenceFollowupsList_(p.iyatta, p.tukdi, p.regNo, p.month);
+    return wrap(cb, {status:"ok", data: list});
+  } catch (err) {
+    return wrap(cb, {status:"error", message:err.toString()});
+  }
+}
+
+function doSaveAbsenceFollowup(d) {
+  try {
+    var role = normRole_(d.requesterRole);
+    if (!isMasterOrSuper_(role) && role !== "teacher") {
+      return {status:"error", code:"forbidden", message:"गैरहजर पाठपुरावा नोंदवण्याचा अधिकार फक्त वर्गशिक्षक / Master / Super ला आहे."};
+    }
+    var regNo = String(d.regNo || "").trim();
+    var fullName = String(d.fullName || "").trim();
+    var iyatta = String(d.iyatta || "").trim();
+    var tukdi = String(d.tukdi || "").trim();
+    var reason = String(d.reason || "").trim();
+    var status = String(d.followupStatus || d.status || "पालकांशी बोलणे झाले").trim();
+    var mode = String(d.contactMode || "कॉल").trim();
+    var note = String(d.note || "").trim();
+    var fromDate = String(d.fromDate || "").trim();
+    var toDate = String(d.toDate || "").trim();
+    var streakDays = parseInt(d.streakDays, 10) || 0;
+    var month = String(d.month || (toDate ? toDate.slice(0, 7) : todayStr().slice(0, 7))).trim();
+    if (!regNo || !reason) {
+      return {status:"error", message:"विद्यार्थ्याचा Reg No व गैरहजेरीचे कारण आवश्यक आहे."};
+    }
+    var sh = getOrCreateSheet("AbsenceFollowup", ABSENCE_FOLLOWUP_HEADERS);
+    var ts = istTimestamp_();
+    var by = resolveUserDisplayName_(d.requesterUser) || role;
+    var row = [ts, regNo, String(d.studentId || "").trim(), fullName, iyatta, tukdi, streakDays, fromDate, toDate, mode, reason, status, note, by, month];
+    var res = writeRow(sh, 0, row);
+    attBump_();
+    return {
+      rowIndex: res.rowIndex,
+      mode: "created",
+      ref: regNo + ":" + reason,
+      extra: {
+        followup: {
+          timestamp: ts, regNo: regNo, fullName: fullName, iyatta: iyatta, tukdi: tukdi,
+          streakDays: streakDays, fromDate: fromDate, toDate: toDate,
+          contactMode: mode, reason: reason, status: status, note: note, by: by, month: month
+        }
+      },
+      message: "✅ पाठपुरावा नोंद जतन झाली (" + (fullName || regNo) + " — " + reason + ")."
+    };
+  } catch (err) {
+    return {status:"error", message:err.toString()};
   }
 }
 
@@ -7869,7 +8084,9 @@ function attMarksSheet_(date, create) {
   var ss = SpreadsheetApp.getActiveSpreadsheet(), name = "AttMarks_" + m[1] + "_" + m[2];
   var sh = ss.getSheetByName(name);
   if (sh) return sh;
-  if (!create) return archiveSheet_(name);   // V19.53
+  if (!create) return monthlyArchSheet_(name);   // V19.53 + V19.72: Monthly Archive किंवा Year Archive
+  var archMarks = monthlyArchSheet_(name);
+  if (archMarks) return archMarks;
   sh = ss.insertSheet(name);
   trimNewSheet_(sh, ATT_MARKS_HEADERS.length);
   sh.appendRow(ATT_MARKS_HEADERS);
@@ -7884,7 +8101,7 @@ function attMarksRowsForDate_(date) {            // null = त्या मह�
   return sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues().filter(function(r) { return fmt(r[0]) === date; });
 }
 function attMarksMonthRows_(monthKey) {          // monthKey = "YYYY_MM"
-  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AttMarks_" + monthKey) || archiveSheet_("AttMarks_" + monthKey);   // V19.53
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AttMarks_" + monthKey) || monthlyArchSheet_("AttMarks_" + monthKey);   // V19.53 + V19.72
   if (!sh) return null;
   return sh.getLastRow() < 2 ? [] : sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues();
 }
@@ -8064,8 +8281,26 @@ function archivedWriteError_(v) {
 function attArchiveSheets_(fromDate, toDate, skipNames) {
   var fromKey = ISO_DATE_RE.test(fromDate || "") ? fromDate.slice(0, 7).replace("-", "_") : "";
   var toKey = ISO_DATE_RE.test(toDate || "") ? toDate.slice(0, 7).replace("-", "_") : "";
-  var out = [];
+  var out = [], seen = {};
+  if (skipNames) Object.keys(skipNames).forEach(function(k) { seen[k] = true; });
   if (!fromKey && !toKey) return out;
+  var yrSet = {};
+  if (fromDate && ISO_DATE_RE.test(fromDate)) yrSet[acYearOfDate_(fromDate)] = true;
+  if (toDate && ISO_DATE_RE.test(toDate)) yrSet[acYearOfDate_(toDate)] = true;
+  yrSet[currentAcYear_()] = true;
+  Object.keys(yrSet).forEach(function(y) {
+    var mAr = monthlyArchSS_(y, false);
+    if (!mAr) return;
+    mAr.getSheets().forEach(function(sh) {
+      var m = ATT_SHEET_RE.exec(sh.getName());
+      if (!m) return;
+      var k = m[1] + "_" + m[2];
+      if ((fromKey && k < fromKey) || (toKey && k > toKey)) return;
+      if (seen[sh.getName()]) return;
+      seen[sh.getName()] = true;
+      out.push(sh);
+    });
+  });
   archivedYears_().forEach(function(y) {
     var ys = acYearStart_(y), yFrom = ys + "_06", yTo = (ys + 1) + "_05";
     if (fromKey && yTo < fromKey) return;
@@ -8077,7 +8312,8 @@ function attArchiveSheets_(fromDate, toDate, skipNames) {
       if (!m) return;
       var k = m[1] + "_" + m[2];
       if (k < yFrom || k > yTo || (fromKey && k < fromKey) || (toKey && k > toKey)) return;
-      if (skipNames && skipNames[sh.getName()]) return;
+      if (seen[sh.getName()]) return;
+      seen[sh.getName()] = true;
       out.push(sh);
     });
   });
@@ -8095,16 +8331,16 @@ function sheetsOfYear_(ss, year) {
   var out = [];
   ss.getSheets().forEach(function(sh) {
     var n = sh.getName(), m;
-    if (n === "Fees_" + year || n === "FeesSummary_" + year || n === "Diary_" + year || n === "Transport_" + year || n === "Scholarship_" + year) { out.push(sh); return; }
-    if ((m = /^(Attendance|AttMarks|Log)_(\d{4})_(\d{2})$/.exec(n))) { var k = m[2] + "-" + m[3]; if (k >= from && k <= to) out.push(sh); return; }
+    if (n === "Fees_" + year || n === "FeesSummary_" + year || n === "Diary_" + year || n === "Transport_" + year || n === "Scholarship_" + year || n === "Att_Summary_" + year) { out.push(sh); return; }
+    if ((m = /^(Attendance|AttMarks|Log|Usage)_(\d{4})_(\d{2})$/.exec(n))) { var k = m[2] + "-" + m[3]; if (k >= from && k <= to) out.push(sh); return; }
     if ((m = /^EL_(\d{4}-\d{2}-\d{2})$/.exec(n))) { if (m[1] >= y + "-06-01" && m[1] <= (y + 1) + "-05-31") out.push(sh); }
   });
   return out;
 }
 function sheetYearOf_(name) {
   var m;
-  if ((m = /^(?:Fees|FeesSummary|Diary|Transport|Scholarship)_(\d{4}-\d{2})$/.exec(name))) return m[1];
-  if ((m = /^(?:Attendance|AttMarks|Log)_(\d{4})_(\d{2})$/.exec(name))) return acYearOfDate_(m[1] + "-" + m[2] + "-15");
+  if ((m = /^(?:Fees|FeesSummary|Diary|Transport|Scholarship|Att_Summary)_(\d{4}-\d{2})$/.exec(name))) return m[1];
+  if ((m = /^(?:Attendance|AttMarks|Log|Usage|StudentAudit|PerfLog|ClientErrors)_(\d{4})_(\d{2})$/.exec(name))) return acYearOfDate_(m[1] + "-" + m[2] + "-15");
   if ((m = /^EL_(\d{4}-\d{2}-\d{2})$/.exec(name))) return acYearOfDate_(m[1]);
   return "";
 }
@@ -8472,7 +8708,7 @@ function usageBucketRows_(key, b) {
   });
   return rows;
 }
-// बंद झालेले (चालू तास वगळून) तासांचे buckets → Usage_YYYY_MM; Lock मिळाला नाही तर पुढच्या वेळी
+// बंद झालेले (चालू तास वगळून) तासांचे buckets → दिवसागणिक एकत्रित सारांश (Usage_YYYY_MM मध्ये ~१५–२०x कमी ओळी)
 function usageFlushClosed_(curKey) {
   var cache = CacheService.getScriptCache(), idx = [];
   try { idx = JSON.parse(cache.get("usg_idx") || "[]"); } catch (e0) { idx = []; }
@@ -8483,13 +8719,67 @@ function usageFlushClosed_(curKey) {
   if (!lock.tryLock(500)) { cache.put("usg_idx", JSON.stringify(idx.slice(-30)), USAGE_CACHE_TTL); return 0; }
   var written = 0;
   try {
-    var byMonth = {}, done = [];
+    var byMonthDayAct = {}, done = [];
     closed.forEach(function(k) {
       var raw = cache.get(k); done.push(k); if (!raw) return;
       var b = JSON.parse(raw), rows = usageBucketRows_(k, b); if (!rows.length) return;
-      var m = k.slice(4, 8) + "_" + k.slice(8, 10); (byMonth[m] = byMonth[m] || []).push.apply(byMonth[m], rows);
+      var m = k.slice(4, 8) + "_" + k.slice(6, 8);
+      m = k.slice(4, 8) + "_" + k.slice(8, 10);
+      rows.forEach(function(r) {
+        var dayKey = String(r[0]).slice(0, 10) + " 12";
+        var act = String(r[1]);
+        var dMap = byMonthDayAct[m] || (byMonthDayAct[m] = {});
+        var ak = dayKey + "|" + act;
+        if (!dMap[ak]) {
+          dMap[ak] = [dayKey, act, r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10]];
+        } else {
+          var prev = dMap[ak];
+          var totN = (prev[2] || 0) + (r[2] || 0);
+          prev[4] = totN ? Math.round(((prev[4] || 0) * (prev[2] || 0) + (r[4] || 0) * (r[2] || 0)) / totN) : 0;
+          prev[5] = Math.max(prev[5] || 0, r[5] || 0);
+          prev[7] = totN ? Math.round(((prev[7] || 0) * (prev[2] || 0) + (r[7] || 0) * (r[2] || 0)) / totN) : 0;
+          prev[8] = Math.max(prev[8] || 0, r[8] || 0);
+          prev[2] = totN;
+          prev[3] = (prev[3] || 0) + (r[3] || 0);
+          prev[6] = (prev[6] || 0) + (r[6] || 0);
+          prev[9] = (prev[9] || 0) + (r[9] || 0);
+        }
+      });
     });
-    Object.keys(byMonth).forEach(function(m) { auditAppendRows_("Usage_" + m, USAGE_HEADERS, byMonth[m]); written += byMonth[m].length; });
+    Object.keys(byMonthDayAct).forEach(function(m) {
+      var sh = getOrCreateSheet("Usage_" + m, USAGE_HEADERS);
+      var existing = {};
+      if (sh.getLastRow() > 1) {
+        var curVals = sh.getRange(2, 1, sh.getLastRow() - 1, USAGE_HEADERS.length).getValues();
+        for (var i = 0; i < curVals.length; i++) {
+          var dk = String(curVals[i][0] || "").slice(0, 10) + " 12|" + String(curVals[i][1] || "");
+          existing[dk] = { rowIdx: i + 2, vals: curVals[i] };
+        }
+      }
+      var toAppend = [];
+      Object.keys(byMonthDayAct[m]).forEach(function(ak) {
+        var r = byMonthDayAct[m][ak];
+        if (existing[ak]) {
+          var ex = existing[ak].vals;
+          var totN = (+ex[2] || 0) + (r[2] || 0);
+          var avgMs = totN ? Math.round(((+ex[4] || 0) * (+ex[2] || 0) + (r[4] || 0) * (r[2] || 0)) / totN) : 0;
+          var lwAvg = totN ? Math.round(((+ex[7] || 0) * (+ex[2] || 0) + (r[7] || 0) * (r[2] || 0)) / totN) : 0;
+          var merged = [
+            r[0], r[1], totN, (+ex[3] || 0) + (r[3] || 0), avgMs, Math.max(+ex[5] || 0, r[5] || 0),
+            (+ex[6] || 0) + (r[6] || 0), lwAvg, Math.max(+ex[8] || 0, r[8] || 0), (+ex[9] || 0) + (r[9] || 0), r[10]
+          ];
+          sh.getRange(existing[ak].rowIdx, 1, 1, USAGE_HEADERS.length).setValues([merged]);
+          written++;
+        } else {
+          toAppend.push(r);
+        }
+      });
+      if (toAppend.length) {
+        ensureRows_(sh, sh.getLastRow() + toAppend.length);
+        sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, USAGE_HEADERS.length).setValues(toAppend);
+        written += toAppend.length;
+      }
+    });
     done.forEach(function(k) { cache.remove(k); });
     idx = idx.filter(function(k) { return done.indexOf(k) < 0; });
   } finally { lock.releaseLock(); }
@@ -11197,4 +11487,779 @@ function doGetSchoolFeeComparison(p, cb) {
   } catch (err) {
     return wrap(cb, {status:"error", message:err.toString()});
   }
+}
+
+// =====================================================================
+// ===== V19.72 — मासिक बॅकअप (दर १० तारखेला), Att_Summary, Drive CSV व Backup Viewer =====
+// =====================================================================
+var _monthlyArchMemo = {};
+var ATT_SUMMARY_HEADERS = ["Month", "RegNo", "FullName", "Iyatta", "Tukdi", "WorkingDays", "Absent", "ApprovedLeave", "Present", "Pct", "EffectivePct", "UpdatedAt"];
+var MONTHLY_BACKUP_SHEETS = [
+  { key: "Attendance", label: "गैरहजर हजेरी (Attendance)" },
+  { key: "AttMarks", label: "वर्गनिहाय हजेरी सारांश (AttMarks)" },
+  { key: "AttSummary", label: "मासिक विद्यार्थी गोषवारा (AttSummary)" },
+  { key: "StudentAudit", label: "विद्यार्थी बदल इतिहास (StudentAudit)" },
+  { key: "Log", label: "कृती लॉग (Log)" },
+  { key: "Usage", label: "वापर आकडेवारी (Usage)" },
+  { key: "PerfLog", label: "वेग लॉग (PerfLog)" },
+  { key: "ClientErrors", label: "ॲप त्रुटी लॉग (ClientErrors)" }
+];
+
+function getMonthlyArchiveSS_(year, create) {
+  year = String(year || currentAcYear_()).trim();
+  if (!create && _monthlyArchMemo[year]) return _monthlyArchMemo[year];
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty("MONTHLY_ARCHIVE_SS_ID_" + year);
+  if (id) {
+    try {
+      var opened = SpreadsheetApp.openById(id);
+      _monthlyArchMemo[year] = opened;
+      return opened;
+    } catch (e) {}
+  }
+  if (!create) return null;
+  var ss2 = SpreadsheetApp.create("SGS_Monthly_Archive_" + year);
+  try { DriveApp.getFileById(ss2.getId()).moveTo(getDataFolder_()); } catch (eMv) {}
+  props.setProperty("MONTHLY_ARCHIVE_SS_ID_" + year, ss2.getId());
+  try { props.setProperty("MONTHLY_ARCHIVE_SS_URL_" + year, ss2.getUrl()); } catch (eU) {}
+  _monthlyArchMemo[year] = ss2;
+  return ss2;
+}
+function monthlyArchSS_(year, create) {
+  return getMonthlyArchiveSS_(year, !!create);
+}
+function monthlyArchSheet_(name) {
+  var y = sheetYearOf_(name);
+  if (y) {
+    var mAr = monthlyArchSS_(y, false);
+    if (mAr) {
+      var shM = mAr.getSheetByName(name);
+      if (shM) return shM;
+    }
+  }
+  return archiveSheet_(name);
+}
+function getMonthlyArchiveFolder_(create) {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty("MONTHLY_ARCHIVE_FOLDER_ID");
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  if (!create) return null;
+  var parent = getDataFolder_();
+  var it = parent.getFoldersByName("SGS_Archive_Logs");
+  var f = it.hasNext() ? it.next() : parent.createFolder("SGS_Archive_Logs");
+  props.setProperty("MONTHLY_ARCHIVE_FOLDER_ID", f.getId());
+  return f;
+}
+function readAttSummaryForStudentYear_(year, regNo) {
+  var out = {};
+  try {
+    var rg = String(regNo || "").trim().toLowerCase();
+    if (!rg) return out;
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName("Att_Summary_" + year) || monthlyArchSheet_("Att_Summary_" + year);
+    if (!sh || sh.getLastRow() < 2) return out;
+    var rows = readRowsAt_(sh, findRowsByValue_(sh, 2, rg), ATT_SUMMARY_HEADERS.length);
+    rows.forEach(function(r) {
+      var mo = String(r[0] || "").trim();
+      if (!mo) return;
+      out[mo] = {
+        workingDays: parseInt(r[5], 10) || 0,
+        absent: parseInt(r[6], 10) || 0,
+        approvedLeave: parseInt(r[7], 10) || 0,
+        present: parseInt(r[8], 10) || 0
+      };
+    });
+  } catch (e) {}
+  return out;
+}
+
+function getMonthlyArchiveConfigObj_() {
+  var def = {
+    auto10thEnabled: false,
+    archiveAttendance: true,
+    archiveAudit: true,
+    csvAgeMonths: 6,
+    autoTrim: true,
+    pruneTempDays: 30
+  };
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty("MONTHLY_ARCHIVE_CFG");
+    if (raw) {
+      var p = JSON.parse(raw);
+      if (p && typeof p === "object") {
+        def.auto10thEnabled = !!p.auto10thEnabled;
+        if (typeof p.archiveAttendance === "boolean") def.archiveAttendance = p.archiveAttendance;
+        if (typeof p.archiveAudit === "boolean") def.archiveAudit = p.archiveAudit;
+        if (p.csvAgeMonths !== undefined) def.csvAgeMonths = Math.max(1, Math.min(36, parseInt(p.csvAgeMonths, 10) || 6));
+        if (typeof p.autoTrim === "boolean") def.autoTrim = p.autoTrim;
+        if (p.pruneTempDays !== undefined) def.pruneTempDays = Math.max(7, Math.min(180, parseInt(p.pruneTempDays, 10) || 30));
+      }
+    }
+  } catch (e) {}
+  return def;
+}
+function hasMonthly10thTrigger_() {
+  try {
+    return ScriptApp.getProjectTriggers().some(function(t) { return t.getHandlerFunction() === "monthly10thMaintenance"; });
+  } catch (e) { return false; }
+}
+function setupMonthly10thTrigger_(enable) {
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (t.getHandlerFunction() === "monthly10thMaintenance") ScriptApp.deleteTrigger(t);
+  });
+  if (enable) {
+    ScriptApp.newTrigger("monthly10thMaintenance").timeBased().onMonthDay(10).atHour(3).create();
+  }
+}
+
+function monthKeyShift_(ymDash, deltaMonths) {
+  var m = /^(\d{4})-(\d{2})$/.exec(String(ymDash || "").trim());
+  if (!m) return "";
+  var y = parseInt(m[1], 10), mo = parseInt(m[2], 10) - 1 + deltaMonths;
+  var d = new Date(y, mo, 1);
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+}
+function defaultMonthlyArchiveCutoff_(includePrevMonth) {
+  var today = todayStr(); // yyyy-MM-dd (IST)
+  var curMonth = today.slice(0, 7);
+  var day = parseInt(today.slice(8, 10), 10) || 1;
+  // १० तारखेनंतर किंवा मॅन्युअल IncludePrev वर मागचा बंद महिना (<= curMonth - 1); अन्यथा <= curMonth - 2
+  return (includePrevMonth || day >= 10) ? monthKeyShift_(curMonth, -1) : monthKeyShift_(curMonth, -2);
+}
+
+function buildAndSaveMonthlyAttSummary_(monthDash) {
+  try {
+    var monthKey = monthDash.replace("-", "_");
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var attSh = ss.getSheetByName("Attendance_" + monthKey);
+    var marksSh = ss.getSheetByName("AttMarks_" + monthKey);
+    if (!attSh && !marksSh) return { built: 0, year: "" };
+
+    var acY = acYearOfDate_(monthDash + "-15");
+    var roster = getRosterCached_("", "", false).data;
+    var workByDiv = {};
+    if (marksSh && marksSh.getLastRow() > 1) {
+      marksSh.getRange(2, 1, marksSh.getLastRow() - 1, 3).getValues().forEach(function(r) {
+        var dt = fmt(r[0]);
+        if (!dt || dt.slice(0, 7) !== monthDash) return;
+        var dv = String(r[1] || "").trim() + "|" + String(r[2] || "").trim();
+        (workByDiv[dv] = workByDiv[dv] || {})[dt] = true;
+      });
+    }
+    var absByReg = {}, absReasonByReg = {};
+    if (attSh && attSh.getLastRow() > 1) {
+      attSh.getRange(2, 1, attSh.getLastRow() - 1, 9).getValues().forEach(function(r) {
+        var dt = fmt(r[1]);
+        if (!dt || dt.slice(0, 7) !== monthDash) return;
+        var dv = String(r[2] || "").trim() + "|" + String(r[3] || "").trim();
+        (workByDiv[dv] = workByDiv[dv] || {})[dt] = true;
+        var rg = String(r[4] || "").trim().toLowerCase();
+        if (!rg) return;
+        (absByReg[rg] = absByReg[rg] || {})[dt] = true;
+        (absReasonByReg[rg] = absReasonByReg[rg] || {})[dt] = String(r[7] || "").trim();
+      });
+    }
+    var ts = istTimestamp_();
+    var sumRows = [];
+    roster.forEach(function(st) {
+      var dv = String(st.iyatta || "").trim() + "|" + String(st.tukdi || "").trim();
+      var days = Object.keys(workByDiv[dv] || {});
+      if (!days.length) return;
+      var rg = String(st.regNo || "").trim().toLowerCase();
+      var absMap = absByReg[rg] || {}, rsnMap = absReasonByReg[rg] || {};
+      var absCnt = 0, apvCnt = 0;
+      days.forEach(function(d) {
+        if (absMap[d]) {
+          absCnt++;
+          if (isApprovedLeaveReason_(rsnMap[d])) apvCnt++;
+        }
+      });
+      var wd = days.length, pres = Math.max(0, wd - absCnt);
+      var pct = wd ? Math.round(pres * 1000 / wd) / 10 : 0;
+      var effPct = wd ? Math.round((pres + apvCnt) * 1000 / wd) / 10 : 0;
+      sumRows.push([monthDash, st.regNo, st.fullName || "", st.iyatta || "", st.tukdi || "", wd, absCnt, apvCnt, pres, pct, effPct, ts]);
+    });
+    if (!sumRows.length) return { built: 0, year: acY };
+
+    var sumSh = getOrCreateSheet("Att_Summary_" + acY, ATT_SUMMARY_HEADERS);
+    if (sumSh.getLastRow() > 1) {
+      var oldVals = sumSh.getRange(2, 1, sumSh.getLastRow() - 1, ATT_SUMMARY_HEADERS.length).getValues();
+      var kept = oldVals.filter(function(r) { return String(r[0] || "").trim() !== monthDash; });
+      if (kept.length !== oldVals.length) {
+        sumSh.getRange(2, 1, oldVals.length, ATT_SUMMARY_HEADERS.length).clearContent();
+        if (kept.length) sumSh.getRange(2, 1, kept.length, ATT_SUMMARY_HEADERS.length).setValues(kept);
+      }
+    }
+    var writeRow = sumSh.getLastRow() + 1;
+    // जर clearContent नंतर lastRow जुनीच असेल तर प्रत्यक्षात रिकाम्या नसलेल्या ओळी नंतर लिहा
+    if (sumSh.getLastRow() > 1) {
+      var colA = sumSh.getRange(2, 1, sumSh.getLastRow() - 1, 1).getValues();
+      var nonEmpty = 0;
+      for (var k = 0; k < colA.length; k++) { if (String(colA[k][0] || "").trim()) nonEmpty = k + 1; }
+      writeRow = nonEmpty + 2;
+    }
+    ensureRows_(sumSh, writeRow + sumRows.length - 1);
+    sumSh.getRange(writeRow, 1, sumRows.length, ATT_SUMMARY_HEADERS.length).setValues(sumRows);
+    return { built: sumRows.length, year: acY };
+  } catch (e) {
+    return { built: 0, year: "", error: e.toString() };
+  }
+}
+
+function moveSheetToBookVerified_(srcSS, sh, destSS, destName) {
+  var name = destName || sh.getName();
+  var srcRows = sh.getLastRow();
+  var target = destSS.getSheetByName(name);
+  if (target && target.getLastRow() !== srcRows) {
+    destSS.deleteSheet(target);
+    target = null;
+  }
+  if (!target) {
+    var cp = sh.copyTo(destSS);
+    cp.setName(name);
+    if (cp.getLastRow() !== srcRows) {
+      destSS.deleteSheet(cp);
+      return { ok: false, freed: 0 };
+    }
+  }
+  try { var def = destSS.getSheetByName("Sheet1"); if (def && destSS.getSheets().length > 1) destSS.deleteSheet(def); } catch (eD) {}
+  var freed = sh.getMaxRows() * sh.getMaxColumns();
+  srcSS.deleteSheet(sh);
+  return { ok: true, freed: freed };
+}
+
+function sheetRowsToCsvText_(sh) {
+  var lr = sh.getLastRow(), lc = sh.getLastColumn();
+  if (lr < 1 || lc < 1) return "";
+  var vals = sh.getRange(1, 1, lr, lc).getValues();
+  return "\uFEFF" + vals.map(function(row) {
+    return row.map(function(c) {
+      var s = (c instanceof Date) ? Utilities.formatDate(c, "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss") : String(c === null || c === undefined ? "" : c);
+      if (/[",\n\r]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+      return s;
+    }).join(",");
+  }).join("\n");
+}
+
+function exportSheetToDriveCsvAndDelete_(bookSS, sh, folder, csvFileName) {
+  var lr = sh.getLastRow();
+  if (lr < 1) return { ok: false, freed: 0 };
+  var csvText = sheetRowsToCsvText_(sh);
+  if (!csvText) return { ok: false, freed: 0 };
+  var oldIt = folder.getFilesByName(csvFileName);
+  while (oldIt.hasNext()) oldIt.next().setTrashed(true);
+  var file = folder.createFile(csvFileName, csvText, MimeType.CSV);
+  if (!file || file.getSize() <= 0) return { ok: false, freed: 0 };
+  var freed = sh.getMaxRows() * sh.getMaxColumns();
+  if (bookSS.getSheets().length > 1) {
+    bookSS.deleteSheet(sh);
+  }
+  return { ok: true, freed: freed, fileName: csvFileName, rows: Math.max(0, lr - 1) };
+}
+
+function shrinkAllSheetsInternal_(ss) {
+  var saved = 0, trimmedNames = [];
+  ss.getSheets().forEach(function(sh) {
+    try {
+      if (sh.isSheetHidden()) return;
+      var t = shrinkTarget_(sh), before = sh.getMaxRows() * sh.getMaxColumns();
+      if (sh.getMaxColumns() > t.cols) sh.deleteColumns(t.cols + 1, sh.getMaxColumns() - t.cols);
+      if (sh.getMaxRows() > t.rows) sh.deleteRows(t.rows + 1, sh.getMaxRows() - t.rows);
+      var gain = before - sh.getMaxRows() * sh.getMaxColumns();
+      if (gain > 0) { saved += gain; trimmedNames.push(sh.getName()); }
+    } catch (e) {}
+  });
+  return { saved: saved, sheets: trimmedNames };
+}
+
+function parseStampPrefixYmd_(name) {
+  var m = /_(\d{4})(\d{2})(\d{2})_/.exec(String(name || ""));
+  return m ? (m[1] + "-" + m[2] + "-" + m[3]) : "";
+}
+
+function pruneTempBackupTabsAndDrive_(keepDays) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var cutoffDay = retCutoffDay_(keepDays || 30);
+  var removedTabs = 0, trashedDrive = 0;
+  try {
+    var bk = getDeletedBackupSS_();
+    ss.getSheets().forEach(function(sh) {
+      var nm = sh.getName();
+      if (!/^(Students_BeforeAcYearSync_|Students_BeforePromo_|Students_BeforeBulk_|DailyAttendance_OLD_|Log_OLD_)/.test(nm)) return;
+      var dt = parseStampPrefixYmd_(nm);
+      if (dt && dt < cutoffDay) {
+        var mv = moveSheetToBookVerified_(ss, sh, bk, nm);
+        if (mv.ok) removedTabs++;
+      }
+    });
+  } catch (e1) {}
+  try {
+    var folder = getDataFolder_();
+    var it = folder.getFiles();
+    while (it.hasNext()) {
+      var f = it.next();
+      var fn = f.getName();
+      if (fn.indexOf("_BACKUP_") === -1) continue;
+      var dt2 = parseStampPrefixYmd_(fn);
+      if (dt2 && dt2 < cutoffDay) {
+        f.setTrashed(true);
+        trashedDrive++;
+      }
+    }
+  } catch (e2) {}
+  return { removedTabs: removedTabs, trashedDrive: trashedDrive };
+}
+
+function archiveAuditRowsBeforeCutoff_(ss, cutoffMonthDash, dryRun) {
+  var sh = ss.getSheetByName("Student_Audit");
+  if (!sh || sh.getLastRow() < 2) return { months: [], totalRows: 0, remainingRows: 0 };
+  var last = sh.getLastRow();
+  var rows = sh.getRange(2, 1, last - 1, AUDIT_HEADERS.length).getValues();
+  var byMonth = {}, keepRows = [], movedCount = 0;
+  rows.forEach(function(r) {
+    var dIso = dsParseDay_(r[0]) || fmt(r[0]);
+    var ym = (dIso && dIso.length >= 7) ? dIso.slice(0, 7) : "";
+    if (ym && ym <= cutoffMonthDash) {
+      (byMonth[ym] = byMonth[ym] || []).push(r);
+      movedCount++;
+    } else {
+      keepRows.push(r);
+    }
+  });
+  if (dryRun || !movedCount) {
+    return { months: Object.keys(byMonth).sort(), totalRows: movedCount, remainingRows: keepRows.length };
+  }
+  var okMonths = [];
+  Object.keys(byMonth).sort().forEach(function(ym) {
+    var acY = acYearOfDate_(ym + "-15");
+    var destSS = getMonthlyArchiveSS_(acY, true);
+    var tabName = "StudentAudit_" + ym.replace("-", "_");
+    var destSh = destSS.getSheetByName(tabName);
+    if (!destSh) {
+      destSh = destSS.insertSheet(tabName);
+      trimNewSheet_(destSh, AUDIT_HEADERS.length);
+      destSh.getRange(1, 1, 1, AUDIT_HEADERS.length).setValues([AUDIT_HEADERS]);
+      try { destSh.setFrozenRows(1); } catch (eF) {}
+    }
+    var batch = byMonth[ym];
+    var beforeRows = destSh.getLastRow();
+    ensureRows_(destSh, beforeRows + batch.length);
+    destSh.getRange(beforeRows + 1, 1, batch.length, AUDIT_HEADERS.length).setValues(batch);
+    if (destSh.getLastRow() >= beforeRows + batch.length) okMonths.push(ym);
+  });
+  if (okMonths.length === Object.keys(byMonth).length) {
+    sh.getRange(2, 1, last - 1, AUDIT_HEADERS.length).clearContent();
+    if (keepRows.length) {
+      sh.getRange(2, 1, keepRows.length, AUDIT_HEADERS.length).setValues(keepRows);
+    }
+    var targetMax = Math.max(keepRows.length + 50, GRID_MIN_ROWS);
+    if (sh.getMaxRows() > targetMax) {
+      try { sh.deleteRows(targetMax + 1, sh.getMaxRows() - targetMax); } catch (eDel) {}
+    }
+  }
+  return { months: okMonths, totalRows: movedCount, remainingRows: keepRows.length };
+}
+
+function runMonthlySheetArchive_(opts) {
+  opts = opts || {};
+  var cfg = getMonthlyArchiveConfigObj_();
+  var dryRun = !!opts.dryRun;
+  var includePrev = !!opts.includePrevMonth;
+  var cutoffDash = (opts.cutoffMonth && /^\d{4}-\d{2}$/.test(opts.cutoffMonth))
+    ? opts.cutoffMonth
+    : defaultMonthlyArchiveCutoff_(includePrev);
+  var cutoffKey = cutoffDash.replace("-", "_");
+  var csvCutoffDash = monthKeyShift_(todayStr().slice(0, 7), -(cfg.csvAgeMonths || 6));
+  var csvCutoffKey = csvCutoffDash ? csvCutoffDash.replace("-", "_") : "";
+
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  if (!dryRun) { lockWaitTimed_(lock, 30000); locked = true; }
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var movedSheets = [], failedSheets = [], summariesBuilt = [], csvConverted = [];
+    var freedCells = 0, auditRes = { months: [], totalRows: 0, remainingRows: 0 }, trimmed = { saved: 0, sheets: [] }, pruned = { removedTabs: 0, trashedDrive: 0 };
+    var archiveUrls = {};
+
+    // १) Log_YYYY_MM, Usage_YYYY_MM, Attendance_YYYY_MM, AttMarks_YYYY_MM हलवण्याची यादी
+    var candidates = [];
+    ss.getSheets().forEach(function(sh) {
+      var n = sh.getName(), m;
+      if ((m = /^(Log|Usage)_(\d{4})_(\d{2})$/.exec(n))) {
+        if ((m[2] + "_" + m[3]) <= cutoffKey) candidates.push({ sh: sh, type: m[1], ym: m[2] + "-" + m[3], key: m[2] + "_" + m[3] });
+      } else if (cfg.archiveAttendance && (m = /^(Attendance|AttMarks)_(\d{4})_(\d{2})$/.exec(n))) {
+        if ((m[2] + "_" + m[3]) <= cutoffKey) candidates.push({ sh: sh, type: m[1], ym: m[2] + "-" + m[3], key: m[2] + "_" + m[3] });
+      }
+    });
+
+    // Attendance किंवा AttMarks हलवण्यापूर्वी Att_Summary_<Year> बनवा
+    if (cfg.archiveAttendance) {
+      var attMonthsDone = {};
+      candidates.forEach(function(c) {
+        if (c.type !== "Attendance" && c.type !== "AttMarks") return;
+        if (attMonthsDone[c.ym]) return;
+        attMonthsDone[c.ym] = true;
+        if (dryRun) {
+          summariesBuilt.push({ month: c.ym, built: -1 });
+        } else {
+          var sr = buildAndSaveMonthlyAttSummary_(c.ym);
+          if (sr.built > 0) summariesBuilt.push({ month: c.ym, built: sr.built, year: sr.year });
+        }
+      });
+    }
+
+    if (dryRun) {
+      candidates.forEach(function(c) {
+        movedSheets.push(c.sh.getName());
+        freedCells += c.sh.getMaxRows() * c.sh.getMaxColumns();
+      });
+    } else {
+      candidates.forEach(function(c) {
+        var acY = acYearOfDate_(c.ym + "-15");
+        var destSS = getMonthlyArchiveSS_(acY, true);
+        try { archiveUrls[acY] = destSS.getUrl(); } catch (eU) {}
+        var mv = moveSheetToBookVerified_(ss, c.sh, destSS, c.sh.getName());
+        if (mv.ok) {
+          movedSheets.push(c.sh.getName());
+          freedCells += mv.freed;
+        } else {
+          failedSheets.push(c.sh.getName());
+        }
+      });
+    }
+
+    // २) Student_Audit (मागील महिन्यांच्या ओळी)
+    if (cfg.archiveAudit) {
+      auditRes = archiveAuditRowsBeforeCutoff_(ss, cutoffDash, dryRun);
+    }
+
+    // ३) > csvAgeMonths (उदा. ६ महिने) जुने Log / Usage / StudentAudit / PerfLog / ClientErrors → Drive CSV (० Sheet Cells)
+    if (csvCutoffKey) {
+      var driveFolder = dryRun ? null : getMonthlyArchiveFolder_(true);
+      var booksToScan = [ss];
+      var props = PropertiesService.getScriptProperties(), allP = props.getProperties();
+      Object.keys(allP).forEach(function(pk) {
+        if (pk.indexOf("MONTHLY_ARCHIVE_SS_ID_") === 0) {
+          try { booksToScan.push(SpreadsheetApp.openById(allP[pk])); } catch (eBk) {}
+        }
+      });
+      booksToScan.forEach(function(bk) {
+        bk.getSheets().forEach(function(sh) {
+          var n = sh.getName(), m;
+          if ((m = /^(Log|Usage|StudentAudit|PerfLog|ClientErrors)_(\d{4})_(\d{2})$/.exec(n))) {
+            var k = m[2] + "_" + m[3];
+            if (k <= csvCutoffKey) {
+              var csvName = n + ".csv";
+              if (dryRun) {
+                csvConverted.push(csvName);
+                freedCells += sh.getMaxRows() * sh.getMaxColumns();
+              } else {
+                var cv = exportSheetToDriveCsvAndDelete_(bk, sh, driveFolder, csvName);
+                if (cv.ok) {
+                  csvConverted.push(csvName);
+                  if (bk.getId() === ss.getId()) freedCells += cv.freed;
+                }
+              }
+            }
+          }
+        });
+      });
+    }
+
+    // ४) Auto-Trim रिकाम्या Cells व जुन्या तात्पुरत्या बॅकअपची स्वच्छता
+    if (!dryRun && cfg.autoTrim) {
+      trimmed = shrinkAllSheetsInternal_(ss);
+      freedCells += trimmed.saved;
+    }
+    if (!dryRun) {
+      pruned = pruneTempBackupTabsAndDrive_(cfg.pruneTempDays || 30);
+      attBump_();
+      try { CacheService.getScriptCache().remove("sheetcap_v1"); } catch (eC) {}
+    }
+
+    var report = {
+      status: "ok",
+      dryRun: dryRun,
+      ranAt: istTimestamp_(),
+      cutoffMonth: cutoffDash,
+      csvCutoffMonth: csvCutoffDash,
+      movedCount: movedSheets.length,
+      movedSheets: movedSheets,
+      failedSheets: failedSheets,
+      summariesBuilt: summariesBuilt,
+      auditRowsMoved: auditRes.totalRows,
+      auditMonths: auditRes.months,
+      auditRemaining: auditRes.remainingRows,
+      csvConvertedCount: csvConverted.length,
+      csvConverted: csvConverted,
+      trimmedCells: trimmed.saved,
+      trimmedSheets: trimmed.sheets.length,
+      prunedTempTabs: pruned.removedTabs,
+      prunedDriveBackups: pruned.trashedDrive,
+      freedCells: freedCells,
+      archiveUrls: archiveUrls
+    };
+    if (!dryRun) {
+      try { PropertiesService.getScriptProperties().setProperty("LAST_MONTHLY_ARCHIVE", JSON.stringify(report)); } catch (ePr) {}
+      logAudit(opts.user || "system", opts.role || "trigger", "monthlyArchive", "moved=" + movedSheets.length + ", audit=" + auditRes.totalRows + ", csv=" + csvConverted.length + ", freed=" + freedCells);
+    }
+    return report;
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+}
+
+function monthly10thMaintenance() {
+  var cfg = getMonthlyArchiveConfigObj_();
+  if (!cfg.auto10thEnabled) return { skipped: true };
+  return runMonthlySheetArchive_({ dryRun: false, includePrevMonth: true, user: "trigger10th", role: "system" });
+}
+
+function listAvailableMonthlyBackups_() {
+  var byMonth = {}, archiveFiles = [], props = PropertiesService.getScriptProperties(), allP = props.getProperties();
+  function addEntry(ym, sheetType, source, label) {
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    if (!byMonth[ym]) byMonth[ym] = { month: ym, types: {}, sourceLabels: {} };
+    byMonth[ym].types[sheetType] = source;
+    byMonth[ym].sourceLabels[sheetType] = label;
+  }
+  function scanBook(ss, sourceTag, label) {
+    ss.getSheets().forEach(function(sh) {
+      var n = sh.getName(), m;
+      if ((m = /^(Attendance|AttMarks|Log|Usage|StudentAudit|PerfLog|ClientErrors)_(\d{4})_(\d{2})$/.exec(n))) {
+        addEntry(m[2] + "-" + m[3], m[1], sourceTag, label);
+      }
+    });
+  }
+  var mainSS = SpreadsheetApp.getActiveSpreadsheet();
+  scanBook(mainSS, "main", "मुख्य Sheet");
+  if (mainSS.getSheetByName("Student_Audit")) {
+    addEntry(todayStr().slice(0, 7), "StudentAudit", "main", "मुख्य Student_Audit");
+  }
+  mainSS.getSheets().forEach(function(sh) {
+    if (sh.getName().indexOf("Att_Summary_") === 0 && sh.getLastRow() > 1) {
+      var vals = sh.getRange(2, 1, Math.min(sh.getLastRow() - 1, 2000), 1).getValues();
+      var seenS = {};
+      vals.forEach(function(r) { var ym = String(r[0] || "").trim(); if (ym && !seenS[ym]) { seenS[ym] = 1; addEntry(ym, "AttSummary", "main", sh.getName()); } });
+    }
+  });
+  Object.keys(allP).forEach(function(pk) {
+    if (pk.indexOf("MONTHLY_ARCHIVE_SS_ID_") === 0) {
+      var yr = pk.slice(22);
+      try {
+        var b = SpreadsheetApp.openById(allP[pk]);
+        scanBook(b, "monthly_archive", "Monthly Archive (" + yr + ")");
+        archiveFiles.push({ year: yr, kind: "monthly", url: allP["MONTHLY_ARCHIVE_SS_URL_" + yr] || b.getUrl(), name: b.getName() });
+      } catch (e1) {}
+    } else if (pk.indexOf("ARCHIVE_ID_") === 0) {
+      var yr2 = pk.slice(11);
+      try {
+        var b2 = SpreadsheetApp.openById(allP[pk]);
+        scanBook(b2, "year_archive", "Year Archive (" + yr2 + ")");
+      } catch (e2) {}
+    }
+  });
+  try {
+    var folder = getMonthlyArchiveFolder_(false);
+    if (folder) {
+      var it = folder.getFiles();
+      while (it.hasNext()) {
+        var f = it.next(), fn = f.getName();
+        var mc = /^(Attendance|AttMarks|Log|Usage|StudentAudit|PerfLog|ClientErrors)_(\d{4})_(\d{2})\.csv$/i.exec(fn);
+        if (mc) {
+          addEntry(mc[2] + "-" + mc[3], mc[1], "drive_csv", "Drive CSV (" + fn + ")");
+        }
+      }
+    }
+  } catch (e3) {}
+  var months = Object.keys(byMonth).sort().reverse().map(function(ym) {
+    return {
+      month: ym,
+      types: Object.keys(byMonth[ym].types).sort(),
+      sources: byMonth[ym].types,
+      labels: byMonth[ym].sourceLabels
+    };
+  });
+  return { months: months, archiveFiles: archiveFiles };
+}
+
+function doGetMonthlyArchiveConfig(p, cb) {
+  try {
+    var e = authSuperMaster_(p, "मासिक बॅकअप व ऑप्टिमायझेशन");
+    if (e) return wrap(cb, {status: "error", code: "forbidden", message: e});
+    var cfg = getMonthlyArchiveConfigObj_();
+    var lastRun = null;
+    try { lastRun = JSON.parse(PropertiesService.getScriptProperties().getProperty("LAST_MONTHLY_ARCHIVE") || "null"); } catch (eL) {}
+    var avail = listAvailableMonthlyBackups_();
+    var preview = runMonthlySheetArchive_({ dryRun: true, includePrevMonth: true });
+    return wrap(cb, {
+      status: "ok",
+      config: cfg,
+      triggerInstalled: hasMonthly10thTrigger_(),
+      lastRun: lastRun,
+      availableMonths: avail.months,
+      archiveFiles: avail.archiveFiles,
+      sheetTypes: MONTHLY_BACKUP_SHEETS,
+      preview: preview
+    });
+  } catch (err) {
+    return wrap(cb, {status: "error", message: err.toString()});
+  }
+}
+
+function doGetMonthlyBackupData(p, cb) {
+  try {
+    var e = authSuperMaster_(p, "मासिक बॅकअप पाहणे");
+    if (e) return wrap(cb, {status: "error", code: "forbidden", message: e});
+    var month = String(p.month || "").trim();
+    var sheetType = String(p.sheetType || "Log").trim();
+    var search = String(p.search || "").trim().toLowerCase();
+    var limit = Math.max(20, Math.min(1000, parseInt(p.limit, 10) || 250));
+    if (!/^\d{4}-\d{2}$/.test(month)) return wrap(cb, {status: "error", message: "महिना YYYY-MM स्वरूपात हवा."});
+    var ymKey = month.replace("-", "_");
+    var acY = acYearOfDate_(month + "-15");
+    var headers = [], rawRows = [], source = "", sourceLabel = "";
+
+    function readFromSheet(sh, srcTag, lbl) {
+      if (!sh || sh.getLastRow() < 1) return false;
+      var lr = sh.getLastRow(), lc = sh.getLastColumn();
+      var vals = sh.getRange(1, 1, lr, lc).getValues();
+      headers = (vals[0] || []).map(function(x) { return String(x || ""); });
+      rawRows = vals.slice(1).map(function(r) {
+        return r.map(function(c) {
+          if (c instanceof Date) return Utilities.formatDate(c, "Asia/Kolkata", "yyyy-MM-dd HH:mm");
+          return String(c === null || c === undefined ? "" : c);
+        });
+      });
+      source = srcTag;
+      sourceLabel = lbl;
+      return true;
+    }
+
+    if (sheetType === "AttSummary") {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      var sumSh = ss.getSheetByName("Att_Summary_" + acY) || monthlyArchSheet_("Att_Summary_" + acY);
+      if (readFromSheet(sumSh, "main", "Att_Summary_" + acY)) {
+        rawRows = rawRows.filter(function(r) { return String(r[0] || "").trim() === month; });
+      }
+    } else {
+      var tabName = sheetType + "_" + ymKey;
+      var ssMain = SpreadsheetApp.getActiveSpreadsheet();
+      var found = readFromSheet(ssMain.getSheetByName(tabName), "main", "मुख्य Sheet (" + tabName + ")");
+      if (!found && sheetType === "StudentAudit") {
+        var saSh = ssMain.getSheetByName("Student_Audit");
+        if (readFromSheet(saSh, "main", "मुख्य Student_Audit (" + month + ")")) {
+          rawRows = rawRows.filter(function(r) {
+            var d = dsParseDay_(r[0]) || fmt(r[0]) || String(r[0] || "");
+            return d.slice(0, 7) === month;
+          });
+        }
+      }
+      if (!found) {
+        var mAr = monthlyArchSS_(acY, false);
+        if (mAr) found = readFromSheet(mAr.getSheetByName(tabName), "monthly_archive", "Monthly Archive (" + acY + " • " + tabName + ")");
+      }
+      if (!found) {
+        var yAr = archiveSS_(acY);
+        if (yAr) found = readFromSheet(yAr.getSheetByName(tabName), "year_archive", "Year Archive (" + acY + " • " + tabName + ")");
+      }
+      if (!found) {
+        var folder = getMonthlyArchiveFolder_(false);
+        if (folder) {
+          var csvIt = folder.getFilesByName(tabName + ".csv");
+          if (csvIt.hasNext()) {
+            var csvTxt = csvIt.next().getBlob().getDataAsString("UTF-8").replace(/^\uFEFF/, "");
+            var parsed = Utilities.parseCsv(csvTxt);
+            if (parsed && parsed.length) {
+              headers = parsed[0] || [];
+              rawRows = parsed.slice(1);
+              source = "drive_csv";
+              sourceLabel = "Drive CSV (" + tabName + ".csv)";
+              found = true;
+            }
+          }
+        }
+      }
+    }
+
+    var totalRows = rawRows.length;
+    var filtered = search ? rawRows.filter(function(r) {
+      for (var i = 0; i < r.length; i++) {
+        if (String(r[i] || "").toLowerCase().indexOf(search) !== -1) return true;
+      }
+      return false;
+    }) : rawRows;
+    var sliced = filtered.slice(-limit).reverse();
+    return wrap(cb, {
+      status: "ok",
+      month: month,
+      sheetType: sheetType,
+      source: source,
+      sourceLabel: sourceLabel,
+      headers: headers,
+      rows: sliced,
+      totalRows: totalRows,
+      filteredRows: filtered.length,
+      truncated: filtered.length > limit
+    });
+  } catch (err) {
+    return wrap(cb, {status: "error", message: err.toString()});
+  }
+}
+
+function doSaveMonthlyArchiveConfig(d) {
+  if (normRole_(d.requesterRole) !== "super") {
+    return {status: "error", code: "forbidden", message: "मासिक बॅकअप सेटिंग्ज बदलण्याचा अधिकार फक्त Super Master ला आहे."};
+  }
+  try {
+    var cur = getMonthlyArchiveConfigObj_();
+    var next = {
+      auto10thEnabled: (d.auto10thEnabled !== undefined) ? (String(d.auto10thEnabled) === "1" || String(d.auto10thEnabled) === "true") : cur.auto10thEnabled,
+      archiveAttendance: (d.archiveAttendance !== undefined) ? (String(d.archiveAttendance) === "1" || String(d.archiveAttendance) === "true") : cur.archiveAttendance,
+      archiveAudit: (d.archiveAudit !== undefined) ? (String(d.archiveAudit) === "1" || String(d.archiveAudit) === "true") : cur.archiveAudit,
+      csvAgeMonths: (d.csvAgeMonths !== undefined) ? Math.max(1, Math.min(36, parseInt(d.csvAgeMonths, 10) || 6)) : cur.csvAgeMonths,
+      autoTrim: (d.autoTrim !== undefined) ? (String(d.autoTrim) === "1" || String(d.autoTrim) === "true") : cur.autoTrim,
+      pruneTempDays: cur.pruneTempDays
+    };
+    PropertiesService.getScriptProperties().setProperty("MONTHLY_ARCHIVE_CFG", JSON.stringify(next));
+    var trigMsg = "";
+    try {
+      setupMonthly10thTrigger_(next.auto10thEnabled);
+      trigMsg = next.auto10thEnabled ? "दर महिन्याच्या १० तारखेला पहाटे ३ वा. Auto-Archive सुरू!" : "Auto-Archive Trigger बंद केले.";
+    } catch (eT) {
+      trigMsg = "सेटिंग जतन झाले; Trigger साठी Editor मधून परवानगी द्या (" + eT.toString() + ")";
+    }
+    logAudit(d.requesterUser || "super", d.requesterRole || "super", "saveMonthlyArchiveConfig", JSON.stringify(next));
+    return { rowIndex: 0, mode: "updated", ref: "monthlyArchiveConfig", extra: { config: next, triggerInstalled: hasMonthly10thTrigger_() }, message: "✅ " + trigMsg };
+  } catch (err) {
+    return {status: "error", message: err.toString()};
+  }
+}
+
+function doRunMonthlyArchiveNow(d) {
+  if (normRole_(d.requesterRole) !== "super") {
+    return {status: "error", code: "forbidden", message: "मासिक Archive चालवण्याचा अधिकार फक्त Super Master ला आहे."};
+  }
+  var dryRun = String(d.dryRun || "0") === "1";
+  if (!dryRun && String(d.confirm || "").trim().toUpperCase() !== "ARCHIVE10") {
+    return {status: "error", message: "खात्रीसाठी ARCHIVE10 टाइप करणे आवश्यक आहे."};
+  }
+  var res = runMonthlySheetArchive_({
+    dryRun: dryRun,
+    includePrevMonth: String(d.includePrevMonth || "1") === "1",
+    cutoffMonth: String(d.cutoffMonth || "").trim(),
+    user: d.requesterUser || "super",
+    role: d.requesterRole || "super"
+  });
+  if (res.status !== "ok") return res;
+  return {
+    rowIndex: 0,
+    mode: dryRun ? "preview" : "updated",
+    count: res.movedCount + res.csvConvertedCount,
+    ref: "monthlyArchive:" + res.cutoffMonth,
+    extra: res,
+    message: dryRun
+      ? ("🔍 पूर्व-तपासणी: " + res.movedCount + " शीट्स, " + res.auditRowsMoved + " Audit ओळी व ~" + res.freedCells + " cells मोकळे होऊ शकतात.")
+      : ("✅ मासिक Archive पूर्ण! " + res.movedCount + " शीट्स, " + res.auditRowsMoved + " Audit ओळी, " + res.csvConvertedCount + " Drive CSV आणि " + res.freedCells + " cells मोकळे केले.")
+  };
 }

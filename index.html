@@ -17,7 +17,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<link rel="stylesheet" href="style.css?v=19.70">
+<link rel="stylesheet" href="style.css?v=19.74">
 
 </head>
 <body class="auth-locked">
@@ -88,18 +88,6 @@
 <!--HELP_NAV_END-->
   <span class="user-chip" id="authUserChip">User</span>
   <button class="logout-btn" onclick="logoutUser()">Logout</button>
-</div>
-
-<!-- GLOBAL QUICK SEARCH (तत्काळ विद्यार्थी शोध) -->
-<div class="gqs-wrap" id="globalQuickSearchWrap">
-  <div class="gqs-bar">
-    <span class="gqs-icon" aria-hidden="true">🔍</span>
-    <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (नाव / Reg No / PEN / ID / मोबाईल)..." oninput="gqsOnInput()" onfocus="gqsOnFocus()">
-    <button type="button" class="gqs-btn" id="gqsClearBtn" onclick="gqsClear()" title="साफ करा" style="display:none">✕</button>
-    <button type="button" class="gqs-btn gqs-mic" id="gqsMicBtn" onclick="gqsStartVoice()" title="मराठी आवाज शोध">🎤</button>
-  </div>
-  <div id="gqsStatus" class="gqs-status" style="display:none"></div>
-  <div id="gqsDropdown" class="gqs-dropdown" style="display:none"></div>
 </div>
 
 <!-- CONFIG BAR -->
@@ -291,16 +279,28 @@
       <div class="dash-hero-text">
         <h1>श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</h1>
         <p class="dash-hero-sub">UDISE - 27031201718 &nbsp;|&nbsp; <span id="dashHeroDate">—</span></p>
-        <div class="dash-hero-pills">
-          <span class="ay-badge" id="acYearBadge" onclick="ayTogglePanel()">📅 शैक्षणिक वर्ष: —</span>
-          <span class="dash-holiday-pill" id="dashHolidayBadge" style="display:none"></span>
-          <button type="button" class="btn btn-gold btn-sm" id="dashAcYearSyncHeroBtn" onclick="ayTogglePanel()" style="display:none">🔄 वर्ष जुळवा</button>
-        </div>
       </div>
+    </div>
+    <div class="dash-hero-pills">
+      <span class="ay-badge" id="acYearBadge" onclick="ayTogglePanel()">📅 शैक्षणिक वर्ष: —</span>
+      <span class="dash-holiday-pill" id="dashHolidayBadge" style="display:none"></span>
+      <button type="button" class="btn btn-gold btn-sm" id="dashAcYearSyncHeroBtn" onclick="ayTogglePanel()" style="display:none">🔄 वर्ष जुळवा</button>
     </div>
     <button type="button" class="dash-hero-refresh" id="dashHeroRefreshBtn" onclick="dashRefreshAll()" title="डॅशबोर्ड रिफ्रेश करा">🔄 रिफ्रेश</button>
   </div>
   <div id="ay_panel" class="ay-panel" style="display:none"></div>
+
+  <!-- GLOBAL QUICK SEARCH (तत्काळ विद्यार्थी शोध) -->
+  <div class="gqs-wrap" id="globalQuickSearchWrap">
+    <div class="gqs-bar">
+      <span class="gqs-icon" aria-hidden="true">🔍</span>
+      <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (नाव / Reg No / PEN / ID / मोबाईल)..." oninput="gqsOnInput()" onfocus="gqsOnFocus()">
+      <button type="button" class="gqs-btn" id="gqsClearBtn" onclick="gqsClear()" title="साफ करा" style="display:none">✕</button>
+      <button type="button" class="gqs-btn gqs-mic" id="gqsMicBtn" onclick="gqsStartVoice()" title="मराठी आवाज शोध">🎤</button>
+    </div>
+    <div id="gqsStatus" class="gqs-status" style="display:none"></div>
+    <div id="gqsDropdown" class="gqs-dropdown" style="display:none"></div>
+  </div>
 
   <!-- 📌 आजची कामे (Daily Action Digest) — Super / Master -->
   <div class="card master-only dash-sec-card digest-card">
@@ -1443,6 +1443,29 @@
 <div id="pg-history" class="page">
   <div class="sec-title" style="margin-bottom:8px">📁 LC/BF/AT History — Records Management</div>
   <div class="card" style="margin-bottom:16px">
+    <div class="card-header"><div>🔍 प्रमाणपत्र क्रमांक / QR वैधता तपासणी (Verify &amp; Void Status)</div></div>
+    <div class="card-body">
+      <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="fg w150">
+          <label>प्रकार (Type)</label>
+          <select id="qr_vType" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;font-size:14px;width:100%">
+            <option value="LC">LC (दाखला)</option>
+            <option value="BF">BF (बोनाफाईड)</option>
+            <option value="AT">AT (उपस्थिती)</option>
+          </select>
+        </div>
+        <div class="fg" style="min-width:210px;flex:1">
+          <label>प्रमाणपत्र क्र. (Serial No.) किंवा स्कॅन केलेला QR कोड / URL</label>
+          <input id="qr_vInput" placeholder="उदा. 105 किंवा संपूर्ण QR URL पेस्ट करा..." onkeydown="if(event.key==='Enter'){event.preventDefault();verifyCertWeb();}">
+        </div>
+        <div class="fg" style="flex:0 0 auto">
+          <button type="button" class="btn btn-blue" onclick="verifyCertWeb()">🔍 पडताळणी करा</button>
+        </div>
+      </div>
+      <div id="qr_vResult"></div>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:16px">
     <div class="card-header"><div>🔎 विद्यार्थ्याचा प्रमाणपत्र इतिहास</div></div>
     <div class="card-body">
       <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
@@ -1459,7 +1482,7 @@
         <table class="hist-table" id="hist_table" style="display:none">
           <thead>
             <tr>
-              <th>Type</th><th>Serial No.</th><th>दिनांक (Date)</th><th>तपशील</th>
+              <th>Type</th><th>Serial No.</th><th>दिनांक (Date)</th><th>तपशील</th><th>स्थिती / कृती</th>
             </tr>
           </thead>
           <tbody id="hist_tbody"></tbody>
@@ -1726,6 +1749,32 @@
   <div class="card" style="margin-top:16px">
     <div class="card-header">
       <div>
+        <h2>🔒 मागील तारखेच्या हजेरी बदलावर संरक्षण (Backdated Attendance Lock)</h2>
+        <p>वर्गशिक्षकांना किती दिवसांपर्यंतची मागील हजेरी बदलता येईल ते ठरवा (Super Master व Master यांना ही मर्यादा लागू नाही)</p>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="frow" style="gap:14px;align-items:flex-end;flex-wrap:wrap">
+        <div class="fg" style="min-width:240px;flex:1">
+          <label>वर्गशिक्षकांसाठी हजेरी संपादन मर्यादा</label>
+          <select id="attLock_days" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;font-size:14px;width:100%">
+            <option value="0">फक्त आजची तारीख (0 दिवस)</option>
+            <option value="1" selected>आज + काल (मागील १ दिवस — डिफॉल्ट)</option>
+            <option value="2">आज + मागील २ दिवस</option>
+            <option value="3">आज + मागील ३ दिवस</option>
+            <option value="7">आज + मागील ७ दिवस</option>
+            <option value="-1">लॉक बंद (सर्व मागील तारखा खुल्या)</option>
+          </select>
+        </div>
+        <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold" onclick="attLockSaveWeb()">💾 मर्यादा जतन करा</button></div>
+      </div>
+      <div id="attLock_status" style="font-size:12.5px;margin-top:8px;color:#cfe0ff"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-header">
+      <div>
         <h2>🗓️ सुट्ट्या व्यवस्थापन (Holidays Sync)</h2>
         <p>येथे जोडलेल्या सुट्ट्या सर्व वर्गशिक्षक हजेरी रक्षकात व मासिक Muster मध्ये आपोआप लागू होतात</p>
       </div>
@@ -1872,6 +1921,7 @@
     <button class="btn btn-gray ar-tabbtn" data-tab="att" onclick="arTab('att')">✅ हजेरी</button>
     <button class="btn btn-gray ar-tabbtn" data-tab="sch" onclick="arTab('sch')">🎓 शिष्यवृत्ती</button>
     <button class="btn btn-gray ar-tabbtn" data-tab="cmp" onclick="arTab('cmp')">📊 तुलना</button>
+    <button class="btn btn-gray ar-tabbtn" data-tab="monthly" onclick="arTab('monthly')">🗓️ मासिक बॅकअप</button>
   </div>
   <div id="ar_anchor"></div>
   <div id="ar_body" class="pm-box"></div>
@@ -2225,8 +2275,18 @@
 <!-- ==================== SUPER ADMIN PAGE (V19.35 — फक्त Super Master) ==================== -->
 <div id="pg-superadmin" class="page">
   <div class="sec-title" style="margin-bottom:10px">🛡️ Super Admin</div>
+  <div class="sa-jump-bar" aria-label="Super Admin विभाग">
+    <button type="button" class="sa-jump-btn sa-jump-highlight" onclick="document.getElementById('sa_monthlyArchiveCard').scrollIntoView({behavior:'smooth',block:'start'})">🗓️ दर १० तारीख Auto-Archive</button>
+    <button type="button" class="sa-jump-btn" onclick="showPage('archive');setTimeout(function(){arTab('monthly');},120)">📂 मासिक बॅकअप Viewer</button>
+    <button type="button" class="sa-jump-btn" onclick="document.getElementById('sa_secCard').scrollIntoView({behavior:'smooth',block:'start'})">🔐 सुरक्षा</button>
+    <button type="button" class="sa-jump-btn" onclick="document.getElementById('sa_diagCard').scrollIntoView({behavior:'smooth',block:'start'})">🩺 हेल्थ</button>
+    <button type="button" class="sa-jump-btn" onclick="document.getElementById('sa_bulkImportCard').scrollIntoView({behavior:'smooth',block:'start'})">📥 बल्क Excel</button>
+    <button type="button" class="sa-jump-btn" onclick="document.getElementById('sa_promoCard').scrollIntoView({behavior:'smooth',block:'start'})">🎓 बढती</button>
+    <button type="button" class="sa-jump-btn" onclick="document.getElementById('sa_yearCard').scrollIntoView({behavior:'smooth',block:'start'})">📅 वर्ष व Archive</button>
+    <button type="button" class="sa-jump-btn" onclick="document.getElementById('sa_szCard').scrollIntoView({behavior:'smooth',block:'start'})">📊 साठवण</button>
+  </div>
 
-  <div class="card" style="margin-bottom:16px;border:2px solid #c02020">
+  <div class="card" id="sa_secCard" style="margin-bottom:16px;border:2px solid #c02020">
     <div class="card-header"><div><h2>🔐 सुरक्षा स्थिती</h2><p>Server-side Login व Token — Role बनावट पाठवून होणारा गैरवापर रोखण्यासाठी</p></div></div>
     <div class="card-body">
       <div id="sa_secInfo" style="font-size:13px">⏳ Load होत आहे...</div>
@@ -2236,7 +2296,7 @@
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px;border:2px solid #2b8a6e">
+  <div class="card" id="sa_diagCard" style="margin-bottom:16px;border:2px solid #2b8a6e">
     <div class="card-header">
       <div><h2>🩺 सिस्टम हेल्थ, कॅशे व सिंक डायग्नोस्टिक्स</h2><p>सर्व्हर Ping वेग, Gzip कॅशे स्थिती, IndexedDB/PWA ऑफलाईन स्टोरेज व सिंक तपासणी</p></div>
       <button type="button" class="btn btn-blue btn-sm" onclick="saLoadDiagnostics()">🔄 हेल्थ तपासा</button>
@@ -2309,7 +2369,7 @@
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px;border:2px solid #e8a020">
+  <div class="card" id="sa_promoCard" style="margin-bottom:16px;border:2px solid #e8a020">
     <div class="card-header">
       <div><h2>🎓 वर्ग-बढती (Promotion) — शैक्षणिक वर्ष संपताना</h2>
         <p>सर्व विद्यार्थ्यांना एकाच वेळी पुढच्या वर्गात हलवा. तुकडी तीच राहते. शैक्षणिक वर्षही बदलते, त्यामुळे नवीन वर्षाची फी ०₹ पासून सुरू होते.</p></div>
@@ -2334,7 +2394,7 @@
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px;border:2px solid #2a7ad0">
+  <div class="card" id="sa_yearCard" style="margin-bottom:16px;border:2px solid #2a7ad0">
     <div class="card-header"><div><h2>📅 शैक्षणिक वर्ष व Archive</h2><p>वर्ष-बदल: नवे वर्ष सुरू करणे, मागील थकबाकी पुढे नेणे आणि जुने वर्ष Archive फाइलमध्ये हलवणे</p></div>
       <button class="btn btn-blue btn-sm" onclick="saLoadYear()">🔄 Refresh</button></div>
     <div class="card-body">
@@ -2359,11 +2419,11 @@
       </div>
       <div id="sa_yrArchivePreview" style="font-size:12.5px;margin-top:8px"></div>
       <div id="sa_yrStatus2" style="font-size:12.5px;margin:8px 0;color:#cfd8e8"></div>
-      <div id="sa_yrArchives" style="font-size:12.5px"></div>
+      <div id="sa_yrArchives" style="font-size:12px"></div>
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px">
+  <div class="card" id="sa_szCard" style="margin-bottom:16px">
     <div class="card-header"><div><h2>📊 कामगिरी व साठवण</h2><p>Google Sheet चा वापर (१ कोटी cells मर्यादेपैकी), विनंत्यांचा वेळ आणि मिटवलेल्या नोंदींचा Backup</p></div>
       <button class="btn btn-blue btn-sm" onclick="saLoadSizes()">🔄 Refresh</button></div>
     <div class="card-body">
@@ -2387,6 +2447,42 @@
         <div class="fg" style="flex:0 0 auto"><button class="btn btn-gold" onclick="saRebuildFees()">🔧 FeesSummary पुन्हा बांधा</button></div>
       </div>
       <div id="sa_feesStatus" style="font-size:12.5px;margin-top:8px;color:#cfd8e8"></div>
+    </div>
+  </div>
+
+  <div class="card" id="sa_monthlyArchiveCard" style="margin-bottom:16px;border:2px solid #2b7a78">
+    <div class="card-header">
+      <div><h2>🗓️ मासिक बॅकअप व शीट ऑप्टिमायझेशन (दर १० तारखेला Auto-Archive)</h2><p>मागील महिन्यांच्या Attendance, AttMarks, Log, Usage व Student_Audit नोंदी बाह्य <b>SGS_Monthly_Archive</b> फाइलमध्ये हलवते, Att_Summary तयार करते आणि जुने लॉग Drive CSV (० Sheet Cells) मध्ये रूपांतरित करते.</p></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-blue btn-sm" onclick="saLoadMonthlyArchive()">🔄 स्थिती पहा</button>
+        <button class="btn btn-gray btn-sm" onclick="showPage('archive');setTimeout(function(){arTab('monthly');},120)">📂 मासिक बॅकअप Viewer</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="sa_maStatus" style="font-size:12.5px;margin-bottom:8px;color:#cfd8e8">⏳ लोड होत आहे...</div>
+      <div id="sa_maPreview" style="font-size:12.5px;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.05)"></div>
+      <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;min-width:250px"><input type="checkbox" id="sa_maAuto10"> दर महिन्याच्या १० तारखेला पहाटे ३ वा. Auto-Archive Trigger</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;min-width:250px"><input type="checkbox" id="sa_maArchAtt" checked> हजेरी (Attendance/AttMarks) + Att_Summary बनवून हलवा</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;min-width:250px"><input type="checkbox" id="sa_maArchAudit" checked> Student_Audit मागील महिने हलवा</label>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;min-width:250px"><input type="checkbox" id="sa_maAutoTrim" checked> रिकामे Rows/Cols Auto-Trim व ३० दि. जुने Temp बॅकअप साफ</label>
+        <div class="fg w180"><label>Drive CSV रूपांतरण (&gt; जुने महिने)</label>
+          <select id="sa_maCsvMonths" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
+            <option value="3">३ महिन्यांपेक्षा जुने Logs</option>
+            <option value="6" selected>६ महिन्यांपेक्षा जुने Logs</option>
+            <option value="12">१२ महिन्यांपेक्षा जुने Logs</option>
+          </select>
+        </div>
+      </div>
+      <div class="frow" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <button class="btn btn-gold" onclick="saSaveMonthlyArchiveCfg()">💾 सेटिंग्ज जतन करा</button>
+        <button class="btn btn-blue" onclick="saRunMonthlyArchive(true)">🔍 पूर्व-तपासणी (Dry Run)</button>
+        <div class="fg w150"><label>खात्री: ARCHIVE10</label><input id="sa_maConfirm" placeholder="ARCHIVE10" maxlength="16"></div>
+        <button class="btn btn-orange" onclick="saRunMonthlyArchive(false)">🚀 आत्ता मासिक Archive चालवा</button>
+      </div>
+      <div id="sa_maLastRun" style="font-size:12px;margin-top:8px;color:#cbd5e1"></div>
+      <div id="sa_maFiles" style="font-size:12px;margin-top:6px"></div>
+      <div id="sa_maReport" style="font-size:12.5px;margin-top:8px;color:#7be08a"></div>
     </div>
   </div>
 
@@ -2635,13 +2731,14 @@
       <div class="fg w150"><label>तारीख</label><input id="tch_attDate" type="date" onchange="tchLoadAttendanceForDate()"></div>
       <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-blue" onclick="tchLoadAttendanceForDate()">📅 यादी उघडा</button></div>
       <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-green" id="tch_attAllPresentBtn" onclick="tchMarkAllPresentAndSave()">✅ सर्व हजर (All Present)</button></div>
-      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold" onclick="tchSaveAttendance()">💾 Save करा</button></div>
+      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold" id="tch_attSaveBtn1" onclick="tchSaveAttendance()">💾 Save करा</button></div>
     </div>
     <div class="frow" style="gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap">
       <div class="fg" style="min-width:190px;flex:1"><input id="tch_attSearch" placeholder="🔍 नाव / Roll नं. / Reg शोधा..." oninput="tchRenderAttendanceFiltered()"></div>
       <button type="button" class="btn btn-blue btn-sm" id="tch_attOnlyAbsentBtn" onclick="tchToggleOnlyAbsent()">फक्त गैरहजर (0)</button>
       <button type="button" class="btn btn-orange btn-sm" id="tch_attCopyPrevBtn" onclick="tchCopyPrevAbsent()">📋 कालचे गैरहजर कॉपी</button>
     </div>
+    <div id="tch_attLockBanner" class="att-lock-banner"></div>
     <div id="tch_attHolidayBanner" style="display:none;font-size:12.5px;margin-bottom:8px;padding:8px 11px;border-radius:8px;background:rgba(212,144,42,.18);border:1px solid #d4902a;color:#ffd27a"></div>
     <div id="tch_attYestHint" style="display:none;font-size:12px;margin-bottom:8px;padding:6px 10px;border-radius:6px;background:rgba(240,180,50,.15);border:1px solid rgba(240,180,50,.4);color:#ffd27a"></div>
     <p style="font-size:12px;opacity:.85;margin-bottom:8px">फक्त <b>अनुपस्थित</b> विद्यार्थ्यांवर ✅ टिक करा — बाकी सर्व आपोआप उपस्थित धरले जातील. सर्व जण हजर असतील तर थेट <b>"✅ सर्व हजर (All Present)"</b> दाबा.</p>
@@ -2652,7 +2749,7 @@
       </table>
     </div>
     <div class="frow" style="gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap">
-      <button type="button" class="btn btn-gold" onclick="tchSaveAttendance()">💾 Attendance Save करा</button>
+      <button type="button" class="btn btn-gold" id="tch_attSaveBtn2" onclick="tchSaveAttendance()">💾 Attendance Save करा</button>
       <span id="tch_attStatus" style="font-size:12.5px;color:#7ef7a0"></span>
       <span id="tch_attSyncBadge" style="display:none;font-size:11.5px;padding:3px 9px;border-radius:12px;background:rgba(50,120,220,.25);color:#9cd0ff;border:1px solid rgba(156,208,255,.35)">⏳ सर्व्हरशी Sync सुरू...</span>
     </div>
@@ -3638,17 +3735,24 @@ function savePhotoData(regNo, photoData, mimeType) {
     if (!regNo) return {status:"error", message:"regNo required"};
     if (!photoData) return {status:"error", message:"photoData required"};
 
-    var folder = DriveApp.getFolderById(PHOTO_FOLDER_ID);
-    var fileName = cleanRegFileName(regNo) + ".jpg";
-    var existing = folder.getFilesByName(fileName);
-    while (existing.hasNext()) {
-      existing.next().setTrashed(true);
-    }
     var bytes = Utilities.base64Decode(photoData);
-    if (bytes.length &gt; 10240) return {status:"error", message:"Photo size is " + bytes.length + " bytes. Please compress below 10 KB."};
-    var blob = Utilities.newBlob(bytes, mimeType || "image/jpeg", fileName);
+    if (bytes.length &gt; 46080) return {status:"error", message:"Photo size is " + bytes.length + " bytes. Please compress below 45 KB (target &lt;= 40 KB)."};
+
+    var folder = DriveApp.getFolderById(PHOTO_FOLDER_ID);
+    var cleanBase = cleanRegFileName(regNo);
+    var isWebp = /webp/i.test(String(mimeType || ""));
+    var finalMime = isWebp ? "image/webp" : (mimeType || "image/jpeg");
+    var fileName = cleanBase + (isWebp ? ".webp" : ".jpg");
+    var oldFiles = [];
+    var exJpg = folder.getFilesByName(cleanBase + ".jpg");
+    while (exJpg.hasNext()) oldFiles.push(exJpg.next());
+    var exWebp = folder.getFilesByName(cleanBase + ".webp");
+    while (exWebp.hasNext()) oldFiles.push(exWebp.next());
+
+    var blob = Utilities.newBlob(bytes, finalMime, fileName);
     var file = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    oldFiles.forEach(function(f) { try { f.setTrashed(true); } catch (eOld) {} });
     var photoUrl = publicDriveUrl(file.getId());
     updateStudentPhotoUrl(regNo, photoUrl);
     return {status:"ok", regNo:regNo, photoUrl:photoUrl, fileId:file.getId()};
@@ -3748,7 +3852,7 @@ function getPhotoUrlByRegNo(regNo) {
   <b>महत्त्वाचे:</b> Code.gs मध्ये फक्त वरच्या dark-blue box मधील JavaScript code paste करा. <b>&lt;/pre&gt;, &lt;button&gt;, &lt;div&gt;, Manifest Copy</b> हा HTML भाग Code.gs मध्ये paste करू नका.
 </div>
 <div style="margin-top:12px;padding:10px;background:#281a0a;border:1px solid #d4902a;border-radius:6px;color:#ffe0a0;font-size:11px;line-height:1.7">
-  <b>DriveApp Permission Fix:</b> Apps Script मध्ये Project Settings → Show "appsscript.json" manifest file सुरू करा आणि खालील scopes manifest मध्ये ठेवा. नंतर Save → Deploy New Version → एकदा Run/Test करून authorization Allow करा.
+  <b>Apps Script Permission Fix (Drive / Archive / Trigger / Email):</b> Apps Script मध्ये Project Settings → Show "appsscript.json" manifest file सुरू करा आणि खालील scopes manifest मध्ये ठेवा. नंतर Save → Deploy New Version → एकदा <code>setupMonthly10thTrigger_</code> किंवा Web App authorization Allow करा.
 </div>
 <pre id="appsScriptManifest" style="background:#0d1b35;padding:12px;border-radius:6px;margin-top:8px;overflow-x:auto;font-size:11px;color:#ffd18a;white-space:pre-wrap">{
   "timeZone": "Asia/Kolkata",
@@ -3756,8 +3860,10 @@ function getPhotoUrlByRegNo(regNo) {
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
   "oauthScopes": [
-    "https://www.googleapis.com/auth/spreadsheets.currentonly",
-    "https://www.googleapis.com/auth/drive"
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+    "https://www.googleapis.com/auth/script.scriptapp",
+    "https://www.googleapis.com/auth/script.send_mail"
   ]
 }</pre>
 <button onclick="navigator.clipboard.writeText(document.getElementById('appsScriptManifest').textContent)" style="margin-top:8px;background:#1a4a7a;border:none;border-radius:5px;padding:7px 16px;color:#fff;font-weight:700;cursor:pointer">Manifest Copy</button>
@@ -3800,34 +3906,50 @@ function getPhotoUrlByRegNo(regNo) {
   <div class="snm" id="sgsMsg"></div>
   <button class="snc" onclick="closeSaveNotif()">ठीक आहे</button>
 </div>
-<!-- ===== PHOTO CAMERA + CROP (<10 KB) MODAL ===== -->
+<!-- ===== PHOTO CAMERA + CROP (4:5 PASSPORT <= 40 KB) MODAL ===== -->
 <div id="photoCropModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closePhotoCropModal()">
   <div class="mc-box crop-modal-box" role="dialog" aria-modal="true">
     <div class="mc-head">
       <div>
-        <h3 id="cropModalTitle">📷 फोटो कॅप्चर व Crop (&lt; 10 KB)</h3>
-        <div class="mc-sub">चेहरा चौकोनात मध्यभागी आणा आणि जतन करा</div>
+        <h3 id="cropModalTitle">📷 पासपोर्ट फोटो कॅप्चर व Crop (4:5 • ≤ 40 KB)</h3>
+        <div class="mc-sub">चेहरा मार्गदर्शक अंडाकृतीत मध्यभागी आणा आणि जतन करा</div>
       </div>
       <button type="button" class="cert-close" onclick="closePhotoCropModal()">✕ बंद करा</button>
     </div>
-    <div style="padding:14px;display:flex;flex-direction:column;align-items:center;gap:12px">
+    <div style="padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px">
       <div id="cropCameraArea" style="display:none;flex-direction:column;align-items:center;gap:8px;width:100%">
-        <video id="cropCameraVideo" autoplay playsinline muted style="width:260px;height:260px;object-fit:cover;border-radius:12px;border:2px solid var(--gold);background:#000"></video>
+        <div style="position:relative;width:240px;height:300px;border-radius:12px;overflow:hidden;border:2px solid var(--gold);background:#000">
+          <video id="cropCameraVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;display:block"></video>
+          <div style="position:absolute;left:26%;top:13%;width:48%;height:44%;border:2px dashed rgba(255,224,122,.78);border-radius:50%;pointer-events:none"></div>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
           <button type="button" class="btn btn-gold btn-sm" onclick="captureFromCameraVideo()">📸 फोटो घ्या</button>
           <button type="button" class="btn btn-blue btn-sm" onclick="switchPhotoCameraFacing()">🔄 कॅमेरा बदला</button>
           <button type="button" class="btn btn-gray btn-sm" onclick="triggerCropFilePicker()">🖼️ गॅलरीतून निवडा</button>
         </div>
       </div>
-      <div id="cropCanvasArea" style="display:none;flex-direction:column;align-items:center;gap:10px;width:100%">
-        <canvas id="cropPreviewCanvas" width="240" height="240" style="width:240px;height:240px;border-radius:12px;border:2px solid var(--gold);background:#111;cursor:move;touch-action:none"></canvas>
+      <div id="cropCanvasArea" style="display:none;flex-direction:column;align-items:center;gap:9px;width:100%">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">
+          <button type="button" id="cropRatio45Btn" class="btn btn-gold btn-sm" onclick="setCropAspectMode('4:5')">🪪 पासपोर्ट (4:5)</button>
+          <button type="button" id="cropRatio11Btn" class="btn btn-gray btn-sm" onclick="setCropAspectMode('1:1')">⬜ चौरस (1:1)</button>
+        </div>
+        <div id="cropCanvasWrap" style="position:relative;width:240px;height:300px;border-radius:12px;overflow:hidden;border:2px solid var(--gold);background:#111">
+          <canvas id="cropPreviewCanvas" width="240" height="300" style="width:240px;height:300px;display:block;cursor:move;touch-action:none"></canvas>
+          <canvas id="cropGuideOverlay" width="240" height="300" style="width:240px;height:300px;position:absolute;inset:0;pointer-events:none"></canvas>
+        </div>
+        <div id="cropQualityBadge" style="display:none;font-size:11.5px;padding:6px 10px;border-radius:8px;width:100%;max-width:300px;text-align:center;font-weight:600"></div>
         <div style="display:flex;align-items:center;gap:8px;width:240px">
           <span style="font-size:12px;color:var(--gold)">🔍 Zoom</span>
-          <input type="range" id="cropZoomRange" min="1" max="3" step="0.05" value="1" oninput="renderCropCanvas()" style="flex:1">
+          <input type="range" id="cropZoomRange" min="1" max="4" step="0.05" value="1" oninput="renderCropCanvas()" style="flex:1">
         </div>
-        <div id="cropSizeEst" style="font-size:11.5px;color:#7ef7a0"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">
+          <button type="button" class="btn btn-gray btn-sm" onclick="rotateCropImage(-90)">↺ -90°</button>
+          <button type="button" class="btn btn-gray btn-sm" onclick="rotateCropImage(90)">↻ +90°</button>
+          <button type="button" class="btn btn-gray btn-sm" onclick="resetCropTransform()">🔄 Reset</button>
+        </div>
+        <div id="cropSizeEst" style="font-size:11.5px;color:#7ef7a0;text-align:center"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
-          <button type="button" class="btn btn-green btn-sm" onclick="confirmCroppedPhoto()">✅ Crop व जतन करा (&lt;10 KB)</button>
+          <button type="button" class="btn btn-green btn-sm" onclick="confirmCroppedPhoto()">✅ Crop व जतन करा (≤ 40 KB)</button>
           <button type="button" class="btn btn-blue btn-sm" onclick="triggerCropFilePicker()">🔄 दुसरा फोटो</button>
         </div>
       </div>
@@ -3961,6 +4083,69 @@ function getPhotoUrlByRegNo(regNo) {
   </div>
 </div>
 
-<script src="script.js?v=19.70"></script>
+<!-- ===== ABSENCE FOLLOW-UP LOG MODAL (V19.71) ===== -->
+<div id="absenceFollowupModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeAbsenceFollowupModal()">
+  <div class="mc-box" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="afModalTitle">
+    <div class="mc-head">
+      <div>
+        <h3 id="afModalTitle">📝 गैरहजर पाठपुरावा नोंद</h3>
+        <div class="mc-sub" id="afModalSub">—</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closeAbsenceFollowupModal()">✕ बंद करा</button>
+    </div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:10px;max-height:80vh;overflow-y:auto">
+      <div class="frow" style="gap:8px;flex-wrap:wrap">
+        <div class="fg" style="flex:1;min-width:170px">
+          <label>संपर्काचे माध्यम</label>
+          <select id="af_mode" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;font-size:13.5px;width:100%">
+            <option value="कॉल">📞 फोन कॉल</option>
+            <option value="WhatsApp">🟢 WhatsApp संदेश</option>
+            <option value="गृहभेट / प्रत्यक्ष भेट">🏠 गृहभेट / प्रत्यक्ष भेट</option>
+            <option value="पालक शाळेत आले">🏫 पालक शाळेत आले</option>
+          </select>
+        </div>
+        <div class="fg" style="flex:1;min-width:190px">
+          <label>पाठपुराव्याची स्थिती</label>
+          <select id="af_status" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;font-size:13.5px;width:100%">
+            <option value="पालकांशी बोलणे झाले">📞 पालकांशी बोलणे झाले</option>
+            <option value="उद्यापासून शाळेत येईल">✅ उद्यापासून शाळेत येईल</option>
+            <option value="वैद्यकीय रजा मंजूर">🤒 वैद्यकीय रजा मंजूर</option>
+            <option value="गृहभेट आवश्यक">🏠 गृहभेट आवश्यक</option>
+            <option value="संपर्क होऊ शकला नाही">📵 संपर्क होऊ शकला नाही</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:#ffd97d;margin-bottom:5px">जलद कारण निवडा:</div>
+        <div id="af_presets" style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="fup-preset-chip" onclick="afPickReason(this,'🤒 आजारी / वैद्यकीय')">🤒 आजारी / वैद्यकीय</button>
+          <button type="button" class="fup-preset-chip" onclick="afPickReason(this,'🚆 गावी गेले')">🚆 गावी गेले</button>
+          <button type="button" class="fup-preset-chip" onclick="afPickReason(this,'🏠 कौटुंबिक काम')">🏠 कौटुंबिक काम</button>
+          <button type="button" class="fup-preset-chip" onclick="afPickReason(this,'⚠️ विनाकारण गैरहजर')">⚠️ विनाकारण गैरहजर</button>
+          <button type="button" class="fup-preset-chip" onclick="afPickReason(this,'📋 शाळा बदलणार / LC')">📋 शाळा बदलणार</button>
+        </div>
+      </div>
+      <div class="fg">
+        <label>गैरहजेरीचे कारण *</label>
+        <input id="af_reason" placeholder="उदा. ताप / गावी गेले / पालकांनी कळवलेले कारण">
+      </div>
+      <div class="fg">
+        <label>अतिरिक्त टीप (ऐच्छिक)</label>
+        <textarea id="af_note" rows="2" placeholder="पालकांशी झालेले बोलणे / पुढील तारीख..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(10,20,40,.65);color:#fff;font-family:inherit;font-size:13px"></textarea>
+      </div>
+      <div id="af_saveStatus" style="font-size:12.5px;min-height:18px;color:#ffe07a"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+        <button type="button" class="btn btn-gray btn-sm" onclick="closeAbsenceFollowupModal()">रद्द करा</button>
+        <button type="button" class="btn btn-green" id="af_saveBtn" onclick="saveAbsenceFollowupWeb()">💾 पाठपुरावा जतन करा</button>
+      </div>
+      <div style="border-top:1px solid rgba(255,255,255,.12);padding-top:10px;margin-top:4px">
+        <div style="font-size:12.5px;font-weight:700;color:var(--gold2);margin-bottom:6px">📜 मागील पाठपुरावा इतिहास</div>
+        <div id="af_historyList" style="font-size:12px;color:#cbd5e1;max-height:170px;overflow-y:auto">⏳ Load होत आहे...</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="script.js?v=19.74"></script>
 </body>
 </html>

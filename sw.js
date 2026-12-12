@@ -1,5 +1,5 @@
-// SGS School Management System — Offline PWA App Shell + Photo Cache + Background Sync (V19.70)
-const CACHE_NAME = 'sgs-school-shell-v19.70';
+// SGS School Management System — Offline PWA App Shell + Photo Cache + Background Sync (V19.74)
+const CACHE_NAME = 'sgs-school-shell-v19.74';
 const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
 const BG_SYNC_TAG = 'sgs-offline-sync';
 const IDB_NAME = 'sgs_school_db_v1';
@@ -11,8 +11,8 @@ const BG_SYNC_META_KEY = 'bg_sync_meta_v1';
 const CORE_SHELL_URLS = [
   './',
   './index.html',
-  './script.js?v=19.70',
-  './style.css?v=19.70',
+  './script.js?v=19.74',
+  './style.css?v=19.74',
   './manifest.json'
 ];
 const OPTIONAL_SHELL_URLS = [
@@ -294,7 +294,7 @@ self.addEventListener('fetch', function (event) {
   var url;
   try { url = new URL(req.url); } catch (e) { return; }
 
-  // 2-Tier Photo Thumbnail Caching: Cache-First with background refresh for Google Drive thumbnails (w300)
+  // 2-Tier Photo Thumbnail Caching: Cache-First with background refresh for Google Drive thumbnails (w500)
   if (url.hostname === 'drive.google.com' && url.pathname.indexOf('/thumbnail') === 0) {
     event.respondWith(
       caches.open(PHOTO_CACHE_NAME).then(function (cache) {

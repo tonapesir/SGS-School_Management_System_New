@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwtJ9B6AcR2NW_Nh714SHwV-FxtPFHniviIfXfFiZwl9rH1VcE3zRa3BjEwhWq4z_Wqew/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyIamzzRrbAatnUeK3wd9389vA7X6xrOtl84rGL3YW5Rf-TXB0HivoVVEsVnRoz9OrA6g/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -1476,9 +1476,9 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V19.70';
+var APP_VERSION = 'V19.73';
 var REQUIRED_SCHEMA_VERSION = 2;
-var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit'];
+var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer'];
 var SWR_PREFIX = 'sgs_swr:';
 var SWR_ROSTER_MAX_AGE_MS = 3 * 24 * 3600 * 1000;   // V19.60.1: शिक्षकाची वर्ग-यादी ३ दिवस (ऑफलाइन Login च्या मुदतीइतकी); बाकी २४ तास
 var SWR_MAX_AGE_MS = 24 * 3600 * 1000, SWR_MAX_ENTRY = 300 * 1024, SWR_MAX_TOTAL = 1024 * 1024;
@@ -1933,13 +1933,28 @@ function photoQueueStore(list) {
   if (typeof sgsIdb !== 'undefined' && sgsIdb.supported()) {
     try { sgsIdb.set(PHOTO_QUEUE_IDB_KEY, arr); } catch (eIdb) {}
   }
-  try { localStorage.setItem(PHOTO_QUEUE_KEY, JSON.stringify(arr)); } catch (eLs) {}
+  try {
+    var raw = JSON.stringify(arr);
+    // Avoid exceeding 5MB localStorage quota when storing higher-quality (<=40 KB) offline photos;
+    // IndexedDB holds the full queue reliably and safely.
+    if (raw.length < 380000 || typeof sgsIdb === 'undefined' || !sgsIdb.supported()) {
+      localStorage.setItem(PHOTO_QUEUE_KEY, raw);
+    } else {
+      localStorage.setItem(PHOTO_QUEUE_KEY, '[]');
+    }
+  } catch (eLs) {}
   return true;
 }
-function setLocalPhotoPreview(regNo, b64) {
+function detectPhotoMime_(b64, hintMime) {
+  if (hintMime && /^image\//i.test(String(hintMime))) return String(hintMime);
+  if (typeof b64 === 'string' && b64.indexOf('UklGR') === 0) return 'image/webp';
+  return 'image/jpeg';
+}
+function setLocalPhotoPreview(regNo, b64, mimeType) {
   var k = String(regNo || '').trim().toLowerCase();
   if (!k || !b64) return;
-  _localPhotoPreviewMap[k] = 'data:image/jpeg;base64,' + b64;
+  var m = detectPhotoMime_(b64, mimeType);
+  _localPhotoPreviewMap[k] = 'data:' + m + ';base64,' + b64;
 }
 function getLocalPhotoPreview(regNo) {
   var k = String(regNo || '').trim().toLowerCase();
@@ -1948,7 +1963,8 @@ function getLocalPhotoPreview(regNo) {
   var list = photoQueueLoad();
   for (var i = list.length - 1; i >= 0; i--) {
     if (String(list[i].regNo || '').trim().toLowerCase() === k && list[i].b64) {
-      return 'data:image/jpeg;base64,' + list[i].b64;
+      var m = detectPhotoMime_(list[i].b64, list[i].mimeType);
+      return 'data:' + m + ';base64,' + list[i].b64;
     }
   }
   return '';
@@ -1956,7 +1972,8 @@ function getLocalPhotoPreview(regNo) {
 function photoQueueEnqueue(regNo, b64, mimeType) {
   var cleanReg = String(regNo || '').trim();
   if (!cleanReg || !b64) return null;
-  setLocalPhotoPreview(cleanReg, b64);
+  var finalMime = detectPhotoMime_(b64, mimeType);
+  setLocalPhotoPreview(cleanReg, b64, finalMime);
   var list = photoQueueLoad().filter(function(x) {
     return String(x.regNo || '').trim().toLowerCase() !== cleanReg.toLowerCase();
   });
@@ -1964,7 +1981,7 @@ function photoQueueEnqueue(regNo, b64, mimeType) {
     id: 'phq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
     regNo: cleanReg,
     b64: b64,
-    mimeType: mimeType || 'image/jpeg',
+    mimeType: finalMime,
     sizeBytes: estimateBase64Bytes(b64),
     queuedAt: Date.now(),
     by: (currentUser ? currentUser.username : ''),
@@ -2041,7 +2058,7 @@ function initPendingQueuesIdb() {
   sgsIdb.get(PHOTO_QUEUE_IDB_KEY, function(pList) {
     if (Array.isArray(pList) && pList.length) {
       _photoQueueMem = pList.slice();
-      pList.forEach(function(it) { if (it && it.regNo && it.b64) setLocalPhotoPreview(it.regNo, it.b64); });
+      pList.forEach(function(it) { if (it && it.regNo && it.b64) setLocalPhotoPreview(it.regNo, it.b64, it.mimeType); });
       pendingUpdateBadge();
       registerBackgroundSync_('photo_init');
     } else if (photoQueueLoad().length) {
@@ -2836,7 +2853,7 @@ function loadOrientedImageFromFile(file, onImg) {
           ctx.drawImage(img, 0, 0);
           var fixed = new Image();
           fixed.onload = function() { onImg(fixed); };
-          fixed.src = c.toDataURL('image/jpeg', 0.92);
+          fixed.src = c.toDataURL('image/png');
         } catch (eRot) {
           onImg(img);
         }
@@ -2858,30 +2875,136 @@ function preferredPhotoMime_() {
   return _webpSupportCached ? 'image/webp' : 'image/jpeg';
 }
 
+function progressiveScaleCanvas_(src, dstW, dstH) {
+  var w = Math.max(1, Math.round(dstW));
+  var h = Math.max(1, Math.round(dstH));
+  var cur = src;
+  var curW = src.width || src.naturalWidth || w;
+  var curH = src.height || src.naturalHeight || h;
+  var guard = 0;
+  while (guard < 6 && curW * 0.55 > w * 1.15 && curH * 0.55 > h * 1.15) {
+    var nextW = Math.max(w, Math.round(curW * 0.55));
+    var nextH = Math.max(h, Math.round(curH * 0.55));
+    var stepC = document.createElement('canvas');
+    stepC.width = nextW;
+    stepC.height = nextH;
+    var sCtx = stepC.getContext('2d');
+    sCtx.imageSmoothingEnabled = true;
+    sCtx.imageSmoothingQuality = 'high';
+    sCtx.drawImage(cur, 0, 0, nextW, nextH);
+    cur = stepC;
+    curW = nextW;
+    curH = nextH;
+    guard++;
+  }
+  var out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  var oCtx = out.getContext('2d');
+  oCtx.imageSmoothingEnabled = true;
+  oCtx.imageSmoothingQuality = 'high';
+  oCtx.drawImage(cur, 0, 0, w, h);
+  return out;
+}
+
+function analyzeCanvasPhotoQuality_(canvas, origW, origH) {
+  var rep = { avgLuma: 128, sharpness: 12, isTooDark: false, isBlurry: false, isLowRes: false, isOk: true, badgeText: '😊 फोटो स्पष्ट • 4:5 पासपोर्ट WebP (≤40 KB)' };
+  try {
+    var ow = parseInt(origW || 0, 10) || (canvas ? canvas.width : 0);
+    var oh = parseInt(origH || 0, 10) || (canvas ? canvas.height : 0);
+    rep.isLowRes = (ow > 0 && ow < 240) || (oh > 0 && oh < 300);
+    if (canvas && canvas.width > 8 && canvas.height > 8) {
+      var sw = 120, sh = 150;
+      var sc = progressiveScaleCanvas_(canvas, sw, sh);
+      var data = sc.getContext('2d').getImageData(0, 0, sw, sh).data;
+      var lumaArr = new Float32Array(sw * sh);
+      var lumaSum = 0;
+      for (var i = 0, p = 0; i < data.length; i += 4, p++) {
+        var lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        lumaArr[p] = lum;
+        lumaSum += lum;
+      }
+      rep.avgLuma = lumaSum / Math.max(1, sw * sh);
+      rep.isTooDark = rep.avgLuma < 44;
+
+      var x0 = Math.round(sw * 0.18), x1 = Math.round(sw * 0.82);
+      var y0 = Math.round(sh * 0.12), y1 = Math.round(sh * 0.84);
+      var gSum = 0, gCnt = 0;
+      for (var y = y0; y < y1 - 1; y++) {
+        var row = y * sw;
+        for (var x = x0; x < x1 - 1; x++) {
+          var idx = row + x;
+          var c = lumaArr[idx];
+          gSum += (Math.abs(c - lumaArr[idx + 1]) + Math.abs(c - lumaArr[idx + sw])) * 0.5;
+          gCnt++;
+        }
+      }
+      rep.sharpness = gCnt > 0 ? (gSum / gCnt) : 12;
+      rep.isBlurry = rep.sharpness > 0.01 && rep.sharpness < 6.2;
+    }
+    var warns = [];
+    if (rep.isTooDark) warns.push('फोटो खूप गडद आहे — उजेडात घ्या');
+    if (rep.isBlurry) warns.push('फोटो थोडा ब्लर / हललेला दिसतो');
+    if (rep.isLowRes) warns.push('मूळ फोटो रिझोल्यूशन लहान आहे (' + ow + '×' + oh + ')');
+    if (warns.length) {
+      rep.isOk = false;
+      rep.badgeText = '⚠️ ' + warns.join(' • ');
+    }
+  } catch (eQ) {}
+  return rep;
+}
+
+function encodeCanvasQualityFirst_(srcOrCanvas, targetW, targetH, maxBytes, hardMaxBytes) {
+  var mime = preferredPhotoMime_();
+  var tgtLimit = maxBytes || (40 * 1024);
+  var hardLimit = hardMaxBytes || (45 * 1024);
+  var w = Math.max(1, Math.round(targetW));
+  var h = Math.max(1, Math.round(targetH));
+  var best = '';
+  var bestBytes = Infinity;
+
+  for (var dimStep = 0; dimStep < 4; dimStep++) {
+    var outCanvas = progressiveScaleCanvas_(srcOrCanvas, w, h);
+    var qualities = (dimStep === 0)
+      ? [0.88, 0.84, 0.80, 0.76, 0.72, 0.70]
+      : [0.78, 0.74, 0.70, 0.64, 0.58];
+    for (var qi = 0; qi < qualities.length; qi++) {
+      var b64 = outCanvas.toDataURL(mime, qualities[qi]).split(',')[1];
+      var bytes = estimateBase64Bytes(b64);
+      if (bytes < bestBytes) {
+        best = b64;
+        bestBytes = bytes;
+      }
+      if (bytes <= tgtLimit) {
+        return { b64: b64, bytes: bytes, mimeType: mime, width: w, height: h };
+      }
+    }
+    var nextW = Math.round(w * 0.88);
+    var nextH = Math.round(h * 0.88);
+    if (nextW < 220 || nextH < 240) break;
+    w = nextW;
+    h = nextH;
+  }
+  return { b64: best, bytes: bestBytes, mimeType: mime, width: w, height: h, overLimit: bestBytes > hardLimit };
+}
+
 function compressPhoto(file, maxBytes, onDone) {
   loadOrientedImageFromFile(file, function(img) {
-    var mime = preferredPhotoMime_();
-    var maxSide = mime === 'image/webp' ? 280 : 260;
-    var quality = 0.80;
-    var best = '';
-    var bestBytes = Infinity;
-
-    for (var attempt = 0; attempt < 14; attempt++) {
-      var w = img.width, h = img.height;
-      var scale = Math.min(maxSide / w, maxSide / h, 1);
-      var canvas = document.createElement('canvas');
-      canvas.width = Math.max(70, Math.round(w * scale));
-      canvas.height = Math.max(70, Math.round(h * scale));
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      var b64 = canvas.toDataURL(mime, quality).split(',')[1];
-      var bytes = estimateBase64Bytes(b64);
-      best = b64;
-      bestBytes = bytes;
-      if (bytes <= maxBytes) break;
-      if (quality > 0.42) quality -= 0.08;
-      else maxSide = Math.max(90, Math.round(maxSide * 0.84));
+    var tgtMax = maxBytes || (40 * 1024);
+    var iw = img.width || 360, ih = img.height || 450;
+    var aspect = iw / Math.max(1, ih);
+    var w, h;
+    if (iw >= ih) {
+      w = Math.min(iw, 400);
+      h = Math.max(1, Math.round(w / aspect));
+      if (h > 450) { h = 450; w = Math.max(1, Math.round(h * aspect)); }
+    } else {
+      h = Math.min(ih, 450);
+      w = Math.max(1, Math.round(h * aspect));
+      if (w > 360) { w = 360; h = Math.max(1, Math.round(w / aspect)); }
     }
-    onDone(best, bestBytes, mime);
+    var res = encodeCanvasQualityFirst_(img, w, h, tgtMax, 45 * 1024);
+    onDone(res.b64, res.bytes, res.mimeType);
   });
 }
 
@@ -2946,16 +3069,19 @@ function postPhotoViaHiddenForm(url, regNo, b64, onPosted) {
 }
 
 function uploadPhotoByChunksRaw(regNo, b64, mimeType, onDone) {
-  // V19.46.1: प्रत्येक पायरीला (Start / Chunk / Finish) स्वतंत्र पुन्हा-प्रयत्न व स्पष्ट त्रुटी-संदेश.
+  // V19.73: 3600-char chunks + 3 concurrent chunk uploads for snappy <=40 KB Drive saving
   var uploadId = 'ph_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
-  var chunkSize = 1400;
+  var chunkSize = 3600;
   var MAX_TRIES = 3;
   var chunks = [];
   for (var i = 0; i < b64.length; i += chunkSize) chunks.push(b64.slice(i, i + chunkSize));
   var total = chunks.length;
   var t0 = Date.now();
+  var aborted = false;
 
   function fail(msg) {
+    if (aborted) return;
+    aborted = true;
     showPhotoStatus('❌ ' + msg, 'err');
     onDone('', msg);
   }
@@ -2965,9 +3091,11 @@ function uploadPhotoByChunksRaw(regNo, b64, mimeType, onDone) {
   function step(label, params, progressText, cb) {
     var tries = 0;
     (function attempt() {
+      if (aborted) return;
       tries++;
       showPhotoStatus(progressText + (tries > 1 ? ' — पुन्हा प्रयत्न ' + tries + '/' + MAX_TRIES : ''), 'info');
       jsonpRequest(JSON.parse(JSON.stringify(params)), function(r) {
+        if (aborted) return;
         if (isTransient(r) && tries < MAX_TRIES) { setTimeout(attempt, 1500); return; }
         cb(r, tries);
       });
@@ -2982,18 +3110,19 @@ function uploadPhotoByChunksRaw(regNo, b64, mimeType, onDone) {
     }
   }
 
-  step('Start', {action:'photoChunkStart', uploadId:uploadId, regNo:regNo || '', mimeType:mimeType || 'image/jpeg', count:total},
-    '⏳ Upload सुरू...', function(startResult, tries) {
+  step('Start', {action:'photoChunkStart', uploadId:uploadId, regNo:regNo || '', mimeType:mimeType || 'image/webp', count:total},
+    '⏳ Upload सुरू (' + total + ' भाग)...', function(startResult, tries) {
     if (!startResult || startResult.status !== 'ok') {
       failStep('Start', startResult, tries, 'Apps Script मध्ये photoChunkStart action नाही.');
       return;
     }
-    sendChunk(0);
+    sendBatch(0);
   });
 
-  function sendChunk(idx) {
-    if (idx >= total) {
-      step('Finish', {action:'photoChunkFinish', uploadId:uploadId, regNo:regNo || '', mimeType:mimeType || 'image/jpeg', count:total},
+  function sendBatch(startIdx) {
+    if (aborted) return;
+    if (startIdx >= total) {
+      step('Finish', {action:'photoChunkFinish', uploadId:uploadId, regNo:regNo || '', mimeType:mimeType || 'image/webp', count:total},
         '⏳ Drive file तयार करत आहे...', function(doneResult, tries) {
         if (doneResult && doneResult.status === 'ok' && doneResult.photoUrl) {
           var urlEl = document.getElementById('s_photoUrl');
@@ -3009,11 +3138,23 @@ function uploadPhotoByChunksRaw(regNo, b64, mimeType, onDone) {
       });
       return;
     }
-    step('Chunk ' + (idx + 1) + '/' + total, {action:'photoChunk', uploadId:uploadId, idx:idx, chunk:chunks[idx]},
-      '⏳ Upload ' + (idx + 1) + '/' + total, function(chunkResult, tries) {
-      if (chunkResult && chunkResult.status === 'ok') sendChunk(idx + 1);
-      else failStep('Chunk ' + (idx + 1) + '/' + total, chunkResult, tries, 'Chunk upload failed.');
-    });
+    var endIdx = Math.min(total, startIdx + 3);
+    var doneInBatch = 0;
+    var batchCount = endIdx - startIdx;
+    for (var bi = startIdx; bi < endIdx; bi++) {
+      (function(idx) {
+        step('Chunk ' + (idx + 1) + '/' + total, {action:'photoChunk', uploadId:uploadId, idx:idx, chunk:chunks[idx]},
+          '⏳ Upload ' + Math.min(endIdx, total) + '/' + total, function(chunkResult, tries) {
+          if (aborted) return;
+          if (chunkResult && chunkResult.status === 'ok') {
+            doneInBatch++;
+            if (doneInBatch === batchCount) sendBatch(endIdx);
+          } else {
+            failStep('Chunk ' + (idx + 1) + '/' + total, chunkResult, tries, 'Chunk upload failed.');
+          }
+        });
+      })(bi);
+    }
   }
 }
 
@@ -3060,15 +3201,15 @@ function uploadPhotoToDrive(regNo, onDone) {
   var url = getUrl();
   if (!url) { onDone(''); return; }
 
-  showPhotoStatus('⏳ फोटो compress...', 'info');
-  compressPhoto(file, 10 * 1024, function(b64, sizeBytes, mimeType) {
-    showPhotoStatus('⏳ Drive upload (' + (sizeBytes/1024).toFixed(1) + ' KB)...', sizeBytes <= 10*1024 ? 'info' : 'err');
-    if (sizeBytes > 10 * 1024) {
-      showStatus('s','❌ फोटो 10KB खाली compress झाला नाही. कृपया छोटा/cropped फोटो निवडा.','err');
+  showPhotoStatus('⏳ 4:5 पासपोर्ट compress...', 'info');
+  compressPhoto(file, 40 * 1024, function(b64, sizeBytes, mimeType) {
+    showPhotoStatus('⏳ Drive upload (' + (sizeBytes/1024).toFixed(1) + ' KB)...', sizeBytes <= 45*1024 ? 'info' : 'err');
+    if (sizeBytes > 45 * 1024) {
+      showStatus('s','❌ फोटो 45 KB खाली compress झाला नाही. कृपया cropped फोटो निवडा.','err');
       onDone('');
       return;
     }
-    uploadPhotoByChunks(regNo, b64, mimeType || 'image/jpeg', function(photoUrl, errMsg){
+    uploadPhotoByChunks(regNo, b64, mimeType || 'image/webp', function(photoUrl, errMsg){
       if (!photoUrl && errMsg) console.warn('Photo upload failed:', errMsg);
       onDone(photoUrl);
     });
@@ -5895,6 +6036,7 @@ function renderMonthlyCertModalList() {
     body.innerHTML = '<div class="mc-empty">📭 या महिन्यात निवडलेल्या प्रकारातील एकही नोंद सापडली नाही.</div>';
     return;
   }
+  var isMasterSuper = !!(currentUser && (currentUser.role === 'super' || currentUser.role === 'master'));
   body.innerHTML = list.map(function(item) {
     var badgeCls = item.type === 'LC' ? 'mc-badge-lc' : (item.type === 'BF' ? 'mc-badge-bf' : 'mc-badge-at');
     var typeLabel = item.type === 'LC' ? 'LC' : (item.type === 'BF' ? 'बोनाफाईड' : 'उपस्थिती');
@@ -5905,18 +6047,29 @@ function renderMonthlyCertModalList() {
     if (item.detail) metaParts.push(escRpHtml(item.detail));
     var serialTxt = item.serial ? ('क्र. ' + escRpHtml(item.serial)) : '';
     var safeReg = JSON.stringify(item.regNo || '');
-    return '<button type="button" class="mc-item" onclick=\'openStudentFromMonthlyCert(' + safeReg.replace(/'/g, "\\'") + ')\'>'
+    var isVoided = !!item.voided;
+    var voidBadge = isVoided ? '<span class="cert-void-badge">🚫 रद्द (VOID)</span>' : '';
+    var voidNote = (isVoided && item.voidReason) ? '<div style="font-size:11px;color:#fca5a5;margin-top:3px">कारण: ' + escRpHtml(item.voidReason) + '</div>' : '';
+    var voidBtn = (isMasterSuper && item.serial)
+      ? '<button type="button" class="btn btn-sm ' + (isVoided ? 'btn-green' : 'btn-red') + '" style="padding:3px 8px;font-size:11px" onclick="event.stopPropagation();voidCertWeb(' + pmEsc(JSON.stringify(item.type || '')) + ',' + pmEsc(JSON.stringify(String(item.serial || ''))) + ',' + pmEsc(JSON.stringify(String(item.regNo || ''))) + ',' + pmEsc(JSON.stringify(String(item.firstName || ''))) + ',' + (isVoided ? 'true' : 'false') + ',function(){refreshMonthlyCertModal();})">' + (isVoided ? '♻️ वैध करा' : '🚫 रद्द') + '</button>'
+      : '';
+    return '<div class="mc-item" style="' + (isVoided ? 'border-color:rgba(248,113,113,.65);background:rgba(127,29,29,.22)' : '') + '" onclick=\'openStudentFromMonthlyCert(' + safeReg.replace(/'/g, "\\'") + ')\'>'
       + '<div class="mc-item-main">'
       + '  <div class="mc-item-top">'
       + '    <span class="mc-badge ' + badgeCls + '">' + typeLabel + '</span>'
       + (serialTxt ? '    <span class="mc-serial">' + serialTxt + '</span>' : '')
       + '    <span class="mc-date">📅 ' + escRpHtml(item.displayDate) + '</span>'
+      +      voidBadge
       + '  </div>'
       + '  <div class="mc-name">' + escRpHtml(item.firstName) + '</div>'
       + '  <div class="mc-meta">' + (metaParts.join('  •  ') || '—') + '</div>'
+      +    voidNote
       + '</div>'
-      + '<div class="mc-action">' + (item.regNo ? 'प्रोफाइल पहा ›' : '') + '</div>'
-      + '</button>';
+      + '<div class="mc-action" style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">'
+      +   '<span>' + (item.regNo ? 'प्रोफाइल पहा ›' : '') + '</span>'
+      +   voidBtn
+      + '</div>'
+      + '</div>';
   }).join('');
 }
 
@@ -6421,7 +6574,108 @@ function shareProfileImage() {
   });
 }
 
-// ===== LC/BF/AT HISTORY (V19.8) =====
+// ===== CERT VOID / VERIFY & LC/BF/AT HISTORY (V19.71) =====
+function voidCertWeb(type, serial, regNo, studentName, isRestore, onDone) {
+  if (!currentUser || (currentUser.role !== 'super' && currentUser.role !== 'master')) {
+    alert('⚠️ प्रमाणपत्र रद्द / पुनर्स्थापित करण्याचा अधिकार फक्त Super Master किंवा Master User यांना आहे.');
+    return;
+  }
+  var t = String(type || '').trim().toUpperCase();
+  var s = String(serial || '').trim();
+  if (!t || !s) { alert('⚠️ वैध प्रमाणपत्र प्रकार व क्रमांक उपलब्ध नाही.'); return; }
+  var reason = '';
+  if (isRestore) {
+    if (!confirm(t + ' प्रमाणपत्र क्र. ' + s + ' पुन्हा वैध (Active) करायचे का?\n\nयानंतर QR स्कॅनवर ते वैध दिसेल.')) return;
+    reason = 'पुनर्स्थापित (Restored)';
+  } else {
+    var inp = prompt('🚫 ' + t + ' प्रमाणपत्र क्र. ' + s + ' रद्द (VOID) करण्याचे कारण लिहा:\n(उदा. नाव / जन्मदिनांक चूक, डुप्लिकेट प्रत दिली)', '');
+    if (inp === null) return;
+    reason = String(inp || '').trim();
+    if (!reason) { alert('⚠️ प्रमाणपत्र रद्द करण्यासाठी कारण देणे बंधनकारक आहे.'); return; }
+  }
+  smartSaveRaw({
+    action: 'voidCertificate',
+    type: t,
+    serial: s,
+    regNo: String(regNo || ''),
+    studentName: String(studentName || ''),
+    restore: isRestore ? '1' : '0',
+    reason: reason,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      try { showCacheToast(r.message || (isRestore ? '✅ प्रमाणपत्र वैध झाले' : '🚫 प्रमाणपत्र रद्द (VOID) केले'), isRestore ? '#144d2a' : '#7f1d1d', '#fff'); } catch (e) { alert(r.message || '✅ यशस्वी'); }
+      if (typeof onDone === 'function') { try { onDone(r); } catch (e2) {} }
+    } else {
+      alert('❌ ' + friendlyMsg((r && r.message) || 'कृती अयशस्वी झाली.'));
+    }
+  });
+}
+
+function verifyCertWeb() {
+  var raw = ((document.getElementById('qr_vInput') || {}).value || '').trim();
+  var typeEl = document.getElementById('qr_vType');
+  var out = document.getElementById('qr_vResult');
+  if (!out) return;
+  if (!raw) { out.innerHTML = '<div class="qr-verify-box qr-verify-err">⚠️ प्रमाणपत्र क्रमांक किंवा QR कोड / URL टाका.</div>'; return; }
+  var type = (typeEl && typeEl.value) || 'LC';
+  var serial = raw;
+  var sig = '';
+  if (/https?:\/\//i.test(raw) || raw.indexOf('action=verify') !== -1 || raw.indexOf('serial=') !== -1) {
+    try {
+      var u = new URL(raw.indexOf('http') === 0 ? raw : ('https://x.local/?' + raw.replace(/^\?/, '')));
+      var pt = (u.searchParams.get('type') || '').toUpperCase();
+      var ps = u.searchParams.get('serial') || '';
+      var psig = u.searchParams.get('sig') || '';
+      if (pt) { type = pt; if (typeEl && (pt === 'LC' || pt === 'BF' || pt === 'AT')) typeEl.value = pt; }
+      if (ps) serial = ps;
+      if (psig) sig = psig;
+    } catch (eU) {}
+  } else if (/^(LC|BF|AT)\s*[:|#\-]\s*(.+)$/i.test(raw)) {
+    var mCode = raw.match(/^(LC|BF|AT)\s*[:|#\-]\s*(.+)$/i);
+    if (mCode) {
+      type = mCode[1].toUpperCase();
+      serial = mCode[2].trim();
+      if (typeEl) typeEl.value = type;
+    }
+  }
+  out.innerHTML = '<div class="qr-verify-box" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15)">⏳ प्रमाणपत्राची पडताळणी होत आहे...</div>';
+  var params = { action: 'verify', format: 'json', type: type, serial: serial };
+  if (sig) params.sig = sig;
+  jsonpRequest(params, function(r) {
+    var isMasterSuper = !!(currentUser && (currentUser.role === 'super' || currentUser.role === 'master'));
+    if (!r) { out.innerHTML = '<div class="qr-verify-box qr-verify-err">❌ सर्व्हरशी संपर्क होऊ शकला नाही.</div>'; return; }
+    var d = r.data || {};
+    var actBtn = '';
+    if (isMasterSuper && d.serial && (type === 'LC' || type === 'BF' || type === 'AT')) {
+      var isVoid = !!(r.voided || r.status === 'voided' || d.voided);
+      actBtn = '<div style="margin-top:8px"><button type="button" class="btn btn-sm ' + (isVoid ? 'btn-green' : 'btn-red') + '" onclick="voidCertWeb(' + pmEsc(JSON.stringify(type)) + ',' + pmEsc(JSON.stringify(String(d.serial))) + ',' + pmEsc(JSON.stringify(String(d.regNo || ''))) + ',' + pmEsc(JSON.stringify(String(d.firstName || ''))) + ',' + (isVoid ? 'true' : 'false') + ',function(){verifyCertWeb();})">' + (isVoid ? '♻️ पुन्हा वैध करा (Restore)' : '🚫 प्रमाणपत्र रद्द करा (Void)') + '</button></div>';
+    }
+    if (r.voided || r.status === 'voided') {
+      out.innerHTML = '<div class="qr-verify-box qr-verify-void">'
+        + '<div style="font-size:15px;font-weight:800">🚫 रद्द केलेले प्रमाणपत्र (VOID / CANCELLED)</div>'
+        + '<div>हे प्रमाणपत्र शाळेकडून अधिकृतरीत्या रद्द करण्यात आले आहे — सध्या वैध नाही.</div>'
+        + '<div style="margin-top:6px"><b>प्रकार:</b> ' + pmEsc(r.type || type) + ' &nbsp;|&nbsp; <b>Serial:</b> ' + pmEsc(d.serial || serial) + ' &nbsp;|&nbsp; <b>Reg No:</b> ' + pmEsc(d.regNo || '—') + '</div>'
+        + '<div><b>नाव:</b> ' + pmEsc(d.firstName || '—') + ' &nbsp;|&nbsp; <b>दिनांक:</b> ' + pmEsc(d.date || '—') + '</div>'
+        + (d.voidReason ? '<div><b>रद्द कारण:</b> ' + pmEsc(d.voidReason) + '</div>' : '')
+        + (d.voidedBy || d.voidedAt ? '<div style="font-size:11.5px;opacity:.85">नोंद: ' + pmEsc(d.voidedBy || '') + (d.voidedAt ? ' (' + pmEsc(d.voidedAt) + ')' : '') + '</div>' : '')
+        + actBtn
+        + '</div>';
+    } else if (r.status === 'ok' && r.verified) {
+      var sigTxt = r.sigVerified ? '<span class="cert-ok-badge">🔐 HMAC स्वाक्षरी प्रमाणित</span>' : '<span style="font-size:11.5px;opacity:.8">ℹ️ जुना QR / मॅन्युअल क्र.</span>';
+      out.innerHTML = '<div class="qr-verify-box qr-verify-ok">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-size:15px;font-weight:800">✅ प्रमाणपत्र वैध आहे (Verified)</span>' + sigTxt + '</div>'
+        + '<div style="margin-top:6px"><b>प्रकार:</b> ' + pmEsc(r.type || type) + ' &nbsp;|&nbsp; <b>Serial:</b> ' + pmEsc(d.serial || serial) + ' &nbsp;|&nbsp; <b>Reg No:</b> ' + pmEsc(d.regNo || '—') + '</div>'
+        + '<div><b>नाव:</b> ' + pmEsc(d.firstName || '—') + ' &nbsp;|&nbsp; <b>दिनांक:</b> ' + pmEsc(d.date || '—') + '</div>'
+        + actBtn
+        + '</div>';
+    } else {
+      out.innerHTML = '<div class="qr-verify-box qr-verify-err">❌ <b>' + pmEsc(r.message || 'सदर प्रमाणपत्र आमच्या नोंदीत आढळले नाही.') + '</b></div>';
+    }
+  });
+}
+
 function loadStudentHistory() {
   var regNo = (document.getElementById('hist_regNo').value || '').trim();
   var stat = document.getElementById('hist_status');
@@ -6441,10 +6695,18 @@ function loadStudentHistory() {
       if (!r.data || !r.data.length) { nodata.style.display = 'block'; stat.textContent = ''; return; }
       stat.textContent = '✅ ' + r.data.length + ' नोंदी सापडल्या.';
       table.style.display = 'table';
+      var isMasterSuper = !!(currentUser && (currentUser.role === 'super' || currentUser.role === 'master'));
       tbody.innerHTML = r.data.map(function(row) {
         var typeCls = row.type === 'LC' ? 'hist-type-lc' : (row.type === 'BF' ? 'hist-type-bf' : 'hist-type-at');
-        return '<tr><td class="' + typeCls + '">' + row.type + '</td><td>' + (row.serial||'—') + '</td>'
-          + '<td>' + (row.date||'—') + '</td><td>' + (row.detail||'—') + '</td></tr>';
+        var isVoid = !!row.voided;
+        var statusHtml = isVoid
+          ? '<span class="cert-void-badge">🚫 रद्द (VOID)</span>' + (row.voidReason ? '<div style="font-size:11px;color:#b91c1c;margin-top:2px">' + pmEsc(row.voidReason) + '</div>' : '')
+          : '<span class="cert-ok-badge">✅ वैध</span>';
+        var actHtml = (isMasterSuper && row.serial)
+          ? '<div style="margin-top:4px"><button type="button" class="btn btn-sm ' + (isVoid ? 'btn-green' : 'btn-red') + '" style="padding:2px 8px;font-size:11px" onclick="voidCertWeb(' + pmEsc(JSON.stringify(row.type || '')) + ',' + pmEsc(JSON.stringify(String(row.serial || ''))) + ',' + pmEsc(JSON.stringify(regNo)) + ',\'\',' + (isVoid ? 'true' : 'false') + ',function(){loadStudentHistory();})">' + (isVoid ? '♻️ वैध करा' : '🚫 रद्द करा') + '</button></div>'
+          : '';
+        return '<tr style="' + (isVoid ? 'background:rgba(220,38,38,.09)' : '') + '"><td class="' + typeCls + '">' + pmEsc(row.type) + '</td><td>' + pmEsc(row.serial || '—') + '</td>'
+          + '<td>' + pmEsc(row.date || '—') + '</td><td>' + pmEsc(row.detail || '—') + '</td><td>' + statusHtml + actHtml + '</td></tr>';
       }).join('');
     } else {
       stat.textContent = '❌ ' + (r && r.message ? r.message : 'Load Failed');
@@ -6478,7 +6740,7 @@ function bulkExportCertificates() {
       ['LC','BF','AT'].forEach(function(type) {
         var rows = (r.data || []).filter(function(x){ return x.type === type; });
         var ws = XLSX.utils.json_to_sheet(rows.map(function(x) {
-          return { Type:x.type, 'Serial No':x.serial, Date:x.date, 'Reg No':x.regNo, 'Full Name':x.firstName, Detail:x.detail };
+          return { Type:x.type, 'Serial No':x.serial, Date:x.date, 'Reg No':x.regNo, 'Full Name':x.firstName, Status:(x.voided ? 'VOID' : 'ACTIVE'), 'Void Reason':(x.voidReason || ''), Detail:x.detail };
         }));
         XLSX.utils.book_append_sheet(wb, ws, type);
       });
@@ -6871,7 +7133,54 @@ function feeLoadCurrentTotal() {
       });
     }
   });
+  try { attLockLoadWeb(); } catch (eLock) {}
   try { sgsLoadHolidaysFromServer(false, holRenderTable); } catch (e) {}
+}
+
+window._sgsAttBackdateDays = (typeof window._sgsAttBackdateDays === 'number') ? window._sgsAttBackdateDays : 1;
+window._sgsServerToday = window._sgsServerToday || '';
+
+function attLockLoadWeb() {
+  var stEl = document.getElementById('attLock_status');
+  var sel = document.getElementById('attLock_days');
+  if (stEl) stEl.textContent = '⏳ सध्याची मर्यादा Load होत आहे...';
+  jsonpRequest({ action: 'getAttendanceLockConfig' }, function(r) {
+    if (r && r.status === 'ok' && r.backdateDays !== undefined) {
+      var days = parseInt(r.backdateDays, 10);
+      if (!isNaN(days)) window._sgsAttBackdateDays = days;
+      if (r.today) window._sgsServerToday = String(r.today);
+      if (sel) sel.value = String(window._sgsAttBackdateDays);
+      var lbl = window._sgsAttBackdateDays < 0 ? 'लॉक बंद (सर्व मागील तारखा खुल्या)'
+        : (window._sgsAttBackdateDays === 0 ? 'फक्त आजची तारीख' : ('आज + मागील ' + window._sgsAttBackdateDays + ' दिवस'));
+      if (stEl) stEl.textContent = '✅ सध्याची मर्यादा: ' + lbl;
+    } else if (stEl) {
+      stEl.textContent = '';
+    }
+  });
+}
+
+function attLockSaveWeb() {
+  if (!currentUser || (currentUser.role !== 'super' && currentUser.role !== 'master')) {
+    alert('⚠️ हजेरी संपादन मर्यादा बदलण्याचा अधिकार फक्त Super / Master ला आहे.');
+    return;
+  }
+  var sel = document.getElementById('attLock_days');
+  var stEl = document.getElementById('attLock_status');
+  var days = sel ? parseInt(sel.value, 10) : 1;
+  if (stEl) stEl.textContent = '⏳ जतन होत आहे...';
+  smartSaveRaw({
+    action: 'saveAttendanceLockConfig',
+    backdateDays: days,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      window._sgsAttBackdateDays = days;
+      if (stEl) { stEl.style.color = '#7ef7a0'; stEl.textContent = r.message || '✅ मर्यादा जतन झाली.'; }
+    } else {
+      if (stEl) { stEl.style.color = '#ff9a9a'; stEl.textContent = '❌ ' + friendlyMsg((r && r.message) || 'Save Failed'); }
+    }
+  });
 }
 
 function feeSaveTotal() {
@@ -7987,6 +8296,12 @@ function tchLoadDashboard(force) {
   var today = new Date().toISOString().slice(0,10);
   swrRequest('tchDash:' + currentUser.iyatta + '|' + currentUser.tukdi + ':' + today, {action:'getTeacherDashboard', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, date: today, nocache: force ? '1' : ''}, function(r) {
     if (!r || r.status !== 'ok') return;
+    if (r.attBackdateDays !== undefined && r.attBackdateDays !== null) {
+      var bd = parseInt(r.attBackdateDays, 10);
+      if (!isNaN(bd)) window._sgsAttBackdateDays = bd;
+    }
+    if (r.serverToday) window._sgsServerToday = String(r.serverToday);
+    try { tchUpdateAttLockBanner_(); } catch (eLockB) {}
     document.getElementById('tch_totalStudents').textContent = r.totalStudents;
     document.getElementById('tch_presentToday').textContent = r.presentCount;
     document.getElementById('tch_absentToday').textContent = r.absentCount;
@@ -8063,10 +8378,58 @@ function tchUpdateHolidayBanner_(dateIso) {
   }
 }
 
+function sgsAttDateLockState(dateIso) {
+  var role = (currentUser && currentUser.role) || '';
+  if (role === 'super' || role === 'master') return { locked: false, reason: '' };
+  var d = String(dateIso || '').trim();
+  var mSel = d.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!mSel) return { locked: false, reason: '' };
+  var todayIso = window._sgsServerToday || new Date().toISOString().slice(0, 10);
+  var mTod = todayIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!mTod) return { locked: false, reason: '' };
+  var selMs = Date.UTC(Number(mSel[1]), Number(mSel[2]) - 1, Number(mSel[3]));
+  var todMs = Date.UTC(Number(mTod[1]), Number(mTod[2]) - 1, Number(mTod[3]));
+  var diffDays = Math.round((todMs - selMs) / 86400000);
+  if (diffDays < 0) {
+    return { locked: true, code: 'future_date_locked', reason: '🔒 भविष्यातील तारखेची (' + tchFmtDate(d) + ') हजेरी भरता येत नाही.' };
+  }
+  var maxBack = (typeof window._sgsAttBackdateDays === 'number') ? window._sgsAttBackdateDays : 1;
+  if (maxBack >= 0 && diffDays > maxBack) {
+    var allowTxt = maxBack === 0 ? 'फक्त आजची तारीख' : ('आज + मागील ' + maxBack + ' दिवस');
+    return { locked: true, code: 'backdate_locked', reason: '🔒 मागील तारखेची (' + tchFmtDate(d) + ') हजेरी लॉक आहे (मर्यादा: ' + allowTxt + '). जुन्या तारखेत बदल करण्यासाठी Master / Super Admin शी संपर्क साधा.' };
+  }
+  return { locked: false, reason: '' };
+}
+
+function tchUpdateAttLockBanner_(dateIso) {
+  var date = dateIso || (document.getElementById('tch_attDate') || {}).value || new Date().toISOString().slice(0, 10);
+  var st = sgsAttDateLockState(date);
+  var ban = document.getElementById('tch_attLockBanner');
+  if (ban) {
+    ban.style.display = st.locked ? 'block' : 'none';
+    ban.textContent = st.locked ? st.reason : '';
+  }
+  ['tch_attAllPresentBtn', 'tch_attSaveBtn1', 'tch_attSaveBtn2', 'tch_attCopyPrevBtn'].forEach(function(id) {
+    var b = document.getElementById(id);
+    if (b) b.disabled = !!st.locked;
+  });
+  return st;
+}
+
 function tchInitAttendanceTab() {
   if (!tchRoster.length) { tchLoadRoster(function(){ tchLoadAttendanceForDate(); }); }
   else tchLoadAttendanceForDate();
   try { sgsLoadHolidaysFromServer(false, function(){ tchUpdateHolidayBanner_(); }); } catch (eH) {}
+  try {
+    jsonpRequest({ action: 'getAttendanceLockConfig' }, function(r) {
+      if (r && r.status === 'ok' && r.backdateDays !== undefined) {
+        var bd = parseInt(r.backdateDays, 10);
+        if (!isNaN(bd)) window._sgsAttBackdateDays = bd;
+        if (r.today) window._sgsServerToday = String(r.today);
+        tchUpdateAttLockBanner_();
+      }
+    });
+  } catch (eL) {}
   tchLoadSummary();
 }
 
@@ -8120,6 +8483,7 @@ function tchLoadAttendanceForDate() {
   var dateEl = document.getElementById('tch_attDate');
   var date = (dateEl && dateEl.value) || new Date().toISOString().slice(0,10);
   if (dateEl && !dateEl.value) dateEl.value = date;
+  tchUpdateAttLockBanner_(date);
   tchUpdateHolidayBanner_(date);
   var cBan = document.getElementById('tch_attConflictBanner');
   if (cBan) { cBan.style.display = 'none'; cBan.innerHTML = ''; }
@@ -8404,6 +8768,8 @@ function tchCopyPrevAbsent() {
 function tchMarkAllPresentAndSave() {
   var dateEl = document.getElementById('tch_attDate');
   if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0,10);
+  var lockSt = tchUpdateAttLockBanner_(dateEl ? dateEl.value : '');
+  if (lockSt.locked) { alert(lockSt.reason); return; }
   tchAttMap = {};
   tchAttOnlyAbsent = false;
   var srch = document.getElementById('tch_attSearch');
@@ -8441,6 +8807,11 @@ function tchSaveAttendance(forceOverwrite, allowHolidaySave) {
   var cBan = document.getElementById('tch_attConflictBanner');
   if (cBan) { cBan.style.display = 'none'; cBan.innerHTML = ''; }
   if (!date) { if (stEl) stEl.textContent = '⚠️ तारीख निवडा.'; return; }
+  var lockSt = tchUpdateAttLockBanner_(date);
+  if (lockSt.locked) {
+    if (stEl) { stEl.style.color = '#ff9a9a'; stEl.textContent = lockSt.reason; }
+    return;
+  }
   var absentList = tchBuildAbsentListFromMap();
 
   tchAttDateCache[date] = JSON.parse(JSON.stringify(tchAttMap));
@@ -8463,6 +8834,12 @@ function tchSaveAttendance(forceOverwrite, allowHolidaySave) {
   if (allowHolidaySave) data.allowHolidaySave = '1';
   smartSave(data, function(r) {
     if (syncEl) syncEl.style.display = 'none';
+    if (r && (r.code === 'backdate_locked' || r.code === 'future_date_locked')) {
+      var ban = document.getElementById('tch_attLockBanner');
+      if (ban) { ban.style.display = 'block'; ban.textContent = '🔒 ' + (r.message || 'ही तारीख लॉक आहे.'); }
+      if (stEl) { stEl.style.color = '#ff9a9a'; stEl.textContent = '🔒 ' + (r.message || 'ही तारीख लॉक आहे.'); }
+      return;
+    }
     if (r && r.code === 'holiday_guard') {
       var hMsg = r.message || ('निवडलेली तारीख (' + date + ') सुट्टी / रविवार आहे. तरीही हजेरी Save करायची का?');
       if (confirm('🏖️ ' + hMsg)) {
@@ -8509,39 +8886,145 @@ function tchSaveAttendance(forceOverwrite, allowHolidaySave) {
 }
 
 window._tchFollowups = window._tchFollowups || {};
+window._afActiveCtx = null;
 
-function tchLogAbsentFollowup(regNo, fullName, iyatta, tukdi, contextNote, outcomeLabel, askCustom) {
+function tchLogAbsentFollowup(regNo, fullName, iyatta, tukdi, contextNote, outcomeLabel, askCustom, streakDays, fromDate, toDate, monthKey, prefix) {
   var reg = String(regNo || '').trim();
   if (!reg) { alert('⚠️ Reg No उपलब्ध नाही.'); return; }
-  var reasonText = outcomeLabel || '';
   if (askCustom) {
-    reasonText = prompt(fullName + ' — पालक संपर्क / गृहभेट फॉलो-अप नोंद:', '');
-    if (!reasonText || !reasonText.trim()) return;
-    reasonText = reasonText.trim();
+    openAbsenceFollowupModal({
+      regNo: reg,
+      fullName: fullName,
+      iyatta: iyatta,
+      tukdi: tukdi,
+      streakDays: streakDays || 0,
+      fromDate: fromDate || '',
+      toDate: toDate || '',
+      month: monthKey || '',
+      prefix: prefix || ''
+    });
+    return;
   }
+  var reasonText = outcomeLabel || '';
   var todayDisp = tchFmtDate(new Date().toISOString().slice(0, 10));
-  var remark = '📞 गैरहजर फॉलो-अप (' + todayDisp + '): ' + reasonText + (contextNote ? ' [' + contextNote + ']' : '');
-  var stu = (tchRoster || []).filter(function(x) { return String(x.regNo) === reg; })[0] || {};
-  var data = {
-    action: 'saveDiary',
+  var payload = {
+    action: 'saveAbsenceFollowup',
     regNo: reg,
-    studentId: stu.studentId || '',
-    fullName: fullName || stu.fullName || '',
+    fullName: fullName || '',
     iyatta: iyatta || (currentUser && currentUser.iyatta) || '',
     tukdi: tukdi || (currentUser && currentUser.tukdi) || '',
-    type: 'personal',
-    remark: remark,
-    enteredBy: (currentUser && currentUser.username) || ''
+    streakDays: streakDays || 0,
+    fromDate: fromDate || '',
+    toDate: toDate || '',
+    contactMode: 'कॉल',
+    reason: reasonText,
+    followupStatus: reasonText.indexOf('उद्या') !== -1 ? 'उद्यापासून शाळेत येईल' : (reasonText.indexOf('गृहभेट') !== -1 ? 'गृहभेट आवश्यक' : 'पालकांशी बोलणे झाले'),
+    note: contextNote || '',
+    month: monthKey || (toDate ? String(toDate).slice(0, 7) : ''),
+    requesterUser: (currentUser && currentUser.username) || '',
+    requesterRole: (currentUser && currentUser.role) || ''
   };
-  var badgeText = '✅ ' + reasonText + ' (' + todayDisp + ')';
-  window._tchFollowups[reg] = badgeText;
+  var badgeText = '⏳ जतन होत आहे...';
   var badgeEl = document.getElementById('fup_badge_' + reg);
   if (badgeEl) badgeEl.textContent = badgeText;
-  smartSave(data, function(r) {
-    if (badgeEl) {
-      if (r && r.status === 'ok') badgeEl.textContent = '✅ डायरीत जतन: ' + reasonText;
-      else if (r && r.queued) badgeEl.textContent = '📦 ऑफलाइन रांगेत जतन: ' + reasonText;
-      else if (r && r.message) badgeEl.textContent = '❌ ' + r.message;
+  smartSaveRaw(payload, function(r) {
+    if (r && r.status === 'ok') {
+      var savedTxt = '✅ पाठपुरावा जतन: ' + reasonText + ' (' + todayDisp + ')';
+      window._tchFollowups[reg] = savedTxt;
+      if (badgeEl) badgeEl.textContent = savedTxt;
+    } else if (badgeEl) {
+      badgeEl.textContent = '❌ ' + friendlyMsg((r && r.message) || 'Save Failed');
+    }
+  });
+}
+
+function openAbsenceFollowupModal(ctx) {
+  var modal = document.getElementById('absenceFollowupModal');
+  if (!modal || !ctx) return;
+  window._afActiveCtx = ctx;
+  var sub = document.getElementById('afModalSub');
+  if (sub) {
+    sub.textContent = (ctx.fullName || ctx.regNo) + ' (' + (ctx.iyatta || '') + ' ' + (ctx.tukdi || '') + ')' + (ctx.streakDays ? (' • सलग ' + ctx.streakDays + ' दिवस') : '');
+  }
+  var rInp = document.getElementById('af_reason');
+  var nInp = document.getElementById('af_note');
+  var stEl = document.getElementById('af_saveStatus');
+  if (rInp) rInp.value = '';
+  if (nInp) nInp.value = '';
+  if (stEl) stEl.textContent = '';
+  document.querySelectorAll('#af_presets .fup-preset-chip').forEach(function(b) { b.classList.remove('active'); });
+  modal.style.display = 'flex';
+  loadAbsenceFollowupHistoryModal(ctx.regNo, ctx.month || '');
+}
+
+function closeAbsenceFollowupModal() {
+  var modal = document.getElementById('absenceFollowupModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function afPickReason(btn, txt) {
+  document.querySelectorAll('#af_presets .fup-preset-chip').forEach(function(b) { b.classList.remove('active'); });
+  if (btn) btn.classList.add('active');
+  var rInp = document.getElementById('af_reason');
+  if (rInp) rInp.value = txt;
+}
+
+function loadAbsenceFollowupHistoryModal(regNo, month) {
+  var histEl = document.getElementById('af_historyList');
+  if (!histEl) return;
+  histEl.innerHTML = '⏳ मागील नोंदी Load होत आहेत...';
+  jsonpRequest({ action: 'getAbsenceFollowups', regNo: regNo, month: '', requesterRole: (currentUser && currentUser.role) || '' }, function(r) {
+    if (!r || r.status !== 'ok') { histEl.innerHTML = '⚠️ नोंदी लोड करता आल्या नाहीत.'; return; }
+    var list = r.data || [];
+    if (!list.length) { histEl.innerHTML = 'ℹ️ या विद्यार्थ्याचा पूर्वीचा पाठपुरावा नोंदवलेला नाही.'; return; }
+    histEl.innerHTML = list.slice(0, 12).map(function(f) {
+      return '<div style="padding:6px 8px;margin-bottom:5px;border-radius:7px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)">'
+        + '<div><b>' + pmEsc(f.reason) + '</b> — <span style="color:#93c5fd">' + pmEsc(f.status || '') + '</span> <span style="opacity:.75">(' + pmEsc(f.contactMode || 'कॉल') + ')</span></div>'
+        + (f.note ? '<div style="opacity:.9;margin-top:2px">💬 ' + pmEsc(f.note) + '</div>' : '')
+        + '<div style="font-size:10.5px;opacity:.65;margin-top:2px">' + pmEsc(f.timestamp || '') + (f.by ? (' • ' + pmEsc(f.by)) : '') + '</div>'
+        + '</div>';
+    }).join('');
+  });
+}
+
+function saveAbsenceFollowupWeb() {
+  var ctx = window._afActiveCtx;
+  if (!ctx || !ctx.regNo) return;
+  var reason = ((document.getElementById('af_reason') || {}).value || '').trim();
+  var mode = ((document.getElementById('af_mode') || {}).value || 'कॉल').trim();
+  var fStatus = ((document.getElementById('af_status') || {}).value || 'पालकांशी बोलणे झाले').trim();
+  var note = ((document.getElementById('af_note') || {}).value || '').trim();
+  var stEl = document.getElementById('af_saveStatus');
+  var btn = document.getElementById('af_saveBtn');
+  if (!reason) { if (stEl) { stEl.style.color = '#ff9a9a'; stEl.textContent = '⚠️ कृपया गैरहजेरीचे कारण लिहा किंवा निवडा.'; } return; }
+  if (btn) btn.disabled = true;
+  if (stEl) { stEl.style.color = '#ffe07a'; stEl.textContent = '⏳ जतन होत आहे...'; }
+  smartSaveRaw({
+    action: 'saveAbsenceFollowup',
+    regNo: ctx.regNo,
+    studentId: ctx.studentId || '',
+    fullName: ctx.fullName || '',
+    iyatta: ctx.iyatta || (currentUser && currentUser.iyatta) || '',
+    tukdi: ctx.tukdi || (currentUser && currentUser.tukdi) || '',
+    streakDays: ctx.streakDays || 0,
+    fromDate: ctx.fromDate || '',
+    toDate: ctx.toDate || '',
+    contactMode: mode,
+    reason: reason,
+    followupStatus: fStatus,
+    note: note,
+    month: ctx.month || '',
+    requesterUser: (currentUser && currentUser.username) || '',
+    requesterRole: (currentUser && currentUser.role) || ''
+  }, function(r) {
+    if (btn) btn.disabled = false;
+    if (r && r.status === 'ok') {
+      if (stEl) { stEl.style.color = '#7ef7a0'; stEl.textContent = r.message || '✅ पाठपुरावा जतन झाला!'; }
+      loadAbsenceFollowupHistoryModal(ctx.regNo, ctx.month || '');
+      if (ctx.prefix === 'tchana' && typeof tchAnaLoad === 'function') tchAnaLoad();
+      else if (ctx.prefix === 'atta' && typeof attaLoad === 'function') attaLoad();
+    } else {
+      if (stEl) { stEl.style.color = '#ff9a9a'; stEl.textContent = '❌ ' + friendlyMsg((r && r.message) || 'Save Failed'); }
     }
   });
 }
@@ -9352,6 +9835,7 @@ function saLoadAll() {
   saLoadDiagnostics();
   saLoadBackupStatus();
   promoLoadPreview();
+  saLoadMonthlyArchive();
 }
 
 function getDiagnosticsStorageInfo() {
@@ -10640,6 +11124,17 @@ function tchAnaLoad() {
     minRun: document.getElementById('tchana_run').value, requesterRole: currentUser.role}, function(r) { attaRender('tchana', r); });
 }
 var _attaLast = {};
+function afRenderLatestPill_(x) {
+  var af = x && x.latestFollowup;
+  if (!af) return '';
+  var cntTxt = (x.followupCount && x.followupCount > 1) ? (' (' + x.followupCount + ' नोंदी)') : '';
+  return '<div class="fup-pill">📝 <b>' + escRpHtml(af.reason || '') + '</b>'
+    + (af.status ? (' • ' + escRpHtml(af.status)) : '')
+    + (af.contactMode ? (' (' + escRpHtml(af.contactMode) + ')') : '')
+    + (af.note ? (' — ' + escRpHtml(af.note)) : '')
+    + (af.by ? (' <span style="opacity:.75">[' + escRpHtml(af.by) + ']</span>') : '')
+    + cntTxt + '</div>';
+}
 function attaRender(prefix, r) {
   var out = document.getElementById(prefix + '_out');
   if (!r || r.status !== 'ok') { out.innerHTML = '❌ ' + ((r && r.message) || 'Load Failed'); return; }
@@ -10656,8 +11151,9 @@ function attaRender(prefix, r) {
       shortList.map(function(x) {
         var msg = 'नमस्कार, आपला पाल्य ' + x.fullName + ' (' + x.iyatta + ' ' + x.tukdi + ') यांची ' + r.month + ' महिन्याची उपस्थिती ' + x.pct + '% (' + x.present + '/' + x.workingDays + ' दिवस) असून ती ७५% पेक्षा कमी आहे. कृपया विद्यार्थ्याला नियमित शाळेत पाठवावे. — श्री. गो. से. हायस्कूल, पाचोरा';
         var effInfo = (x.approvedLeave > 0 && x.effectivePct != null && x.effectivePct !== x.pct) ? (' | सवलतीसह: ' + x.effectivePct + '%') : '';
-        return '<div style="margin-top:5px;font-size:12.5px">• <b>' + escRpHtml(x.fullName) + '</b> (Roll ' + escRpHtml(x.rollNo || '—') + ') — <b style="color:#ff9a9a">' + x.pct + '%</b> (' + x.present + '/' + x.workingDays + ' हजर' + effInfo + ') ' +
-          '<a href="' + waHref(x.mobile, msg) + '" target="_blank" rel="noopener" style="color:#7be08a;text-decoration:none">📲 पालक सूचना</a></div>';
+        var fupBtn = x.regNo ? (' <button type="button" class="btn btn-gold btn-sm" style="padding:2px 8px;font-size:11px;margin-left:4px" onclick=\'openAbsenceFollowupModal(' + pmEsc(JSON.stringify({ regNo: String(x.regNo), fullName: x.fullName || '', iyatta: x.iyatta || '', tukdi: x.tukdi || '', streakDays: x.maxRun || 0, month: r.month || '', prefix: prefix })) + ')\'>📝 पाठपुरावा</button>') : '';
+        return '<div style="margin-top:6px;font-size:12.5px"><div>• <b>' + escRpHtml(x.fullName) + '</b> (Roll ' + escRpHtml(x.rollNo || '—') + ') — <b style="color:#ff9a9a">' + x.pct + '%</b> (' + x.present + '/' + x.workingDays + ' हजर' + effInfo + ') ' +
+          '<a href="' + waHref(x.mobile, msg) + '" target="_blank" rel="noopener" style="color:#7be08a;text-decoration:none">📲 पालक सूचना</a>' + fupBtn + '</div>' + afRenderLatestPill_(x) + '</div>';
       }).join('') + '</div>';
   }
   if (r.streaks.length) {
@@ -10668,16 +11164,21 @@ function attaRender(prefix, r) {
       var iyEsc = pmEsc(JSON.stringify(String(x.iyatta || '')));
       var tukEsc = pmEsc(JSON.stringify(String(x.tukdi || '')));
       var noteEsc = pmEsc(JSON.stringify('सलग ' + x.run + ' दिवस गैरहजर (' + x.from + ' ते ' + x.to + ')'));
+      var fromEsc = pmEsc(JSON.stringify(String(x.from || '')));
+      var toEsc = pmEsc(JSON.stringify(String(x.to || '')));
+      var moEsc = pmEsc(JSON.stringify(String(r.month || '')));
+      var pfxEsc = pmEsc(JSON.stringify(String(prefix || '')));
       var fup = (window._tchFollowups && x.regNo && window._tchFollowups[String(x.regNo)]) || '';
       return '<div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,150,150,.22)">' +
         '<div>• <b>' + escRpHtml(x.fullName) + '</b> (' + escRpHtml(x.iyatta + ' ' + x.tukdi) + ') — <b style="color:#ff9a9a">' + x.run + ' दिवस</b> (' + escRpHtml(x.from) + ' → ' + escRpHtml(x.to) + ') ' +
         '<a href="' + waHref(x.mobile, m) + '" target="_blank" rel="noopener" style="color:#7be08a;text-decoration:none">📲 पालकांना कळवा</a></div>' +
+        afRenderLatestPill_(x) +
         (x.regNo ? ('<div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap;align-items:center">' +
-          '<button type="button" class="btn btn-blue btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'🤒 आजारी\',false)">🤒 आजारी</button>' +
-          '<button type="button" class="btn btn-blue btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'🚆 गावी गेले\',false)">🚆 गावी गेले</button>' +
-          '<button type="button" class="btn btn-green btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'📞 बोलणे झाले — उद्या येईल\',false)">📞 उद्या येईल</button>' +
-          '<button type="button" class="btn btn-orange btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'🏠 गृहभेट आवश्यक\',false)">🏠 गृहभेट</button>' +
-          '<button type="button" class="btn btn-gold btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'\',true)">📝 इतर नोंद</button>' +
+          '<button type="button" class="btn btn-blue btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'🤒 आजारी\',false,' + Number(x.run || 0) + ',' + fromEsc + ',' + toEsc + ',' + moEsc + ',' + pfxEsc + ')">🤒 आजारी</button>' +
+          '<button type="button" class="btn btn-blue btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'🚆 गावी गेले\',false,' + Number(x.run || 0) + ',' + fromEsc + ',' + toEsc + ',' + moEsc + ',' + pfxEsc + ')">🚆 गावी गेले</button>' +
+          '<button type="button" class="btn btn-green btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'📞 उद्या येईल\',false,' + Number(x.run || 0) + ',' + fromEsc + ',' + toEsc + ',' + moEsc + ',' + pfxEsc + ')">📞 उद्या येईल</button>' +
+          '<button type="button" class="btn btn-orange btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'🏠 गृहभेट आवश्यक\',false,' + Number(x.run || 0) + ',' + fromEsc + ',' + toEsc + ',' + moEsc + ',' + pfxEsc + ')">🏠 गृहभेट</button>' +
+          '<button type="button" class="btn btn-gold btn-sm" style="padding:2px 8px;font-size:11px" onclick="tchLogAbsentFollowup(' + regEsc + ',' + nameEsc + ',' + iyEsc + ',' + tukEsc + ',' + noteEsc + ',\'\',true,' + Number(x.run || 0) + ',' + fromEsc + ',' + toEsc + ',' + moEsc + ',' + pfxEsc + ')">📝 पाठपुरावा नोंदवा</button>' +
           '<span id="fup_badge_' + pmEsc(String(x.regNo)) + '" style="font-size:11px;color:#7ef7a0;font-weight:700">' + pmEsc(fup) + '</span>' +
         '</div>') : '') +
       '</div>';
@@ -11983,6 +12484,7 @@ function arTab(name, force) {
   var body = document.getElementById('ar_body');
   archBanner('ar_anchor', false);
   if (name === 'cmp') { arRenderCmp(); return; }   // V19.60: तुलना — स्वतःची दोन वर्षे निवडते
+  if (name === 'monthly') { arRenderMonthly(); return; }   // V19.72: मासिक बॅकअप Viewer
   if (!arS.year) { body.innerHTML = '<div>👆 आधी वर्ष निवडून "लोड करा" दाबा.</div>'; return; }
   if (arS.data[name]) { arRender(name); return; }
   var seq = ++arS.seq, yr = arS.year;
@@ -12469,7 +12971,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '19.70');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '19.71');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -12517,6 +13019,14 @@ function verCheck() {
   _verAsked = true;
   try {
     jsonpRequest({action: 'ping'}, function(r) {
+      if (r && r.status === 'ok') {
+        if (r.attBackdateDays !== undefined && r.attBackdateDays !== null) {
+          var bd = parseInt(r.attBackdateDays, 10);
+          if (!isNaN(bd)) window._sgsAttBackdateDays = bd;
+        }
+        if (r.serverToday) window._sgsServerToday = String(r.serverToday);
+        try { tchUpdateAttLockBanner_(); } catch (eB) {}
+      }
       if (r && r.status === 'ok' && r.version) {
         _srvVer = r.version;
         _srvSchemaVer = parseInt(r.schemaVersion || '0', 10) || 0;
@@ -15428,7 +15938,7 @@ function resolveDriveThumbUrl(photoUrl) {
   if (!u) return '';
   if (u.indexOf('data:image') === 0) return u;
   var m = u.match(/[?&]id=([a-zA-Z0-9_-]+)/) || u.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (m && m[1]) return 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w300';
+  if (m && m[1]) return 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w500';
   return u;
 }
 
@@ -15742,18 +16252,21 @@ function initDuplicateCheckListeners() {
   });
 }
 
-// ---- 5: Direct Camera Capture + Interactive Square Cropper (<10 KB JPEG) ----
+// ---- 5: Direct Camera Capture + Interactive 4:5 Passport Cropper (<= 40 KB WebP, Guide Overlay & Blur Check) ----
 var _cropState = {
   target: 'entry',
   stream: null,
   facing: 'environment',
   img: null,
+  aspectMode: '4:5',
+  rotationDeg: 0,
   offsetX: 0,
   offsetY: 0,
   dragging: false,
   lastX: 0,
   lastY: 0,
-  initDone: false
+  initDone: false,
+  qualityTimer: null
 };
 
 function stopCropCameraStream() {
@@ -15855,7 +16368,7 @@ function openPhotoCaptureModal(target) {
   }
   stopCropCameraStream();
   navigator.mediaDevices.getUserMedia({
-    video: { facingMode: _cropState.facing, width: { ideal: 640 }, height: { ideal: 640 } },
+    video: { facingMode: _cropState.facing, width: { ideal: 960 }, height: { ideal: 1200 } },
     audio: false
   }).then(function(stream) {
     _cropState.stream = stream;
@@ -15885,7 +16398,7 @@ function captureFromCameraVideo() {
     stopCropCameraStream();
     loadImageIntoCropper(img);
   };
-  img.src = tmp.toDataURL('image/jpeg', 0.92);
+  img.src = tmp.toDataURL('image/png');
 }
 
 function triggerCropFilePicker(target) {
@@ -15913,9 +16426,93 @@ function loadFileIntoCropper(file) {
   });
 }
 
+function setCropAspectMode(mode) {
+  _cropState.aspectMode = (mode === '1:1') ? '1:1' : '4:5';
+  _cropState.offsetX = 0;
+  _cropState.offsetY = 0;
+  var isPass = (_cropState.aspectMode === '4:5');
+  var pw = 240, ph = isPass ? 300 : 240;
+  var wrap = document.getElementById('cropCanvasWrap');
+  var c = document.getElementById('cropPreviewCanvas');
+  var ov = document.getElementById('cropGuideOverlay');
+  if (wrap) { wrap.style.width = pw + 'px'; wrap.style.height = ph + 'px'; }
+  if (c) { c.width = pw; c.height = ph; c.style.width = pw + 'px'; c.style.height = ph + 'px'; }
+  if (ov) { ov.width = pw; ov.height = ph; ov.style.width = pw + 'px'; ov.style.height = ph + 'px'; }
+  var b45 = document.getElementById('cropRatio45Btn');
+  var b11 = document.getElementById('cropRatio11Btn');
+  if (b45) b45.className = 'btn btn-sm ' + (isPass ? 'btn-gold' : 'btn-gray');
+  if (b11) b11.className = 'btn btn-sm ' + (!isPass ? 'btn-gold' : 'btn-gray');
+  renderCropCanvas();
+}
+
+function rotateCropImage(deltaDeg) {
+  _cropState.rotationDeg = ((_cropState.rotationDeg || 0) + deltaDeg + 360) % 360;
+  _cropState.offsetX = 0;
+  _cropState.offsetY = 0;
+  renderCropCanvas();
+}
+
+function resetCropTransform() {
+  _cropState.rotationDeg = 0;
+  _cropState.offsetX = 0;
+  _cropState.offsetY = 0;
+  var zr = document.getElementById('cropZoomRange');
+  if (zr) zr.value = '1';
+  renderCropCanvas();
+}
+
+function drawCropGuideOverlay_() {
+  var ov = document.getElementById('cropGuideOverlay');
+  if (!ov) return;
+  var ctx = ov.getContext('2d');
+  var w = ov.width, h = ov.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.setLineDash([6, 5]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(255, 224, 122, 0.82)';
+
+  if (_cropState.aspectMode === '4:5') {
+    var cx = w / 2, cy = h * 0.35;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w * 0.24, h * 0.22, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Eye guide line
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - w * 0.18, cy - h * 0.02);
+    ctx.lineTo(cx + w * 0.18, cy - h * 0.02);
+    ctx.stroke();
+
+    // Shoulders arc
+    ctx.strokeStyle = 'rgba(255, 224, 122, 0.68)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, h * 0.93, w * 0.38, h * 0.28, 0, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(w / 2, h * 0.40, w * 0.26, h * 0.29, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
+  ctx.fillRect(w * 0.12, h - 22, w * 0.76, 17);
+  ctx.fillStyle = '#ffe07a';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('चेहरा व खांदे चौकटीत ठेवा', w / 2, h - 10);
+  ctx.restore();
+}
+
 function loadImageIntoCropper(img) {
   stopCropCameraStream();
   _cropState.img = img;
+  _cropState.rotationDeg = 0;
+  _cropState.aspectMode = '4:5';
   _cropState.offsetX = 0;
   _cropState.offsetY = 0;
   var zr = document.getElementById('cropZoomRange');
@@ -15928,7 +16525,27 @@ function loadImageIntoCropper(img) {
   if (camArea) camArea.style.display = 'none';
   if (canArea) canArea.style.display = 'flex';
   if (st) st.textContent = '';
-  renderCropCanvas();
+  setCropAspectMode('4:5');
+}
+
+function drawCropToCanvas_(ctx, cw, ch, img, zoom, offX, offY, rotDeg) {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, cw, ch);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  var rad = (rotDeg || 0) * Math.PI / 180;
+  var swapWH = ((rotDeg || 0) % 180 !== 0);
+  var effW = swapWH ? img.height : img.width;
+  var effH = swapWH ? img.width : img.height;
+  var baseScale = Math.max(cw / effW, ch / effH);
+  var drawW = img.width * baseScale * zoom;
+  var drawH = img.height * baseScale * zoom;
+
+  ctx.save();
+  ctx.translate(cw / 2 + offX, ch / 2 + offY);
+  if (rad) ctx.rotate(rad);
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
 }
 
 function renderCropCanvas() {
@@ -15937,47 +16554,72 @@ function renderCropCanvas() {
   if (!c || !img) return;
   var ctx = c.getContext('2d');
   var cw = c.width, ch = c.height;
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, cw, ch);
   var zoom = parseFloat((document.getElementById('cropZoomRange') || {}).value || '1') || 1;
-  var baseScale = Math.max(cw / img.width, ch / img.height);
-  var dw = img.width * baseScale * zoom;
-  var dh = img.height * baseScale * zoom;
-  var dx = (cw - dw) / 2 + _cropState.offsetX;
-  var dy = (ch - dh) / 2 + _cropState.offsetY;
-  ctx.drawImage(img, dx, dy, dw, dh);
+  drawCropToCanvas_(ctx, cw, ch, img, zoom, _cropState.offsetX, _cropState.offsetY, _cropState.rotationDeg);
+  drawCropGuideOverlay_();
+
+  var isPass = (_cropState.aspectMode !== '1:1');
   var estEl = document.getElementById('cropSizeEst');
-  if (estEl) estEl.textContent = '✨ Save करताना आपोआप < 10 KB (220×220 JPEG) होईल';
+  if (estEl) {
+    estEl.textContent = isPass
+      ? '✨ Save करताना 4:5 पासपोर्ट (360×450 • ≤ 40 KB WebP) होईल'
+      : '✨ Save करताना चौरस (400×400 • ≤ 40 KB WebP) होईल';
+  }
+  clearTimeout(_cropState.qualityTimer);
+  _cropState.qualityTimer = setTimeout(function() {
+    var qb = document.getElementById('cropQualityBadge');
+    if (!qb) return;
+    var rep = analyzeCanvasPhotoQuality_(c, img.width, img.height);
+    qb.style.display = 'block';
+    qb.style.background = rep.isOk ? '#123821' : '#4a3210';
+    qb.style.color = rep.isOk ? '#86f7b0' : '#ffe08a';
+    qb.style.border = '1px solid ' + (rep.isOk ? '#2e7d47' : '#d4902a');
+    qb.textContent = rep.badgeText;
+  }, 160);
 }
 
-function exportCroppedUnder10KB() {
-  var srcCanvas = document.getElementById('cropPreviewCanvas');
-  if (!srcCanvas) return { b64: '', bytes: 0, mimeType: 'image/jpeg' };
-  var mime = preferredPhotoMime_();
-  var side = mime === 'image/webp' ? 240 : 220;
-  var q = 0.80;
-  var best = '';
-  var bestBytes = Infinity;
-  for (var i = 0; i < 14; i++) {
-    var out = document.createElement('canvas');
-    out.width = side;
-    out.height = side;
-    out.getContext('2d').drawImage(srcCanvas, 0, 0, side, side);
-    var b64 = out.toDataURL(mime, q).split(',')[1];
-    var bytes = estimateBase64Bytes(b64);
-    best = b64;
-    bestBytes = bytes;
-    if (bytes <= 9800) break;
-    if (q > 0.42) q -= 0.08;
-    else side = Math.max(100, Math.round(side * 0.85));
-  }
-  return { b64: best, bytes: bestBytes, mimeType: mime };
+function exportCroppedPassportPhoto() {
+  var img = _cropState.img;
+  var previewCanvas = document.getElementById('cropPreviewCanvas');
+  if (!img || !previewCanvas) return { b64: '', bytes: 0, mimeType: 'image/webp' };
+
+  var isPass = (_cropState.aspectMode !== '1:1');
+  var outW = isPass ? 360 : 400;
+  var outH = isPass ? 450 : 400;
+  var pvW = previewCanvas.width || 240;
+  var pvH = previewCanvas.height || (isPass ? 300 : 240);
+  var zoom = parseFloat((document.getElementById('cropZoomRange') || {}).value || '1') || 1;
+
+  // Render directly from original source at 2x supersampled canvas (zero double lossy compression)
+  var superW = outW * 2, superH = outH * 2;
+  var superC = document.createElement('canvas');
+  superC.width = superW;
+  superC.height = superH;
+  var ratioX = superW / pvW;
+  var ratioY = superH / pvH;
+  drawCropToCanvas_(
+    superC.getContext('2d'),
+    superW,
+    superH,
+    img,
+    zoom,
+    _cropState.offsetX * ratioX,
+    _cropState.offsetY * ratioY,
+    _cropState.rotationDeg
+  );
+
+  return encodeCanvasQualityFirst_(superC, outW, outH, 40 * 1024, 45 * 1024);
 }
+var exportCroppedUnder10KB = exportCroppedPassportPhoto;
 
 function confirmCroppedPhoto() {
-  var res = exportCroppedUnder10KB();
+  var res = exportCroppedPassportPhoto();
   if (!res.b64) return;
-  var mime = res.mimeType || 'image/jpeg';
+  if (res.overLimit) {
+    alert('⚠️ फोटो 45 KB पेक्षा मोठा झाला — कृपया थोडा झूम समायोजित करा किंवा दुसरा फोटो निवडा.');
+    return;
+  }
+  var mime = res.mimeType || 'image/webp';
   var dataUri = 'data:' + mime + ';base64,' + res.b64;
   closePhotoCropModal();
   if (_cropState.target === 'profile' || _cropState.target === 'personal') {
@@ -16002,7 +16644,7 @@ function confirmCroppedPhoto() {
         if (pcWrap && isModalTarget) {
           pcWrap.innerHTML = '<img src="' + escAttr(photoUrl) + '" alt="photo">';
         }
-        if (pst) { pst.style.color = '#7ef7a0'; pst.textContent = '✅ फोटो अपडेट झाला!'; }
+        if (pst) { pst.style.color = '#7ef7a0'; pst.textContent = '✅ 4:5 पासपोर्ट फोटो अपडेट झाला! (' + (res.bytes/1024).toFixed(1) + ' KB)'; }
       } else {
         if (pst) { pst.style.color = '#ffb0b0'; pst.textContent = '❌ ' + (errMsg || 'Upload failed'); }
       }
@@ -16016,7 +16658,7 @@ function confirmCroppedPhoto() {
     if (prev) { prev.src = dataUri; prev.style.display = 'block'; }
     if (ico) ico.style.display = 'none';
     if (txt) txt.style.display = 'none';
-    showPhotoStatus('✅ Cropped ' + (res.bytes/1024).toFixed(1) + ' KB तयार (Save/Upload दाबा)', 'ok');
+    showPhotoStatus('✅ 4:5 पासपोर्ट ' + (res.bytes/1024).toFixed(1) + ' KB तयार (Save/Upload दाबा)', 'ok');
   }
 }
 
@@ -16885,6 +17527,254 @@ function exportCategorySummaryPdf(opts) {
     Promise.all([document.fonts.load('400 11pt "Noto Sans Devanagari"'), document.fonts.ready]).then(go).catch(go);
   } else go();
 }
+
+// =====================================================================
+// V19.72 — मासिक बॅकअप Viewer & दर १० तारखेला Auto-Archive + Sheet Optimizer
+// =====================================================================
+var _maState = { cfg: null, lastData: null };
+
+function saLoadMonthlyArchive() {
+  var st = document.getElementById('sa_maStatus');
+  if (!st || !currentUser || currentUser.role !== 'super') return;
+  st.textContent = '⏳ मासिक बॅकअप व ऑप्टिमायझर स्थिती लोड होत आहे...';
+  jsonpRequest({ action: 'getMonthlyArchiveConfig', requesterRole: currentUser.role }, function(r) {
+    if (!r || r.status !== 'ok' || !r.config) {
+      st.innerHTML = '❌ ' + arE(friendlyMsg((r && r.message && r.message !== 'Running!') ? r.message : 'नवीन Code.gs (V19.74) Apps Script मध्ये Copy-Paste करून Deploy New Version करा.'));
+      return;
+    }
+    _maState.cfg = r;
+    var cfg = r.config || {};
+    var elA10 = document.getElementById('sa_maAuto10'); if (elA10) elA10.checked = !!cfg.auto10thEnabled;
+    var elAtt = document.getElementById('sa_maArchAtt'); if (elAtt) elAtt.checked = cfg.archiveAttendance !== false;
+    var elAud = document.getElementById('sa_maArchAudit'); if (elAud) elAud.checked = cfg.archiveAudit !== false;
+    var elTrim = document.getElementById('sa_maAutoTrim'); if (elTrim) elTrim.checked = cfg.autoTrim !== false;
+    var elCsv = document.getElementById('sa_maCsvMonths');
+    if (elCsv) elCsv.value = String(cfg.csvAgeMonths || 6);
+
+    st.innerHTML = (r.triggerInstalled
+      ? '🟢 <b>Auto-Archive Trigger सक्रिय:</b> दर महिन्याच्या १० तारखेला पहाटे ३ वा. मागील महिन्यांचा डेटा बाह्य फाइलमध्ये हलवला जाईल.'
+      : '⚪ <b>Auto-Archive Trigger बंद आहे.</b> खाली चेकबॉक्स निवडून "सेटिंग्ज जतन करा" दाबल्यास दर १० तारखेचे वेळापत्रक सुरू होईल.');
+
+    var pv = r.preview || {};
+    var pvEl = document.getElementById('sa_maPreview');
+    if (pvEl) {
+      var movedTxt = (pv.movedSheets && pv.movedSheets.length) ? pv.movedSheets.join(', ') : 'काहीही बाकी नाही';
+      var csvTxt = (pv.csvConverted && pv.csvConverted.length) ? pv.csvConverted.join(', ') : 'नाही';
+      pvEl.innerHTML = '<b>📋 पुढील 10-तारीख Run पूर्व-तपासणी (Cutoff &lt;= ' + arE(pv.cutoffMonth || '—') + '):</b><br>' +
+        '• हलवण्यायोग्य मासिक Sheets: <b>' + (pv.movedCount || 0) + '</b> (' + arE(movedTxt) + ')<br>' +
+        '• Student_Audit ओळी हलवणे: <b>' + fmtIN(pv.auditRowsMoved || 0) + '</b> · Drive CSV मध्ये: <b>' + (pv.csvConvertedCount || 0) + '</b> (' + arE(csvTxt) + ')<br>' +
+        '• अंदाजे मोकळे होणारे Cells: <b>' + fmtIN(pv.freedCells || 0) + '</b>';
+    }
+
+    var lr = r.lastRun;
+    var lrEl = document.getElementById('sa_maLastRun');
+    if (lrEl) {
+      lrEl.innerHTML = lr
+        ? ('🕒 <b>शेवटचा Archive Run:</b> ' + arE(lr.ranAt || '') + ' · Cutoff: ' + arE(lr.cutoffMonth || '') +
+           ' · Sheets: <b>' + (lr.movedCount || 0) + '</b> · Audit ओळी: <b>' + fmtIN(lr.auditRowsMoved || 0) +
+           '</b> · Drive CSV: <b>' + (lr.csvConvertedCount || 0) + '</b> · Trim/मोकळे Cells: <b>' + fmtIN(lr.freedCells || 0) + '</b>')
+        : 'ℹ️ अद्याप मासिक Archive चालवलेले नाही.';
+    }
+
+    var filesEl = document.getElementById('sa_maFiles');
+    if (filesEl) {
+      var af = r.archiveFiles || [];
+      filesEl.innerHTML = af.length
+        ? ('<b>🗄️ SGS Monthly Archive फाइल्स:</b> ' + af.map(function(f) {
+            return '<a href="' + arE(f.url) + '" target="_blank" rel="noopener" style="color:#7bc0ff;margin-right:10px">' + arE(f.name || ('Archive ' + f.year)) + '</a>';
+          }).join(''))
+        : '';
+    }
+  });
+}
+
+function saSaveMonthlyArchiveCfg() {
+  var st = document.getElementById('sa_maReport');
+  if (!st || !currentUser || currentUser.role !== 'super') return;
+  st.style.color = '#ffe07a';
+  st.textContent = '⏳ सेटिंग्ज जतन होत आहेत...';
+  smartSaveRaw({
+    action: 'saveMonthlyArchiveConfig',
+    auto10thEnabled: (document.getElementById('sa_maAuto10') || {}).checked ? '1' : '0',
+    archiveAttendance: (document.getElementById('sa_maArchAtt') || {}).checked ? '1' : '0',
+    archiveAudit: (document.getElementById('sa_maArchAudit') || {}).checked ? '1' : '0',
+    autoTrim: (document.getElementById('sa_maAutoTrim') || {}).checked ? '1' : '0',
+    csvAgeMonths: (document.getElementById('sa_maCsvMonths') || {}).value || '6',
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      st.style.color = '#7be08a';
+      st.textContent = r.message || '✅ सेटिंग्ज जतन झाल्या!';
+      setTimeout(saLoadMonthlyArchive, 600);
+    } else {
+      st.style.color = '#ff9a9a';
+      st.textContent = '❌ ' + friendlyMsg((r && r.message) || 'जतन अयशस्वी');
+    }
+  });
+}
+
+function saRunMonthlyArchive(isDry) {
+  var st = document.getElementById('sa_maReport');
+  if (!st || !currentUser || currentUser.role !== 'super') return;
+  var confirmTxt = ((document.getElementById('sa_maConfirm') || {}).value || '').trim().toUpperCase();
+  if (!isDry && confirmTxt !== 'ARCHIVE10') {
+    st.style.color = '#ff9a9a';
+    st.textContent = '⚠️ प्रत्यक्ष Archive चालवण्यासाठी खात्री बॉक्समध्ये ARCHIVE10 टाइप करा.';
+    return;
+  }
+  if (!isDry && !confirm('मागील महिन्यांचा डेटा बाह्य Monthly Archive फाइलमध्ये हलवायचा व जुने लॉग Drive CSV मध्ये रूपांतरित करायचे?\n\nसर्व नोंदी मूळ फाइलमधून काढण्यापूर्वी प्रत तपासली जाईल आणि App मधून पाहता येतील.')) {
+    return;
+  }
+  st.style.color = '#ffe07a';
+  st.textContent = isDry ? '⏳ पूर्व-तपासणी चालू आहे...' : '⏳ मासिक Archive व ऑप्टिमायझेशन चालू आहे (१-२ मिनिटे लागू शकतात)...';
+  smartSaveRaw({
+    action: 'runMonthlyArchiveNow',
+    dryRun: isDry ? '1' : '0',
+    includePrevMonth: '1',
+    confirm: isDry ? '' : confirmTxt,
+    requesterUser: currentUser.username,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (r && r.status === 'ok') {
+      var x = r.extra || {};
+      st.style.color = '#7be08a';
+      st.innerHTML = arE(r.message || '✅ पूर्ण') +
+        (x.movedSheets && x.movedSheets.length ? ('<br>📦 Sheets: ' + arE(x.movedSheets.join(', '))) : '') +
+        (x.csvConverted && x.csvConverted.length ? ('<br>📄 Drive CSV: ' + arE(x.csvConverted.join(', '))) : '') +
+        (x.failedSheets && x.failedSheets.length ? ('<br><span style="color:#ff9a9a">⚠️ अयशस्वी (मूळ सुरक्षित): ' + arE(x.failedSheets.join(', ')) + '</span>') : '');
+      if (!isDry) {
+        var cEl = document.getElementById('sa_maConfirm'); if (cEl) cEl.value = '';
+        setTimeout(function() { saLoadMonthlyArchive(); saLoadSizes(); }, 800);
+      }
+    } else {
+      st.style.color = '#ff9a9a';
+      st.textContent = '❌ ' + friendlyMsg((r && r.message) || 'प्रक्रिया अयशस्वी');
+    }
+  });
+}
+
+function arRenderMonthly() {
+  var body = document.getElementById('ar_body');
+  if (!body) return;
+  arSt('⏳ मासिक बॅकअप उपलब्ध महिने लोड होत आहेत...');
+  body.innerHTML = '<div>⏳ मासिक बॅकअप यादी लोड होत आहे...</div>';
+  jsonpRequest({ action: 'getMonthlyArchiveConfig', requesterRole: currentUser.role }, function(r) {
+    if (!r || r.status !== 'ok' || !Array.isArray(r.availableMonths)) {
+      arSt((r && r.message && r.message !== 'Running!') ? errTxt(r) : '⚠️ सर्व्हरवरील Code.gs जुने आहे.');
+      body.innerHTML = '<div class="pm-note">❌ मासिक बॅकअप यादी लोड झाली नाही. कृपया Apps Script मध्ये नवीन <b>Code.gs</b> paste करून <b>Deploy → New version</b> करा.</div>';
+      return;
+    }
+    _maState.cfg = r;
+    arSt('');
+    var months = r.availableMonths || [];
+    var types = r.sheetTypes || [
+      { key: 'Attendance', label: 'गैरहजर हजेरी (Attendance)' },
+      { key: 'AttMarks', label: 'वर्गनिहाय हजेरी सारांश (AttMarks)' },
+      { key: 'AttSummary', label: 'मासिक विद्यार्थी गोषवारा (AttSummary)' },
+      { key: 'StudentAudit', label: 'विद्यार्थी बदल इतिहास (StudentAudit)' },
+      { key: 'Log', label: 'कृती लॉग (Log)' },
+      { key: 'Usage', label: 'वापर आकडेवारी (Usage)' },
+      { key: 'PerfLog', label: 'वेग लॉग (PerfLog)' },
+      { key: 'ClientErrors', label: 'ॲप त्रुटी लॉग (ClientErrors)' }
+    ];
+    var nowYm = (new Date()).toISOString().slice(0, 7);
+    if (!months.length) months = [{ month: nowYm, types: types.map(function(t) { return t.key; }), labels: {} }];
+
+    var mOpts = months.map(function(m) {
+      var cnt = (m.types && m.types.length) ? (' (' + m.types.length + ' प्रकार)') : '';
+      return '<option value="' + arE(m.month) + '">' + arE(m.month + cnt) + '</option>';
+    }).join('');
+    var tOpts = types.map(function(t) {
+      return '<option value="' + arE(t.key) + '">' + arE(t.label) + '</option>';
+    }).join('');
+
+    var filesBar = (r.archiveFiles && r.archiveFiles.length)
+      ? ('<div style="font-size:12px;margin-top:8px">🗄️ <b>बाह्य Archive फाइल्स:</b> ' + r.archiveFiles.map(function(f) {
+          return '<a href="' + arE(f.url) + '" target="_blank" rel="noopener" style="color:#7bc0ff;margin-right:10px">' + arE(f.name) + '</a>';
+        }).join('') + '</div>')
+      : '';
+
+    body.innerHTML =
+      '<div class="pm-note">ℹ️ येथे मुख्य Sheet, बाह्य <b>SGS_Monthly_Archive</b> व जुन्या <b>Drive CSV</b> बॅकअपमधून महिनानिहाय माहिती थेट पाहता व CSV डाउनलोड करता येते.</div>' +
+      '<div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin:8px 0">' +
+        '<div class="fg w150"><label>महिना निवडा</label><select id="ar_m_month" onchange="arMonthlyMonthChanged()" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">' + mOpts + '</select></div>' +
+        '<div class="fg" style="min-width:220px;flex:1"><label>बॅकअप विभाग (Sheet Type)</label><select id="ar_m_type" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">' + tOpts + '</select></div>' +
+        '<div class="fg" style="min-width:190px;flex:1"><label>🔎 शोध (नाव / Reg No / तारीख / कृती)</label><input id="ar_m_search" placeholder="ऐच्छिक..." onkeydown="if(event.key===\'Enter\')arMonthlyLoadData()"></div>' +
+        '<button class="btn btn-gold" onclick="arMonthlyLoadData()">📥 पहा</button>' +
+        '<button class="btn btn-blue" id="ar_m_csvBtn" onclick="arMonthlyExportCsv()" disabled>⬇️ CSV</button>' +
+      '</div>' +
+      filesBar +
+      '<div id="ar_m_meta" style="font-size:12.5px;margin:8px 0;color:#ffe07a"></div>' +
+      '<div id="ar_m_table">वर महिना व विभाग निवडून "📥 पहा" दाबा.</div>';
+
+    arMonthlyMonthChanged();
+  });
+}
+
+function arMonthlyMonthChanged() {
+  var mSel = document.getElementById('ar_m_month');
+  var tSel = document.getElementById('ar_m_type');
+  var cfg = _maState.cfg;
+  if (!mSel || !tSel || !cfg || !cfg.availableMonths) return;
+  var mInfo = cfg.availableMonths.filter(function(x) { return x.month === mSel.value; })[0];
+  var curType = tSel.value;
+  var allTypes = cfg.sheetTypes || [];
+  var availMap = (mInfo && mInfo.labels) ? mInfo.labels : {};
+  tSel.innerHTML = allTypes.map(function(t) {
+    var srcLbl = availMap[t.key] ? (' ✓ [' + availMap[t.key] + ']') : '';
+    return '<option value="' + arE(t.key) + '"' + (t.key === curType ? ' selected' : '') + '>' + arE(t.label + srcLbl) + '</option>';
+  }).join('');
+}
+
+function arMonthlyLoadData() {
+  var month = (document.getElementById('ar_m_month') || {}).value || '';
+  var sheetType = (document.getElementById('ar_m_type') || {}).value || 'Log';
+  var search = ((document.getElementById('ar_m_search') || {}).value || '').trim();
+  var metaEl = document.getElementById('ar_m_meta');
+  var tblEl = document.getElementById('ar_m_table');
+  var csvBtn = document.getElementById('ar_m_csvBtn');
+  if (!month || !tblEl) return;
+  if (metaEl) metaEl.textContent = '⏳ माहिती लोड होत आहे...';
+  tblEl.innerHTML = '';
+  if (csvBtn) csvBtn.disabled = true;
+
+  jsonpRequest({
+    action: 'getMonthlyBackupData',
+    month: month,
+    sheetType: sheetType,
+    search: search,
+    limit: 300,
+    requesterRole: currentUser.role
+  }, function(r) {
+    if (!r || r.status !== 'ok') {
+      if (metaEl) metaEl.textContent = '❌ ' + friendlyMsg((r && r.message) || 'डेटा लोड झाला नाही');
+      return;
+    }
+    _maState.lastData = r;
+    var badge = r.source === 'drive_csv' ? '📄 Drive CSV (0 Sheet Cells)'
+      : (r.source === 'monthly_archive' ? '🗄️ Monthly Archive'
+      : (r.source === 'year_archive' ? '📦 Year Archive' : '📋 मुख्य Sheet'));
+    if (metaEl) {
+      metaEl.innerHTML = r.rows && r.rows.length
+        ? ('<b>' + arE(badge) + '</b> · ' + arE(r.sourceLabel || '') + ' · दाखवलेल्या नोंदी: <b>' + r.rows.length + '</b> / एकूण ' + fmtIN(r.totalRows || 0) +
+           (r.truncated ? ' (अलीकडील ३०० नोंदी)' : ''))
+        : 'ℹ️ या महिन्यासाठी व विभागासाठी नोंदी आढळल्या नाहीत.';
+    }
+    if (csvBtn) csvBtn.disabled = !(r.rows && r.rows.length);
+    tblEl.innerHTML = (r.rows && r.rows.length)
+      ? arTbl(r.headers || [], r.rows)
+      : '<div style="opacity:.75;font-size:13px">रिकामी यादी — दुसरा महिना किंवा विभाग निवडा.</div>';
+  });
+}
+
+function arMonthlyExportCsv() {
+  var r = _maState.lastData;
+  if (!r || !r.rows || !r.rows.length) return;
+  var fname = 'MonthlyBackup_' + (r.sheetType || 'Data') + '_' + (r.month || 'all') + '.csv';
+  arCsv(fname, [r.headers || []].concat(r.rows));
+}
+
 
 
 

@@ -17,7 +17,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<link rel="stylesheet" href="style.css?v=19.74">
+<link rel="stylesheet" href="style.css?v=19.76">
 
 </head>
 <body class="auth-locked">
@@ -98,6 +98,7 @@
   <button onclick="bulkLoadAll()" id="bulkLoadBtn" style="background:#1a4a7a;border:none;border-radius:5px;padding:7px 14px;color:#fff;font-weight:700;cursor:pointer;font-size:12px">⚡ सर्व Load करा</button>
   <button onclick="syncStudentsDelta(false)" id="deltaSyncBtn" style="background:#5b3d0e;border:1px solid #d4902a;border-radius:5px;padding:7px 12px;color:#ffe082;font-weight:700;cursor:pointer;font-size:12px">⚡ जलद Delta</button>
   <button onclick="runDailyFirstLoginRefreshIfNeeded('', true)" id="dailyRefreshBtn" style="background:#154b4e;border:1px solid #359aa0;border-radius:5px;padding:7px 12px;color:#a9f5fa;font-weight:700;cursor:pointer;font-size:12px">🔄 दैनिक URL+डेटा</button>
+  <button onclick="instantSyncNow(this,'testStatus')" id="cfgInstantSyncBtn" style="background:#7a4b0b;border:1px solid #f4b942;border-radius:5px;padding:7px 12px;color:#ffe082;font-weight:700;cursor:pointer;font-size:12px" title="प्रलंबित नोंदी व लॉग बफर तात्काळ सर्व्हरवर सिंक करा">⚡ त्वरित सिंक</button>
   <span class="hint">Apps Script Web App URL — सर्व pages साठी एकच URL वापरतो</span>
   <span id="dailyRefreshBadge" style="font-size:11px;color:#a9f5fa;font-weight:600"></span>
   <div id="testStatus" style="font-size:12px;margin-top:6px;padding:6px 10px;border-radius:5px;display:none"></div>
@@ -688,6 +689,7 @@
       <div class="abtns">
         <button class="btn btn-green edit-only" onclick="saveNew('s')">💾 नवीन Save करा</button>
         <button class="btn btn-orange edit-only" id="s_updateBtn" onclick="updateRecord('s')" style="display:none">✏️ Update करा</button>
+        <button class="btn btn-gold edit-only" onclick="instantSyncNow(this,'s_status')" title="बफर्ड लॉग व कॅशे तात्काळ सर्व्हरवर सिंक करा (प्रमाणपत्रापूर्वी उपयुक्त)">⚡ त्वरित सिंक (Cert पूर्वी)</button>
         <button class="btn btn-blue edit-only" onclick="uploadOnlyPhoto()">📤 फोटो Upload/Update</button>
         <button class="btn btn-gold edit-only" onclick="testPhotoDrive()">🔧 Drive Test</button>
         <button class="btn btn-red master-only" onclick="exportStudentPDF()">📥 PDF Export</button>
@@ -797,6 +799,7 @@
         <button class="btn btn-gold edit-only master-only" id="lc_issueBtn" onclick="issueApprovedLC()">🎫 Issue LC (क्रमांक मिळवा)</button>
         <button class="btn btn-orange edit-only master-only" id="lc_updateBtn" onclick="updateLCRecord()" style="display:none">✏️ Update करा</button>
         <button class="btn btn-gold" id="lc_previewBtn" onclick="showLCCert()">📋 LC दाखला पाहा / Print</button>
+        <button class="btn btn-blue" onclick="instantSyncNow(this,'lc_status')" title="नवीनतम प्रोफाइल बदल व लॉग तात्काळ सिंक करा">⚡ ताजी माहिती सिंक</button>
         <button class="btn btn-blue master-only" id="lc_wordBtn" onclick="exportLCWord()">📝 LC Word (.docx)</button>
         <button class="btn btn-red master-only" id="lc_pdfBtn" onclick="exportLCPDF()">📥 LC PDF Export</button>
         <button class="btn btn-gray" onclick="clearForm('lc')">🗑️ Clear</button>
@@ -919,6 +922,7 @@
       <div class="abtns">
         <button class="btn btn-green cert-save" onclick="saveBFData()">💾 Save & Issue</button>
         <button class="btn btn-gold" onclick="showBFCert()">📄 बोनाफाईड दाखला पाहा / Print</button>
+        <button class="btn btn-blue" onclick="instantSyncNow(this,'bf_status')" title="नवीनतम प्रोफाइल बदल व लॉग तात्काळ सिंक करा">⚡ ताजी माहिती सिंक</button>
         <button class="btn btn-blue master-only" onclick="exportBFWord()">📝 Bonafide Word (.docx)</button>
         <button class="btn btn-red" onclick="exportBFPDF()">📥 Bonafide PDF</button>
         <button class="btn btn-gray" onclick="clearForm('bf')">🗑️ Clear</button>
@@ -2302,8 +2306,13 @@
       <button type="button" class="btn btn-blue btn-sm" onclick="saLoadDiagnostics()">🔄 हेल्थ तपासा</button>
     </div>
     <div class="card-body">
+      <div id="sa_healthScoreWrap" class="health-score-wrap" style="display:none"></div>
       <div id="sa_diagInfo" style="font-size:13px;line-height:1.6">⏳ तपासणी होत आहे...</div>
       <div class="frow" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button type="button" class="btn btn-green btn-sm" onclick="saRunHealthAutoFix()">🚀 १-क्लिक Auto-Fix</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="instantSyncNow(this,'sa_diagStatus',true)">⚡ त्वरित सिंक (Flush+Warm)</button>
+        <button type="button" class="btn btn-blue btn-sm" id="sa_autoWarmBtn" onclick="saToggleAutoWarm()">🔥 Auto-Warm ट्रिगर</button>
+        <button type="button" class="btn btn-orange btn-sm" id="sa_logModeBtn" onclick="saToggleLogMode()">📝 लॉग मोड बदला</button>
         <button type="button" class="btn btn-gold btn-sm" onclick="saClearServerCaches()">⚡ सर्व्हर Gzip कॅशे रिफ्रेश</button>
         <button type="button" class="btn btn-orange btn-sm" onclick="saClearLocalCaches()">🗑️ लोकल कॅशे (IndexedDB/SWR) साफ</button>
         <button type="button" class="btn btn-green btn-sm" onclick="saTestPingPost()">🧪 Ping व सिंक चाचणी</button>
@@ -3052,6 +3061,7 @@
         </thead>
         <tbody id="srch_tbody"></tbody>
       </table>
+      <div id="srch_pageControls" class="srch-page-bar" style="display:none"></div>
       <div id="srch_nodata" style="display:none;text-align:center;padding:30px;color:rgba(240,232,216,.8);font-size:14px">
         😕 कोणताही विद्यार्थी सापडला नाही.
       </div>
@@ -4146,6 +4156,6 @@ function getPhotoUrlByRegNo(regNo) {
   </div>
 </div>
 
-<script src="script.js?v=19.74"></script>
+<script src="script.js?v=19.76"></script>
 </body>
 </html>

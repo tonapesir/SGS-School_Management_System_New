@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbx7P6cDKCqR50om7zo_o3lXsuSgLfCUZjpvSQRjbcYtq_yYjCqX5LJ2YihPOFH8BzrcKg/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyJ-vNN6Uzo9LMbIsSKpAbrvAQgVTvNWx_z1HJwOgpcM_YE_ikVTFP76hu1AwrNWa6EpA/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -458,27 +458,73 @@ function attemptLogin(ev) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { offTryLogin(username, password, setSt, pEl, st, '📴 इंटरनेट नाही — '); return false; }   // V19.60.1: ऑफलाइन Login (३ दिवस)
   setSt('⏳ शाळेच्या सर्व्हरशी जोडत आहे, कृपया थोडा वेळ थांबा...');
 
-  // ===== V19.36: प्रथम Server-side Login — Password सर्व्हरच तपासतो व स्वाक्षरी केलेला Token देतो =====
+  // ===== V20.00: प्रथम POST Login (URL मध्ये Password न पाठवता) — जुन्या सर्व्हरवर आपोआप JSONP Fallback =====
   var attempts = [0, 1500, 3500]; // Apps Script Cold-start साठी पुन्हा प्रयत्न
   var tryIndex = 0;
+  function handleLoginResp(r) {
+    if (r && r.status === 'ok' && r.token && r.user) {
+      if (r.webAppUrl) applyRefreshedWebAppUrl(r.webAppUrl);
+      if (r.version) {
+        _srvVer = r.version;
+        _srvSchemaVer = parseInt(r.schemaVersion || '0', 10) || 0;
+        _srvCaps = Array.isArray(r.capabilities) ? r.capabilities : _srvCaps;
+        if (r.versionRegistry) _srvVerReg = r.versionRegistry;
+      }
+      try { offCredSave(username, password, r.user); } catch (eOc) {}   // V19.60.1: ऑनलाइन Login यशस्वी → ३ दिवसांसाठी ऑफलाइन Login जतन
+      completeLogin(r.user.username, r.user, pEl, st, r.token, r.exp, r.webAppUrl);
+      try { updateVersionDashBar_(); } catch (eVb) {}
+      return;
+    }
+    if (r && (r.code === 'badcred' || r.code === 'locked' || r.code === 'badrole')) {
+      if (r.code === 'badcred') { try { offCredDelete(username); } catch (eOd) {} }
+      setSt(r.message || 'Username किंवा Password चुकीचा आहे.', 'err');
+      return;
+    }
+    tryIndex++;
+    if (tryIndex < attempts.length && isNetworkFailure(r)) {
+      setSt('⏳ पुन्हा प्रयत्न करत आहे... (' + (tryIndex + 1) + '/' + attempts.length + ')');
+      setTimeout(tryServer, attempts[tryIndex]);
+      return;
+    }
+    if (offCredGet(username)) { offTryLogin(username, password, setSt, pEl, st, '🌐 सर्व्हर उपलब्ध नाही — '); return; }   // V19.60.1
+    legacyLogin();
+  }
   function tryServer() {
-    jsonpRequest({action: 'login', username: username, password: password}, function(r) {
-      if (r && r.status === 'ok' && r.token && r.user) {
-        if (r.webAppUrl) applyRefreshedWebAppUrl(r.webAppUrl);
-        try { offCredSave(username, password, r.user); } catch (eOc) {}   // V19.60.1: ऑनलाइन Login यशस्वी → ३ दिवसांसाठी ऑफलाइन Login जतन
-        completeLogin(r.user.username, r.user, pEl, st, r.token, r.exp, r.webAppUrl);
-        return;
-      }
-      if (r && (r.code === 'badcred' || r.code === 'locked')) { if (r.code === 'badcred') { try { offCredDelete(username); } catch (eOd) {} } setSt(r.message || 'Username किंवा Password चुकीचा आहे.', 'err'); return; }
-      tryIndex++;
-      if (tryIndex < attempts.length && isNetworkFailure(r)) {
-        setSt('⏳ पुन्हा प्रयत्न करत आहे... (' + (tryIndex + 1) + '/' + attempts.length + ')');
-        setTimeout(tryServer, attempts[tryIndex]);
-        return;
-      }
-      if (offCredGet(username)) { offTryLogin(username, password, setSt, pEl, st, '🌐 सर्व्हर उपलब्ध नाही — '); return; }   // V19.60.1
-      legacyLogin();
-    });
+    var url = getUrl();
+    if (!url) { handleLoginResp({status:'nourl'}); return; }
+    var body = new URLSearchParams();
+    body.append('action', 'login');
+    body.append('username', username);
+    body.append('password', password);
+    body.append('clientType', 'web');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V22.00');
+    if (typeof fetch === 'function') {
+      fetch(url, {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+        redirect: 'follow'
+      })
+      .then(function(resp) { return resp.text(); })
+      .then(function(txt) {
+        var clean = String(txt || '').trim();
+        var m = clean.match(/^[^(]+\((.+)\);?\s*$/s);
+        if (m) clean = m[1];
+        var parsed = null;
+        try { parsed = JSON.parse(clean); } catch (eJ) {}
+        if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V22.00'}, handleLoginResp);
+          return;
+        }
+        handleLoginResp(parsed);
+      })
+      .catch(function() {
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V22.00'}, handleLoginResp);
+      });
+    } else {
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V22.00'}, handleLoginResp);
+    }
   }
 
   // ===== जुनी पद्धत (फक्त ALLOW_LEGACY_LOGIN = true असताना): hardcoded Super + Sheet मधून आलेले Users =====
@@ -546,6 +592,7 @@ function logoutUser(opts) {
   sessionStorage.removeItem('sgs_login_user');
   sessionStorage.removeItem(SESSION_KEY);
   currentUser = null;
+  try { if (typeof sgsBroadcast_ === 'function') sgsBroadcast_('logout'); } catch (eBc) {}
   closeCert();
   if (typeof gqsClear === 'function') gqsClear();
   document.body.classList.add('auth-locked');
@@ -621,6 +668,9 @@ function applyRoleUI() {
   var chip = document.getElementById('authUserChip');
   if (chip) chip.textContent = currentUser.label + ' (' + currentUser.username + ')';
   try { dashInitPinnedShortcuts(); } catch (ePin) {}
+  try { if (typeof renderMobileBottomNav_ === 'function') renderMobileBottomNav_(); } catch (eMbn) {}
+  try { if (typeof sgsDraftCheckResume_ === 'function') sgsDraftCheckResume_(); } catch (eDr) {}
+  try { if (typeof updateDashHealthPill_ === 'function') updateDashHealthPill_(); } catch (eHp) {}
   applyFormPermissions();
 }
 
@@ -708,6 +758,7 @@ function buildCacheIndex() {
 
     var combined = [
       d.firstName || d.fullName || '',
+      d.fullNameEng || '',
       d.regNo || '',
       d.studentId || '',
       d.pen || '',
@@ -1046,7 +1097,7 @@ function gqsOnInput() {
     _gqsAutoLoadTriggered = true;
     try { bulkLoadAll(); } catch (e) {}
   }
-  _gqsInputTimer = setTimeout(function() { gqsRenderDropdown(); }, 65);
+  _gqsInputTimer = setTimeout(function() { gqsRenderDropdown(); }, 180);
 }
 
 function gqsClear() {
@@ -1100,35 +1151,46 @@ function gqsRenderDropdown() {
   }
   var iter = candIdxs !== null ? candIdxs : null;
   var len = iter ? iter.length : studentCache.data.length;
-  for (var i = 0; i < len; i++) {
-    var s = iter ? studentCache.data[iter[i]] : studentCache.data[i];
-    if (!s) continue;
+  function gqsMatchStudent_(s, queryStr) {
     var reg = String(s.regNo || '').trim();
     var sid = String(s.studentId || '').trim();
     var pen = String(s.pen || '').trim();
-    var name = String(s.firstName || s.fullName || '').trim();
+    var nameMr = String(s.firstName || s.fullName || '').trim();
+    var nameEng = String(s.fullNameEng || '').trim();
     var c1 = String(s.contact || '').trim();
     var c2 = String(s.whatsappMobile || '').trim();
     var c3 = String(s.alternateMobile || '').trim();
-    if (reg.toLowerCase().indexOf(q) !== -1 ||
-        sid.toLowerCase().indexOf(q) !== -1 ||
-        pen.toLowerCase().indexOf(q) !== -1 ||
-        name.toLowerCase().indexOf(q) !== -1 ||
-        c1.indexOf(q) !== -1 ||
-        c2.indexOf(q) !== -1 ||
-        c3.indexOf(q) !== -1 ||
-        (candIdxs !== null && (name + ' ' + reg + ' ' + sid + ' ' + pen + ' ' + c1 + ' ' + c2 + ' ' + c3).toLowerCase().length > 0)) {
-      var multiMatch = true;
-      if (q.indexOf(' ') !== -1) {
-        var hay = (name + ' ' + reg + ' ' + sid + ' ' + pen + ' ' + c1 + ' ' + c2 + ' ' + c3).toLowerCase();
-        var toks = q.split(/\s+/);
-        for (var t = 0; t < toks.length; t++) {
-          if (toks[t] && hay.indexOf(toks[t]) === -1) { multiMatch = false; break; }
-        }
-      }
-      if (!multiMatch) continue;
-      var exact = (reg.toLowerCase() === q || sid.toLowerCase() === q || pen.toLowerCase() === q) ? 0 : 1;
+    var qLow = queryStr.toLowerCase();
+    var idOrPhoneHit = (reg.toLowerCase().indexOf(qLow) !== -1 ||
+        sid.toLowerCase().indexOf(qLow) !== -1 ||
+        pen.toLowerCase().indexOf(qLow) !== -1 ||
+        c1.indexOf(qLow) !== -1 ||
+        c2.indexOf(qLow) !== -1 ||
+        c3.indexOf(qLow) !== -1);
+    if (idOrPhoneHit) return true;
+    if (typeof sgsBilingualNameMatch_ === 'function') {
+      return sgsBilingualNameMatch_(nameMr, nameEng, queryStr);
+    }
+    return nameMr.toLowerCase().indexOf(qLow) !== -1 || nameEng.toLowerCase().indexOf(qLow) !== -1;
+  }
+  for (var i = 0; i < len; i++) {
+    var s = iter ? studentCache.data[iter[i]] : studentCache.data[i];
+    if (!s) continue;
+    if (gqsMatchStudent_(s, q)) {
+      var regL = String(s.regNo || '').trim().toLowerCase();
+      var sidL = String(s.studentId || '').trim().toLowerCase();
+      var penL = String(s.pen || '').trim().toLowerCase();
+      var exact = (regL === q || sidL === q || penL === q) ? 0 : 1;
       matches.push({ exact: exact, stu: s });
+    }
+  }
+  if (!matches.length && iter !== null && typeof sgsBilingualNameMatch_ === 'function') {
+    for (var j = 0; j < studentCache.data.length; j++) {
+      var sj = studentCache.data[j];
+      if (!sj) continue;
+      if (sgsBilingualNameMatch_(String(sj.firstName || sj.fullName || ''), String(sj.fullNameEng || ''), q)) {
+        matches.push({ exact: 2, stu: sj });
+      }
     }
   }
   matches.sort(function(a, b) {
@@ -1176,7 +1238,8 @@ function gqsRenderDropdown() {
 
     return '<div class="gqs-item">' +
       '<div class="gqs-item-info">' +
-      '<div class="gqs-item-name">' + escRpHtml(d.firstName || d.fullName || 'विद्यार्थी') + '</div>' +
+      '<div class="gqs-item-name">' + escRpHtml(d.firstName || d.fullName || d.fullNameEng || 'विद्यार्थी') + '</div>' +
+      (d.fullNameEng ? '<div style="font-size:11.5px;color:#9de8b8;font-weight:600;margin-top:1px">' + escRpHtml(d.fullNameEng) + '</div>' : '') +
       '<div class="gqs-item-meta">' + (meta.join(' • ') || '—') + '</div>' +
       '</div>' +
       '<div class="gqs-item-actions">' + btns + '</div>' +
@@ -1382,6 +1445,9 @@ function showPage(name, btn) {
   if (page) page.classList.add('active');
   var activeBtn = btn && btn.classList && btn.classList.contains('navbtn') ? btn : document.querySelector('.navbtn[data-page="'+name+'"]');
   if (activeBtn) activeBtn.classList.add('active');
+  try { if (typeof syncMobileBottomNav_ === 'function') syncMobileBottomNav_(name); } catch (eMbn) {}
+  try { if (name === 'dashboard' && typeof sgsDraftCheckResume_ === 'function') sgsDraftCheckResume_(); } catch (eDr2) {}
+  try { if (typeof updateDashHealthPill_ === 'function') updateDashHealthPill_(); } catch (eHp2) {}
   applyFormPermissions();
 }
 
@@ -1504,9 +1570,9 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V19.76';
-var REQUIRED_SCHEMA_VERSION = 3;
-var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites'];
+var APP_VERSION = 'V22.00';
+var REQUIRED_SCHEMA_VERSION = 5;
+var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean'];
 var SWR_PREFIX = 'sgs_swr:';
 var SWR_ROSTER_MAX_AGE_MS = 3 * 24 * 3600 * 1000;   // V19.60.1: शिक्षकाची वर्ग-यादी ३ दिवस (ऑफलाइन Login च्या मुदतीइतकी); बाकी २४ तास
 var SWR_MAX_AGE_MS = 24 * 3600 * 1000, SWR_MAX_ENTRY = 300 * 1024, SWR_MAX_TOTAL = 1024 * 1024;
@@ -1735,7 +1801,7 @@ function jsonpRequest(params, onResult) {
   attachToken(params);
   var _origCb = onResult;
   var _t0 = Date.now(), _act = params.action || '';
-  onResult = function(r){ clientPerfAdd(_act, Date.now() - _t0, r); cerrNoteResult(_act, r); if (r && r.code === 'auth') handleAuthExpired(); _origCb(r); };
+  onResult = function(r){ var _lat = Date.now() - _t0; window._sgsLastLatencyMs = _lat; clientPerfAdd(_act, _lat, r); cerrNoteResult(_act, r); try { if (typeof updateDashHealthPill_ === 'function') updateDashHealthPill_(); } catch (eHp) {} if (r && r.code === 'auth') handleAuthExpired(); _origCb(r); };
   // V19.36: प्रत्येक विनंतीला स्वतःचा <script> id — पूर्वी एकच shared id असल्याने एकाच वेळी दोन विनंत्या चालल्यास
   // पहिली विनंती अर्धवट असतानाच काढली जायची (Login/Dashboard एकाच वेळी लोड होताना Login अडकायचा).
   var cbName='_gssCb_'+Date.now()+'_'+Math.floor(Math.random()*1e6);
@@ -2388,6 +2454,32 @@ function pendingToggleDetails(idx) {
   el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none';
 }
 
+var PV_EDITABLE_SKIP = { action:1, token:1, reqId:1, requesterUser:1, requesterRole:1, auditUser:1, auditRole:1, expectedEditVer:1, expectedAttVer:1, forceOverwrite:1 };
+function pendingToggleEditor(idx) {
+  var el = document.getElementById('pv_edit_' + idx);
+  if (!el) return;
+  el.style.display = (el.style.display === 'none' || !el.style.display) ? 'flex' : 'none';
+}
+function pendingSaveAndRetry(reqId, queuedAt, idx, forceOverwrite) {
+  if (!currentUser || currentUser.offline) { alert('⚠️ पाठवण्यासाठी आधी ऑनलाइन Login करा.'); return; }
+  var list = pendingLoad(), pos = -1;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].queuedAt === queuedAt && String(list[i].data && list[i].data.reqId || '') === String(reqId) && pvMine(list[i])) {
+      pos = i; break;
+    }
+  }
+  if (pos === -1) return;
+  var box = document.getElementById('pv_edit_' + idx);
+  if (box) {
+    box.querySelectorAll('input[data-pvkey]').forEach(function(inp) {
+      var k = inp.getAttribute('data-pvkey');
+      if (k && !PV_EDITABLE_SKIP[k]) list[pos].data[k] = inp.value.trim();
+    });
+    pendingStore(list);
+  }
+  pendingRetryOne(reqId, queuedAt, !!forceOverwrite);
+}
+
 function pendingUpdateBadge(txt) {
   var el = document.getElementById('pendingSavesBadge');
   var nSaves = pendingLoad().length, nPhotos = photoQueueLoad().length, n = nSaves + nPhotos, nf = pendingFailedCount();
@@ -2478,9 +2570,18 @@ function pendingRenderViewer() {
         '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
         (mine ? '<button class="btn btn-green btn-sm" onclick="pendingRetryOne(\'' + key + '\',' + (it.queuedAt || 0) + ',false)">🔄 पाठवा</button>' : '') +
         (mine && it.isConflict ? '<button class="btn btn-orange btn-sm" onclick="pendingRetryOne(\'' + key + '\',' + (it.queuedAt || 0) + ',true)">⚠️ Force Save</button>' : '') +
+        (mine ? '<button class="btn btn-gold btn-sm" onclick="pendingToggleEditor(' + idx + ')">✏️ दुरुस्त करा</button>' : '') +
         '<button class="btn btn-blue btn-sm" onclick="pendingToggleDetails(' + idx + ')">🔍 तपशील</button>' +
         (mine ? '<button class="btn btn-red btn-sm pv-cancel" onclick="pendingCancelOne(\'' + key + '\',' + (it.queuedAt || 0) + ')">❌ रद्द</button>' : '') +
         '</div>' +
+        '<div id="pv_edit_' + idx + '" class="pv-edit-box" style="display:none">' +
+        Object.keys(it.data || {}).filter(function(k) { return !PV_EDITABLE_SKIP[k] && String(it.data[k] || '').length < 180; }).slice(0, 8).map(function(k) {
+          return '<label class="pv-edit-row">' + pmEsc(k) + '<input type="text" data-pvkey="' + escAttr(k) + '" value="' + escAttr(it.data[k] == null ? '' : String(it.data[k])) + '"></label>';
+        }).join('') +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-green btn-sm" onclick="pendingSaveAndRetry(\'' + key + '\',' + (it.queuedAt || 0) + ',' + idx + ',false)">💾 जतन करून पाठवा</button>' +
+        (it.isConflict ? '<button type="button" class="btn btn-orange btn-sm" onclick="pendingSaveAndRetry(\'' + key + '\',' + (it.queuedAt || 0) + ',' + idx + ',true)">⚠️ दुरुस्त + Force Save</button>' : '') +
+        '</div></div>' +
         '<pre id="pv_det_' + idx + '" style="display:none;margin-top:6px;padding:8px;border-radius:6px;background:rgba(0,0,0,.35);color:#cfe0ff;font-size:11px;max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all">' + pmEsc(previewPayload) + '</pre>' +
         '</div>';
     });
@@ -2771,6 +2872,7 @@ function fillModule(pfx,d) {
     set('s_bookNo',d.bookNo); set('s_aadhar',d.aadhar);
     set('s_iyatta',d.iyatta); set('s_tukdi',d.tukdi); set('s_pen',d.pen); set('s_rollNo',d.rollNo);
     set('s_firstName',d.firstName);
+    set('s_firstNameEng',d.fullNameEng || '');
     set('s_motherName',d.motherName); set('s_gender',d.gender); set('s_religion',d.religion);
     set('s_caste',d.caste); set('s_subcaste',d.subcaste); set('s_dob',d.dob); set('s_dobWords',d.dobWords);
     set('s_category',d.category); set('s_minority',d.minority);
@@ -2860,7 +2962,7 @@ function collectStudent() {
   return {
     acYear:g('s_acYear'),regNo:g('s_regNo2'),studentId:g('s_studentId2'),
     bookNo:g('s_bookNo'),aadhar:g('s_aadhar'),iyatta:g('s_iyatta'),tukdi:g('s_tukdi'),
-    pen:g('s_pen'),rollNo:g('s_rollNo'),firstName:g('s_firstName'),
+    pen:g('s_pen'),rollNo:g('s_rollNo'),firstName:g('s_firstName'),fullNameEng:g('s_firstNameEng'),
     motherName:g('s_motherName'),gender:g('s_gender'),
     religion:g('s_religion'),caste:g('s_caste'),subcaste:g('s_subcaste'),
     category:g('s_category'),minority:g('s_minority'),
@@ -3372,14 +3474,24 @@ function saveNew(pfx) {
   if(!requireStudentEditor(pfx)) return;
   var url=getUrl(); if(!url){showStatus(pfx,'⚠️ URL टाका!','err');return;}
   if(pfx!=='s') return;
+  if (typeof sgsIsBtnLocked_ === 'function' && sgsIsBtnLocked_('stu_save', 3500)) return;
   var data=collectStudent();
-  if(!data.firstName){showStatus(pfx,'⚠️ विद्यार्थ्याचे नाव आवश्यक!','err');return;}
-  if(data.aadhar && data.aadhar.length!==12){showStatus(pfx,'⚠️ आधार कार्ड क्रमांक 12 अंकी असावा (किंवा रिकामे ठेवा)!','err');return;}
+  if(!data.firstName){
+    showStatus(pfx,'⚠️ विद्यार्थ्याचे नाव आवश्यक!','err');
+    if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('s_firstName');
+    return;
+  }
+  if(data.aadhar && data.aadhar.length!==12){
+    showStatus(pfx,'⚠️ आधार कार्ड क्रमांक 12 अंकी असावा (किंवा रिकामे ठेवा)!','err');
+    if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('s_aadhar');
+    return;
+  }
   var dupCheck = (typeof runClientDuplicateCheck === 'function') ? runClientDuplicateCheck(false) : { blocking: null };
   if (dupCheck && dupCheck.blocking) {
     showStatus(pfx, dupCheck.blocking.message, 'err');
     return;
   }
+  if (typeof sgsLockAction_ === 'function') sgsLockAction_('stu_save', 3500);
   showStatus(pfx,'⏳ फोटो upload करत आहे...','ok');
   uploadPhotoToDrive(data.regNo||data.studentId||data.firstName, function(photoUrl){
     if (photoUrl && photoUrl.indexOf(PENDING_PHOTO_PREFIX) === 0) {
@@ -3453,6 +3565,7 @@ function proceedSaveStudent(pfx, data, forceOverwrite){
         window._studentFormEditVer = data.editVer;
       }
       updateCacheEntry(data);
+      try { if (typeof sgsDraftClear_ === 'function') sgsDraftClear_('student'); } catch (eDrC) {}
       if (pfx === 's' && typeof showStudentSaveNotif === 'function') {
         showStudentSaveNotif(data.regNo, data.firstName, r.mode !== 'updated');
       }
@@ -3464,13 +3577,24 @@ function updateRecord(pfx, forceOverwrite) {
   if(!requireStudentEditor(pfx)) return;
   var url=getUrl(); if(!url){showStatus(pfx,'⚠️ URL टाका!','err');return;}
   if(!rowTracker[pfx]){showStatus(pfx,'⚠️ आधी शोधा — मग Update करा!','err');return;}
+  if (!forceOverwrite && typeof sgsIsBtnLocked_ === 'function' && sgsIsBtnLocked_('stu_upd', 3500)) return;
   var data=collectStudent();
-  if(data.aadhar && data.aadhar.length!==12){showStatus(pfx,'⚠️ आधार कार्ड क्रमांक 12 अंकी असावा (किंवा रिकामे ठेवा)!','err');return;}
+  if(!data.firstName){
+    showStatus(pfx,'⚠️ विद्यार्थ्याचे नाव आवश्यक!','err');
+    if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('s_firstName');
+    return;
+  }
+  if(data.aadhar && data.aadhar.length!==12){
+    showStatus(pfx,'⚠️ आधार कार्ड क्रमांक 12 अंकी असावा (किंवा रिकामे ठेवा)!','err');
+    if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('s_aadhar');
+    return;
+  }
   var dupCheck = (typeof runClientDuplicateCheck === 'function') ? runClientDuplicateCheck(true) : { blocking: null };
   if (dupCheck && dupCheck.blocking) {
     showStatus(pfx, dupCheck.blocking.message, 'err');
     return;
   }
+  if (typeof sgsLockAction_ === 'function') sgsLockAction_('stu_upd', 3500);
   data.action='update'; data.rowIndex=rowTracker[pfx];
   if (window._studentFormEditVer > 0) data.expectedEditVer = window._studentFormEditVer;
   if (forceOverwrite) data.forceOverwrite = '1';
@@ -3736,10 +3860,16 @@ function updateLcWorkflowButtons() {
 function saveLCData() {
   if (!isMasterOrClerk()) { requireMaster('lc'); return; }
   var url = getUrl(); if (!url) { showStatus('lc', '⚠️ URL टाका!', 'err'); return; }
+  if (typeof sgsIsBtnLocked_ === 'function' && sgsIsBtnLocked_('lc_save', 3500)) return;
   var lcNoEl = document.getElementById('lc_stxt72');
   if (lcNoEl) lcNoEl.value = '';
   var data = collectLC();
-  if (!String(data.firstName || '').trim()) { showStatus('lc', '⚠️ विद्यार्थ्याचे संपूर्ण नाव आवश्यक आहे.', 'err'); return; }
+  if (!String(data.firstName || '').trim()) {
+    showStatus('lc', '⚠️ विद्यार्थ्याचे संपूर्ण नाव आवश्यक आहे.', 'err');
+    if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('lc_stxt11');
+    return;
+  }
+  if (typeof sgsLockAction_ === 'function') sgsLockAction_('lc_save', 3500);
   var active = window._activeLcRequest;
   var reqId = (active && active.status !== 'Issued') ? (active.requestId || '') : '';
   showStatus('lc', '⏳ LC माहिती परवानगीसाठी जतन होत आहे...', 'ok');
@@ -3754,6 +3884,7 @@ function saveLCData() {
     if (r && r.status === 'ok') {
       window._activeLcRequest = r.request || (r.extra && r.extra.request) || null;
       if (lcNoEl) lcNoEl.value = '';
+      try { if (typeof sgsDraftClear_ === 'function') sgsDraftClear_('lc'); } catch (eDrL) {}
       showStatus('lc', r.message || '✅ LC माहिती जतन झाली! Super Master / Master किंवा वर्गशिक्षकांच्या परवानगीची प्रतीक्षा आहे.', 'ok');
       updateLcWorkflowButtons();
       loadLcRequests('all', true);
@@ -3979,7 +4110,14 @@ function updateLCRecord() {
 function saveBFData() {
   if(!canSaveBFAT()){ showStatus('bf','⚠️ BF Save साठी Login आवश्यक आहे.','err'); return; }
   var url=getUrl(); if(!url){ showStatus('bf','⚠️ Master User ने URL Set करणे आवश्यक.','err'); return; }
+  if (typeof sgsIsBtnLocked_ === 'function' && sgsIsBtnLocked_('bf_save', 3500)) return;
   function g(id){ var e=document.getElementById(id); return e?e.value:''; }
+  if(!String(g('bf_stxt11')||'').trim()){
+    showStatus('bf','⚠️ विद्यार्थ्याचे संपूर्ण नाव आवश्यक आहे.','err');
+    if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('bf_stxt11');
+    return;
+  }
+  if (typeof sgsLockAction_ === 'function') sgsLockAction_('bf_save', 3500);
   var data={
     action:'upsert_bf',stxt1:g('bf_stxt1'),firstName:g('bf_stxt11'),dob:g('bf_stxt19'),
     dobWords:g('bf_stxt20'),iyatta:g('bf_stxt7'),tukdi:g('bf_stxt8'),
@@ -3997,6 +4135,7 @@ function saveBFData() {
     if(r && r.status==='ok') {
       if(bfCertEl && r.serial) bfCertEl.value = r.serial;
       window._bfVerifySig = r.verifySig || '';
+      try { if (typeof sgsDraftClear_ === 'function') sgsDraftClear_('bonafide'); } catch (eDrB) {}
       if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('BF', r.serial || '', data.stxt1 || '', data.firstName || '', data.iyatta || '', data.tukdi || '', data.bfDate || '', 'Purpose: ' + (data.purpose || '—'));
       if(typeof showSaveNotif==='function') showSaveNotif('📄','Bonafide Save झाले!',r.serial||'','बोना. क्र.','Bonafide Sheet मध्ये नोंद झाली.');
     } else if(r && r.status==='error') {
@@ -4008,7 +4147,14 @@ function saveBFData() {
 function saveATData() {
   if(!canSaveBFAT()){ showStatus('at','⚠️ AT Save साठी Login आवश्यक आहे.','err'); return; }
   var url=getUrl(); if(!url){ showStatus('at','⚠️ Master User ने URL Set करणे आवश्यक.','err'); return; }
+  if (typeof sgsIsBtnLocked_ === 'function' && sgsIsBtnLocked_('at_save', 3500)) return;
   function g(id){ var e=document.getElementById(id); return e?e.value:''; }
+  if(!String(g('at_stxt11')||'').trim()){
+    showStatus('at','⚠️ विद्यार्थ्याचे संपूर्ण नाव आवश्यक आहे.','err');
+    if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('at_stxt11');
+    return;
+  }
+  if (typeof sgsLockAction_ === 'function') sgsLockAction_('at_save', 3500);
   var data={
     action:'upsert_at',stxt1:g('at_stxt1'),firstName:g('at_stxt11'),gender:g('at_stxt15'),
     dob:g('at_stxt19'),iyatta:g('at_stxt7'),tukdi:g('at_stxt8'),
@@ -4026,6 +4172,7 @@ function saveATData() {
     if(r && r.status==='ok') {
       if(atCertEl && r.serial) atCertEl.value = r.serial;
       window._atVerifySig = r.verifySig || '';
+      try { if (typeof sgsDraftClear_ === 'function') sgsDraftClear_('attendance'); } catch (eDrA) {}
       if(typeof recordMonthlyCertSaved_==='function') recordMonthlyCertSaved_('AT', r.serial || '', data.stxt1 || '', data.firstName || '', data.iyatta || '', data.tukdi || '', data.atDate || '', 'Purpose: ' + (data.purpose || '—'));
       if(typeof showSaveNotif==='function') showSaveNotif('✅','Attendance Save झाला!',r.serial||'','उपस्थिती क्र.','Attendance Sheet मध्ये नोंद झाली.');
     } else if(r && r.status==='error') {
@@ -5418,12 +5565,34 @@ function loadAllStudentsForSearch() {
   document.head.appendChild(s);
 }
 
+var _srchMissingFilter = 'all';
+function srchSetMissingFilter(mf, btn) {
+  _srchMissingFilter = mf || 'all';
+  document.querySelectorAll('#srch_missingBar .srch-chip[data-mf]').forEach(function(b) {
+    b.classList.toggle('active', b.getAttribute('data-mf') === _srchMissingFilter);
+  });
+  runSearch();
+}
+function srchMatchesMissing_(d, mf) {
+  if (!mf || mf === 'all') return true;
+  if (mf === 'no_photo') return !String(d.photoUrl || '').trim();
+  if (mf === 'no_aadhar') return !String(d.aadhar || '').replace(/\D/g, '').trim();
+  if (mf === 'no_mobile') return !(String(d.whatsappMobile || '').trim() || String(d.contact || '').trim() || String(d.alternateMobile || '').trim());
+  if (mf === 'no_pen') return !String(d.pen || '').trim();
+  if (mf === 'no_address') return !String(d.address || '').trim();
+  return true;
+}
+
 function clearSearch() {
   ['srch_name','srch_father','srch_surname','srch_dob','srch_aadhar'].forEach(function(id) {
     var el = document.getElementById(id); if (el) el.value = '';
   });
   ['srch_class','srch_tukdi'].forEach(function(id) {
     var el = document.getElementById(id); if (el) el.value = '';
+  });
+  _srchMissingFilter = 'all';
+  document.querySelectorAll('#srch_missingBar .srch-chip[data-mf]').forEach(function(b) {
+    b.classList.toggle('active', b.getAttribute('data-mf') === 'all');
   });
   document.getElementById('srch_status').textContent = '';
   document.getElementById('srch_table').style.display = 'none';
@@ -5473,9 +5642,9 @@ function runSearch() {
   var qAadhar  = g$('srch_aadhar');
 
   // nothing filled → show all or prompt
-  var anyFilled = qName || qFather || qSurname || qDob || qClass || qTukdi || qAadhar;
+  var anyFilled = qName || qFather || qSurname || qDob || qClass || qTukdi || qAadhar || (_srchMissingFilter && _srchMissingFilter !== 'all');
   if (!anyFilled) {
-    stat.textContent = '🔎 ' + studentCache.data.length + ' विद्यार्थी Loaded — शोधण्यासाठी वरील fields भरा.';
+    stat.textContent = '🔎 ' + studentCache.data.length + ' विद्यार्थी Loaded — शोधण्यासाठी वरील fields किंवा अपूर्ण माहिती फिल्टर निवडा.';
     table.style.display = 'none';
     nodata.style.display = 'none';
     tbody.innerHTML = '';
@@ -5485,15 +5654,32 @@ function runSearch() {
   }
 
   var results = studentCache.data.filter(function(d) {
-    var fullName = (d.firstName || '').toLowerCase();
+    var fullNameMr  = (d.firstName || d.fullName || '');
+    var fullNameEng = (d.fullNameEng || '');
     var regNoStr = String(d.regNo || '').toLowerCase();
     var sidStr   = String(d.studentId || '').toLowerCase();
     var penStr   = String(d.pen || '').toLowerCase();
 
-    // Name / Reg No / Student ID / PEN ID partial match
-    if (qName && fullName.indexOf(qName) === -1 && regNoStr.indexOf(qName) === -1 && sidStr.indexOf(qName) === -1 && penStr.indexOf(qName) === -1) return false;
-    if (qFather  && fullName.indexOf(qFather) === -1) return false;
-    if (qSurname && fullName.indexOf(qSurname) === -1) return false;
+    // Name / Reg No / Student ID / PEN ID bilingual (Marathi Col K + English Col AF + blank-AF fallback)
+    if (qName) {
+      var idHit = regNoStr.indexOf(qName) !== -1 || sidStr.indexOf(qName) !== -1 || penStr.indexOf(qName) !== -1;
+      var nameHit = (typeof sgsBilingualNameMatch_ === 'function')
+        ? sgsBilingualNameMatch_(fullNameMr, fullNameEng, qName)
+        : (fullNameMr.toLowerCase().indexOf(qName) !== -1 || fullNameEng.toLowerCase().indexOf(qName) !== -1);
+      if (!idHit && !nameHit) return false;
+    }
+    if (qFather) {
+      var fHit = (typeof sgsBilingualNameMatch_ === 'function')
+        ? sgsBilingualNameMatch_(fullNameMr, fullNameEng, qFather)
+        : (fullNameMr.toLowerCase().indexOf(qFather) !== -1 || fullNameEng.toLowerCase().indexOf(qFather) !== -1);
+      if (!fHit) return false;
+    }
+    if (qSurname) {
+      var sHit = (typeof sgsBilingualNameMatch_ === 'function')
+        ? sgsBilingualNameMatch_(fullNameMr, fullNameEng, qSurname)
+        : (fullNameMr.toLowerCase().indexOf(qSurname) !== -1 || fullNameEng.toLowerCase().indexOf(qSurname) !== -1);
+      if (!sHit) return false;
+    }
 
     // DOB exact match
     if (qDob && (d.dob || '') !== qDob) return false;
@@ -5506,6 +5692,9 @@ function runSearch() {
 
     // Aadhar contains match
     if (qAadhar && (d.aadhar || '').indexOf(qAadhar) === -1) return false;
+
+    // Missing data filter
+    if (!srchMatchesMissing_(d, _srchMissingFilter)) return false;
 
     return true;
   });
@@ -5579,7 +5768,7 @@ function runSearch() {
       + '<td style="padding:7px 10px;font-weight:800;color:#0a0a6a;font-size:14px">' + (d.regNo||'—') + '</td>'
       + '<td style="padding:7px 10px;font-weight:600;color:#1a1a2a">' + (d.studentId||'—') + '</td>'
       + '<td style="padding:7px 10px;font-weight:700;color:#0a4a2a">' + escRpHtml(d.pen||'—') + '</td>'
-      + '<td style="padding:7px 10px;font-weight:700;color:#0d0d0d;font-size:13.5px">' + (d.firstName||'—') + leftTag + '</td>'
+      + '<td style="padding:7px 10px;font-weight:700;color:#0d0d0d;font-size:13.5px">' + escRpHtml(d.firstName||'—') + leftTag + (d.fullNameEng ? '<div style="font-size:11px;font-weight:600;color:#2b5876;margin-top:2px">' + escRpHtml(d.fullNameEng) + '</div>' : '') + '</td>'
       + '<td style="padding:7px 10px;text-align:center;font-weight:700;color:#1a1a2a">' + (d.iyatta||'—') + '</td>'
       + '<td style="padding:7px 10px;text-align:center;font-weight:700;color:#1a1a2a">' + (d.tukdi||'—') + '</td>'
       + '<td style="padding:7px 10px;white-space:nowrap;font-weight:600;color:#1a1a2a">' + fmtDobDisplay(d.dob) + '</td>'
@@ -5669,6 +5858,7 @@ function srchSelectDetail(rawKey, trEl) {
     + photoHtml
     + '<div style="min-width:0;flex:1">'
     + '<div style="font-size:15px;font-weight:800;color:#ffd97d;line-height:1.25">' + escRpHtml(d.firstName || '—') + (d.studentStatus === 'LEFT' ? ' <span style="font-size:10.5px;padding:2px 7px;border-radius:10px;background:#7a1818;color:#ffd0d0">🚪 LC Issued (Left)</span>' : '') + '</div>'
+    + (d.fullNameEng ? '<div style="font-size:12px;font-weight:600;color:#c7dcff;margin-top:2px">' + escRpHtml(d.fullNameEng) + '</div>' : '')
     + '<div style="font-size:12px;color:#9de8b8;margin-top:3px">' + escRpHtml((classToMrSafe(d.iyatta) || '') + ' ' + (d.tukdi || '')) + ' • Reg ' + escRpHtml(d.regNo || '—') + '</div>'
     + (thumbUrl ? '<div style="font-size:11px;color:#b8c8e8;margin-top:4px">🔍 फोटोवर क्लिक करून मोठा फोटो पहा</div>' : '')
     + '</div></div>'
@@ -5735,9 +5925,20 @@ function srchGoToLC(key) {
   }, 300);
 }
 
-// ===== BATCH SELECTION & BATCH PRINT (V19.9) =====
+// ===== BATCH SELECTION & BATCH PRINT (V19.9 / V20.00) =====
 function toggleSelectAllSearch(cb) {
   document.querySelectorAll('.srch-row-check').forEach(function(el){ el.checked = cb.checked; });
+  updateBatchSelCount();
+}
+function srchToggleSelectAllResults() {
+  var boxes = document.querySelectorAll('.srch-row-check');
+  if (!boxes.length) return;
+  var allChecked = true;
+  boxes.forEach(function(el) { if (!el.checked) allChecked = false; });
+  var target = !allChecked;
+  boxes.forEach(function(el) { el.checked = target; });
+  var hdrCb = document.getElementById('srch_selectAll');
+  if (hdrCb) hdrCb.checked = target;
   updateBatchSelCount();
 }
 function updateBatchSelCount() {
@@ -6456,7 +6657,7 @@ function buildProfileFields(d) {
     ['शैक्षणिक वर्ष', d.acYear], ['Reg No', d.regNo], ['Student ID', d.studentId],
     ['जनरल रजि. नं (Book No)', d.bookNo], ['आधार क्रमांक', d.aadhar],
     ['इयत्ता', d.iyatta], ['तुकडी', d.tukdi], ['PEN', d.pen], ['Roll No', d.rollNo],
-    ['पूर्ण नाव', d.firstName], ['आईचे नाव', d.motherName], ['लिंग', d.gender],
+    ['पूर्ण नाव (मराठी)', d.firstName], ['Full Name Eng (AF)', d.fullNameEng], ['आईचे नाव', d.motherName], ['लिंग', d.gender],
     ['धर्म', d.religion], ['जात', d.caste], ['पोटजात', d.subcaste],
     ['प्रवर्ग (Category)', d.category], ['Minority', d.minority],
     ['जन्मदिनांक', d.dob], ['जन्मदिनांक (अक्षरी)', d.dobWords],
@@ -6509,8 +6710,13 @@ function renderStudentProfile(d) {
 
   // ===== हेडलाइन =====
   var nameEl = document.getElementById('prof_name');
+  var nameEngEl = document.getElementById('prof_nameEng');
   var metaEl = document.getElementById('prof_meta');
   if (nameEl) nameEl.textContent = d.firstName || '—';
+  if (nameEngEl) {
+    nameEngEl.textContent = d.fullNameEng || '';
+    nameEngEl.style.display = d.fullNameEng ? 'block' : 'none';
+  }
   if (metaEl) metaEl.textContent = 'इयत्ता ' + (d.iyatta || '—') + (d.tukdi ? ' - ' + d.tukdi : '') + '  |  Reg No: ' + (d.regNo || '—') + '  |  Student ID: ' + (d.studentId || '—');
   var stBan = document.getElementById('prof_statusBanner');
   var reactBtn = document.getElementById('prof_reactivateBtn');
@@ -8019,6 +8225,7 @@ function tchShowTab(tab) {
   else if (tab === 'maint') tchMntReset();
   else if (tab === 'ana') tchAnaInit();
   tchSyncNav(tab);
+  try { if (typeof syncMobileBottomNav_ === 'function') syncMobileBottomNav_('teacher', tab); } catch (eMbnT) {}
 }
 
 function tchApplyBootBundle_(r, isStale) {
@@ -8151,7 +8358,10 @@ function tchRenderRoster() {
   var list = tchRoster.filter(function(s) {
     if (!tchMatchesRosterFilter(s, tchRosterFilter)) return false;
     if (!q) return true;
-    return (s.fullName||'').toLowerCase().indexOf(q) !== -1 ||
+    var nameOk = (typeof sgsBilingualNameMatch_ === 'function')
+      ? sgsBilingualNameMatch_(s.fullName || '', s.fullNameEng || '', q)
+      : ((s.fullName || '').toLowerCase().indexOf(q) !== -1 || (s.fullNameEng || '').toLowerCase().indexOf(q) !== -1);
+    return nameOk ||
       (s.regNo||'').toString().toLowerCase().indexOf(q) !== -1 ||
       (s.pen||'').toString().toLowerCase().indexOf(q) !== -1;
   });
@@ -8163,9 +8373,10 @@ function tchRenderRoster() {
   }
   tbody.innerHTML = list.map(function(s) {
     var leftBadge = (s.studentStatus === 'LEFT') ? ' <span style="font-size:10px;padding:1px 6px;border-radius:10px;background:rgba(220,60,60,.25);color:#ffb0b0;border:1px solid rgba(255,154,154,.4)">🚪 Left</span>' : '';
+    var engSub = s.fullNameEng ? '<div style="font-size:11px;color:#9de8b8;font-weight:500">' + pmEsc(s.fullNameEng) + '</div>' : '';
     return '<tr class="tch-roster-row" onclick="tchShowProfile(' + pmEsc(JSON.stringify(String(s.regNo))) + ')">' +
       '<td>' + pmEsc(s.rollNo||'') + '</td>' +
-      '<td>' + pmEsc(s.fullName||'') + leftBadge + tchMissingBadgesHtml(s) + '</td>' +
+      '<td>' + pmEsc(s.fullName||'') + leftBadge + engSub + tchMissingBadgesHtml(s) + '</td>' +
       '<td style="font-weight:700;color:#0a4a2a">' + pmEsc(s.pen||'—') + '</td><td>' + pmEsc(s.gender||'') + '</td>' +
       '<td>' + tchFmtDate(s.dob) + '</td><td onclick="event.stopPropagation()">' + tchContactCell(s) + '</td>' +
       '<td style="white-space:nowrap">' +
@@ -8613,6 +8824,7 @@ function tchInitAttendanceTab() {
     });
   } catch (eL) {}
   tchLoadSummary();
+  try { if (typeof tchLoadConsecAbsent_ === 'function') tchLoadConsecAbsent_(); } catch (eCa) {}
 }
 
 function tchLoadSummary() {
@@ -8850,7 +9062,10 @@ function tchRenderAttendanceFiltered() {
     var okAbs = !tchAttOnlyAbsent || Object.prototype.hasOwnProperty.call(tchAttMap, regKey);
     if (!okAbs) return false;
     if (!q) return true;
-    return String(s.fullName || '').toLowerCase().indexOf(q) !== -1 ||
+    var attNameOk = (typeof sgsBilingualNameMatch_ === 'function')
+      ? sgsBilingualNameMatch_(s.fullName || '', s.fullNameEng || '', q)
+      : (String(s.fullName || '').toLowerCase().indexOf(q) !== -1 || String(s.fullNameEng || '').toLowerCase().indexOf(q) !== -1);
+    return attNameOk ||
       String(s.rollNo || '').toLowerCase().indexOf(q) !== -1 ||
       regKey.toLowerCase().indexOf(q) !== -1;
   });
@@ -8864,9 +9079,10 @@ function tchRenderAttendanceFiltered() {
     var reason = isAbsent ? (tchAttMap[regKey] || '') : '';
     var yestAbsent = Object.prototype.hasOwnProperty.call(tchAttYestMap, regKey);
     var yestNote = yestAbsent ? ('<div style="font-size:11px;color:' + (isAbsent ? '#ff9a9a' : '#ffd27a') + '">' + (isAbsent ? '🔁 कालही गैरहजर' : '⚠️ काल गैरहजर') + (tchAttYestMap[regKey] ? ' • ' + pmEsc(tchAttYestMap[regKey]) : '') + '</div>') : '';
+    var engAttSub = s.fullNameEng ? ('<div style="font-size:11px;color:#9de8b8">' + pmEsc(s.fullNameEng) + '</div>') : '';
     return '<tr style="' + (isAbsent ? 'background:rgba(220,60,60,.14)' : '') + '">' +
       '<td>' + pmEsc(s.rollNo||'') + '</td>' +
-      '<td>' + pmEsc(s.fullName||'') + yestNote + '</td>' +
+      '<td>' + pmEsc(s.fullName||'') + engAttSub + yestNote + '</td>' +
       '<td><input type="checkbox" data-regno="' + pmEsc(regKey) + '" class="tch-absent-chk" ' + (isAbsent?'checked':'') + ' onchange="tchToggleReasonBox(this)"></td>' +
       '<td><div style="display:flex;gap:4px;align-items:center"><input type="text" class="tch-reason-box" data-regno="' + pmEsc(regKey) + '" value="' + pmEsc(reason) + '" oninput="tchUpdateAbsentReason(this)" style="flex:1;min-width:110px;padding:4px 6px;font-size:12px" ' + (isAbsent?'':'disabled') + '>' +
         '<button type="button" class="btn btn-blue btn-sm" style="padding:3px 7px;font-size:10.5px;white-space:nowrap" title="अधिकृत / वैद्यकीय रजा म्हणून नोंदवा" onclick="tchSetApprovedLeave(' + pmEsc(JSON.stringify(regKey)) + ')">📝 रजा</button></div></td>' +
@@ -9053,6 +9269,7 @@ function tchSaveAttendance(forceOverwrite, allowHolidaySave) {
       }
       tchLoadDashboard(true);
       tchLoadSummary();
+      try { if (typeof tchLoadConsecAbsent_ === 'function') tchLoadConsecAbsent_(true); } catch (eCa2) {}
     } else if (r && r.queued) {
       if (stEl) {
         stEl.style.color = '#ffd27a';
@@ -9412,7 +9629,9 @@ function tchSaveFees(allowDuplicate) {
   var amount = document.getElementById('tch_feesAmount').value;
   var noteEl = document.getElementById('tch_feesNote');
   var note = noteEl ? noteEl.value.trim() : '';
-  if (!amount || parseFloat(amount) <= 0) { if (stEl) stEl.textContent = '⚠️ जमा रक्कम बरोबर टाका.'; return; }
+  if (!amount || parseFloat(amount) <= 0) { if (stEl) stEl.textContent = '⚠️ जमा रक्कम बरोबर टाका.'; if (typeof sgsFocusInvalidField_ === 'function') sgsFocusInvalidField_('tch_feesAmount'); return; }
+  if (!allowDuplicate && typeof sgsIsBtnLocked_ === 'function' && sgsIsBtnLocked_('tch_fee', 3000)) return;
+  if (typeof sgsLockAction_ === 'function') sgsLockAction_('tch_fee', 3000);
   var data = { action:'saveFees', regNo: regNo, studentId: s.studentId||'', fullName: s.fullName||'',
     iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, teacherIyatta: currentUser.iyatta, teacherTukdi: currentUser.tukdi,
     acYear: s.acYear||'', amountPaid: amount, note: note, enteredBy: currentUser.username,
@@ -10064,17 +10283,19 @@ function renderSaHealthScorecard(r) {
     : '<div class="health-tips" style="color:#86efac">🎉 सर्व सिस्टम निर्देशांक उत्तम स्थितीत आहेत!</div>';
   var ps = r.propSafety || {};
   var propNote = ps.propLimitBytes
-    ? (' | 9KB सुरक्षा: <b>' + (ps.maxPropBytes || 0) + '/' + ps.propLimitBytes + ' B</b> (' + (ps.shardedBucketsCount || 0) + ' Shards) | Lock अपयश: <b>' + (ps.lockFailCount || 0) + '</b>')
+    ? (' | 9KB सुरक्षा: <b>' + (ps.maxPropBytes || 0) + '/' + ps.propLimitBytes + ' B</b> (' + (ps.shardedBucketsCount || 0) + ' Shards) | Quota: <b>' + (ps.propsQuotaPct || 0) + '%</b> | Lock अपयश: <b>' + (ps.lockFailCount || 0) + '</b>')
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड</div>'
-    + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V22.00)</div>'
+    + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'
     + tipsHtml;
   var awBtn = document.getElementById('sa_autoWarmBtn');
   if (awBtn) awBtn.textContent = r.autoWarmTrigger ? '🔥 Auto-Warm: चालू (दर ४ ता.)' : '🔥 Auto-Warm ट्रिगर चालू करा';
+  var whBtn = document.getElementById('sa_weeklyHealthBtn');
+  if (whBtn) whBtn.textContent = r.weeklyHealthTrigger ? '🩺 साप्ताहिक हेल्थ: चालू (रवि २ वा.)' : '🩺 साप्ताहिक हेल्थ ट्रिगर चालू करा';
   var lmBtn = document.getElementById('sa_logModeBtn');
   if (lmBtn && r.logBuffer) {
     lmBtn.textContent = r.logBuffer.instantMode
@@ -10136,6 +10357,7 @@ function saLoadDiagnostics() {
         perfEl.innerHTML = '';
       }
     }
+    try { if (typeof saLoadHealthAuditLogs === 'function') saLoadHealthAuditLogs(); } catch (eHa) {}
   });
 }
 
@@ -10241,7 +10463,7 @@ var SA_BULK_TEMPLATE_HEADERS = [
   'Roll No','Full Name','Mother Name','Gender','Religion','Caste',
   'Sub-caste','DOB','Nationality','Mother Tongue','Birth Place',
   'Previous School','Admission Date','Admission Class','Contact',
-  'Address','WhatsApp Mobile No','Alternate Mobile No','Category','Minority'
+  'Address','WhatsApp Mobile No','Alternate Mobile No','Category','Minority','Full Name Eng'
 ];
 
 var SA_BULK_ALIASES = {
@@ -10256,6 +10478,7 @@ var SA_BULK_ALIASES = {
   'roll no':'rollNo','rollno':'rollNo','roll':'rollNo','रोल नं':'rollNo','रोल नं.':'rollNo','हजेरी क्र':'rollNo',
   'full name':'firstName','fullname':'firstName','student name':'firstName','name':'firstName','firstname':'firstName',
   'संपूर्ण नाव':'firstName','विद्यार्थ्याचे नाव':'firstName','पूर्ण नाव':'firstName','नाव':'firstName',
+  'full name eng':'fullNameEng','fullnameeng':'fullNameEng','english name':'fullNameEng','full name english':'fullNameEng','इंग्रजी नाव':'fullNameEng','इंग्रजी संपूर्ण नाव':'fullNameEng',
   'mother name':'motherName','mothername':'motherName','आईचे नाव':'motherName',
   'gender':'gender','sex':'gender','लिंग':'gender',
   'religion':'religion','धर्म':'religion',
@@ -10280,7 +10503,7 @@ var SA_BULK_ALIASES = {
 
 var SA_BULK_DIFF_LABELS = {
   studentId:'Student ID', bookNo:'Book No', aadhar:'आधार', iyatta:'इयत्ता', tukdi:'तुकडी',
-  pen:'PEN', rollNo:'Roll', firstName:'नाव', motherName:'आईचे नाव', gender:'लिंग',
+  pen:'PEN', rollNo:'Roll', firstName:'नाव', fullNameEng:'Full Name Eng', motherName:'आईचे नाव', gender:'लिंग',
   religion:'धर्म', caste:'जात', subcaste:'पोटजात', dob:'जन्मतारीख', dobWords:'जन्मतारीख शब्द',
   nationality:'राष्ट्रीयत्व', motherTongue:'मातृभाषा', birthVillage:'जन्मगाव', prevSchool:'मागील शाळा',
   admissionDate:'प्रवेश दिनांक', admissionClass:'प्रवेश इयत्ता', contact:'संपर्क', address:'पत्ता',
@@ -10329,7 +10552,7 @@ function saDownloadSampleExcel() {
     '1','आर्यन सुरेश पाटील','सुनिता पाटील','मुलगा','हिंदू','मराठा',
     'कुणबी','2015-06-15','भारतीय','मराठी','पाचोरा',
     'जि. प. शाळा पाचोरा','2026-06-15','5th','9876543210',
-    'स्टेशन रोड, पाचोरा','9876543210','9823012345','OBC','नाही'
+    'स्टेशन रोड, पाचोरा','9876543210','9823012345','OBC','नाही','Aryan Suresh Patil'
   ];
   var wb = XLSX.utils.book_new();
   var ws = XLSX.utils.aoa_to_sheet([SA_BULK_TEMPLATE_HEADERS, sampleRow]);
@@ -10617,7 +10840,7 @@ var SA_BULK_TEMPLATE_HEADERS = [
   'Roll No','Full Name','Mother Name','Gender','Religion','Caste',
   'Sub-caste','DOB','Nationality','Mother Tongue','Birth Place',
   'Previous School','Admission Date','Admission Class','Contact',
-  'Address','WhatsApp Mobile No','Alternate Mobile No','Category','Minority'
+  'Address','WhatsApp Mobile No','Alternate Mobile No','Category','Minority','Full Name Eng'
 ];
 
 var SA_BULK_ALIASES = {
@@ -10632,6 +10855,7 @@ var SA_BULK_ALIASES = {
   'roll no':'rollNo','rollno':'rollNo','roll':'rollNo','रोल नं':'rollNo','रोल नं.':'rollNo','हजेरी क्र':'rollNo',
   'full name':'firstName','fullname':'firstName','student name':'firstName','name':'firstName','firstname':'firstName',
   'संपूर्ण नाव':'firstName','विद्यार्थ्याचे नाव':'firstName','पूर्ण नाव':'firstName','नाव':'firstName',
+  'full name eng':'fullNameEng','fullnameeng':'fullNameEng','english name':'fullNameEng','full name english':'fullNameEng','इंग्रजी नाव':'fullNameEng','इंग्रजी संपूर्ण नाव':'fullNameEng',
   'mother name':'motherName','mothername':'motherName','आईचे नाव':'motherName',
   'gender':'gender','sex':'gender','लिंग':'gender',
   'religion':'religion','धर्म':'religion',
@@ -10656,7 +10880,7 @@ var SA_BULK_ALIASES = {
 
 var SA_BULK_DIFF_LABELS = {
   studentId:'Student ID', bookNo:'Book No', aadhar:'आधार', iyatta:'इयत्ता', tukdi:'तुकडी',
-  pen:'PEN', rollNo:'Roll', firstName:'नाव', motherName:'आईचे नाव', gender:'लिंग',
+  pen:'PEN', rollNo:'Roll', firstName:'नाव', fullNameEng:'Full Name Eng', motherName:'आईचे नाव', gender:'लिंग',
   religion:'धर्म', caste:'जात', subcaste:'पोटजात', dob:'जन्मतारीख', dobWords:'जन्मतारीख शब्द',
   nationality:'राष्ट्रीयत्व', motherTongue:'मातृभाषा', birthVillage:'जन्मगाव', prevSchool:'मागील शाळा',
   admissionDate:'प्रवेश दिनांक', admissionClass:'प्रवेश इयत्ता', contact:'संपर्क', address:'पत्ता',
@@ -10705,7 +10929,7 @@ function saDownloadSampleExcel() {
     '1','आर्यन सुरेश पाटील','सुनिता पाटील','मुलगा','हिंदू','मराठा',
     'कुणबी','2015-06-15','भारतीय','मराठी','पाचोरा',
     'जि. प. शाळा पाचोरा','2026-06-15','5th','9876543210',
-    'स्टेशन रोड, पाचोरा','9876543210','9823012345','OBC','नाही'
+    'स्टेशन रोड, पाचोरा','9876543210','9823012345','OBC','नाही','Aryan Suresh Patil'
   ];
   var wb = XLSX.utils.book_new();
   var ws = XLSX.utils.aoa_to_sheet([SA_BULK_TEMPLATE_HEADERS, sampleRow]);
@@ -13215,7 +13439,37 @@ function lcClassStartMr() {
 function verParts(v) { var m = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(v || '')); return m ? [+m[1], +m[2], +(m[3] || 0)] : null; }
 function verCmp(a, b) { var x = verParts(a), y = verParts(b); if (!x || !y) return 0; for (var i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1; } return 0; }
 function verMinorCmp(a, b) { var x = verParts(a), y = verParts(b); if (!x || !y) return 0; return x[0] !== y[0] ? (x[0] > y[0] ? 1 : -1) : (x[1] !== y[1] ? (x[1] > y[1] ? 1 : -1) : 0); }
-var _srvVer = null, _srvSchemaVer = 0, _srvCaps = null, _verAsked = false;
+var _srvVer = null, _srvSchemaVer = 0, _srvCaps = null, _srvVerReg = null, _srvSchemaHealthy = true, _verAsked = false;
+function updateVersionDashBar_() {
+  var bar = document.getElementById('dashVersionBar');
+  var webEl = document.getElementById('dvb_webVer');
+  var srvEl = document.getElementById('dvb_srvVer');
+  var badge = document.getElementById('dvb_matchBadge');
+  var regEl = document.getElementById('dvb_regInfo');
+  if (webEl) webEl.textContent = APP_VERSION;
+  if (!bar) return;
+  if (!_srvVer) {
+    if (srvEl) srvEl.textContent = 'तपासत आहे...';
+    if (badge) badge.textContent = '⏳ तपासत आहे';
+    bar.className = 'dash-version-bar';
+    return;
+  }
+  if (srvEl) srvEl.textContent = _srvVer;
+  var c = verCmp(_srvVer, APP_VERSION);
+  var schemaOk = (!_srvSchemaVer || _srvSchemaVer >= REQUIRED_SCHEMA_VERSION) && (_srvSchemaHealthy !== false);
+  var missingCaps = Array.isArray(_srvCaps) ? REQUIRED_CAPABILITIES.filter(function(cap) { return _srvCaps.indexOf(cap) === -1; }) : [];
+  var isMatch = (c === 0 && schemaOk && missingCaps.length === 0);
+  bar.className = 'dash-version-bar ' + (isMatch ? 'is-ok' : 'is-warn');
+  if (badge) {
+    badge.textContent = isMatch ? '✅ सर्व आवृत्त्या जुळल्या' : (c < 0 || missingCaps.length ? '⚠️ सर्व्हर जुना — Deploy करा' : '🔄 वेब अपडेट उपलब्ध');
+  }
+  if (regEl) {
+    var parts = [];
+    if (_srvVerReg && _srvVerReg.androidVersion) parts.push('📱 Android: ' + _srvVerReg.androidVersion);
+    parts.push('Schema v' + (_srvSchemaVer || SCHEMA_VERSION || 3) + (_srvSchemaHealthy === false ? ' ⚠️' : ' ✓'));
+    regEl.textContent = parts.join(' • ');
+  }
+}
 function verBanner(html) {
   var b = document.getElementById('verBanner');
   if (!b) { b = document.createElement('div'); b.id = 'verBanner'; b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;background:#fff4d6;border:1px solid #e0c46a;color:#6a4a00;border-radius:10px;padding:8px 12px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.25)'; document.body.appendChild(b); }
@@ -13257,7 +13511,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '19.71');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '21.00');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -13268,6 +13522,7 @@ function verRefreshNow() {
   }
 }
 function verShowIfNeeded() {
+  updateVersionDashBar_();
   if (!_srvVer) return;
   var c = verCmp(_srvVer, APP_VERSION);
   var schemaOk = !_srvSchemaVer || _srvSchemaVer >= REQUIRED_SCHEMA_VERSION;
@@ -13300,11 +13555,11 @@ function verShowIfNeeded() {
     verBanner('⚠️ सर्व्हर (Apps Script) जुना आहे: ' + pmEsc(_srvVer) + ' (ॲप ' + pmEsc(APP_VERSION) + ')' + extra + '. Apps Script मध्ये Deploy → New version करा. <button type="button" class="btn btn-gray btn-sm" onclick="try{sessionStorage.setItem(\'sgs_ver_dismissed\',\'srv:' + pmEsc(_srvVer) + '\')}catch(e){};document.getElementById(\'verBanner\').remove()">ठीक</button>');
   }
 }
-function verCheck() {
-  if (_verAsked) { verShowIfNeeded(); return; }
+function verCheck(force) {
+  if (_verAsked && !force) { verShowIfNeeded(); return; }
   _verAsked = true;
   try {
-    jsonpRequest({action: 'ping'}, function(r) {
+    jsonpRequest({action: 'ping', clientType: 'web', appVersion: APP_VERSION}, function(r) {
       if (r && r.status === 'ok') {
         if (r.attBackdateDays !== undefined && r.attBackdateDays !== null) {
           var bd = parseInt(r.attBackdateDays, 10);
@@ -13317,9 +13572,12 @@ function verCheck() {
         _srvVer = r.version;
         _srvSchemaVer = parseInt(r.schemaVersion || '0', 10) || 0;
         _srvCaps = Array.isArray(r.capabilities) ? r.capabilities : null;
+        _srvVerReg = r.versionRegistry || _srvVerReg;
+        _srvSchemaHealthy = (r.schemaHealthy !== false);
         verShowIfNeeded();
       }
       if (r && r.status === 'ok' && r.acYear) acYearSet(r.acYear);
+      try { if (typeof updateDashHealthPill_ === 'function') updateDashHealthPill_(); } catch (eHp3) {}
     });
   } catch (e) {}
 }
@@ -18061,6 +18319,446 @@ function arMonthlyExportCsv() {
   var fname = 'MonthlyBackup_' + (r.sheetType || 'Data') + '_' + (r.month || 'all') + '.csv';
   arCsv(fname, [r.headers || []].concat(r.rows));
 }
+
+// =====================================================================
+// V21.00 — Phonetic Search, Health Pill, Quick Resume Draft, Daily Share,
+// 3+ Day Consecutive Absent Alert, Validation Auto-Scroll, Button Lock,
+// Keyboard Shortcuts, Mobile Bottom Nav, Multi-Tab BroadcastChannel, SA Repair
+// =====================================================================
+
+// 1) Phonetic Marathi-English Transliteration & Search Matcher
+function sgsDevanagariToSkeleton_(str) {
+  var map = {
+    'अ':'a','आ':'a','इ':'i','ई':'i','उ':'u','ऊ':'u','ऋ':'r','ए':'e','ऐ':'e','ओ':'o','औ':'o','अं':'n','अः':'h',
+    'ा':'a','ि':'i','ी':'i','ु':'u','ू':'u','ृ':'r','े':'e','ै':'e','ो':'o','ौ':'o','ं':'n','ँ':'n','ः':'h','्':'',
+    'क':'k','ख':'k','ग':'g','घ':'g','ङ':'n','च':'c','छ':'c','ज':'j','झ':'j','ञ':'n',
+    'ट':'t','ठ':'t','ड':'d','ढ':'d','ण':'n','त':'t','थ':'t','द':'d','ध':'d','न':'n',
+    'प':'p','फ':'f','ब':'b','भ':'b','म':'m','य':'y','र':'r','ल':'l','ळ':'l','व':'v',
+    'श':'s','ष':'s','स':'s','ह':'h','क्ष':'ks','ज्ञ':'dn'
+  };
+  var out = '';
+  var s = String(str || '').toLowerCase();
+  for (var i = 0; i < s.length; i++) {
+    var ch = s[i];
+    if (map[ch] !== undefined) out += map[ch];
+    else if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) out += ch;
+    else if (ch === ' ' || ch === '\t') out += ' ';
+  }
+  return out;
+}
+
+function sgsPhoneticSkeleton_(raw) {
+  var s = sgsDevanagariToSkeleton_(raw);
+  s = s.replace(/ph/g, 'f').replace(/sh/g, 's').replace(/ch/g, 'c')
+       .replace(/kh/g, 'k').replace(/gh/g, 'g').replace(/jh/g, 'j')
+       .replace(/th/g, 't').replace(/dh/g, 'd').replace(/bh/g, 'b')
+       .replace(/w/g, 'v').replace(/q/g, 'k').replace(/z/g, 'j')
+       .replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/aa/g, 'a')
+       .replace(/(.)\1+/g, '$1');
+  // Strip medial vowels so "patil" & "पाटील" both map to "ptl"
+  return s.split(/\s+/).filter(Boolean).map(function(tok) {
+    if (tok.length <= 2) return tok;
+    return tok[0] + tok.slice(1).replace(/[aeiou]/g, '');
+  }).join(' ');
+}
+
+function sgsPhoneticMatch_(haystack, query) {
+  var h = String(haystack || '').trim();
+  var q = String(query || '').trim();
+  if (!h || !q) return false;
+  if (h.toLowerCase().indexOf(q.toLowerCase()) !== -1) return true;
+  var qSkel = sgsPhoneticSkeleton_(q);
+  var hSkel = sgsPhoneticSkeleton_(h);
+  if (!qSkel || qSkel.length < 2) return false;
+  var qParts = qSkel.split(/\s+/).filter(Boolean);
+  var hParts = hSkel.split(/\s+/).filter(Boolean);
+  return qParts.every(function(qp) {
+    return hParts.some(function(hp) { return hp.indexOf(qp) !== -1; });
+  });
+}
+
+// V22.00 — Script-aware Bilingual Name Matcher (Marathi Col K + English Col AF + Blank-AF Fallback)
+function sgsHasDevanagari_(s) {
+  return /[\u0900-\u097F]/.test(String(s || ''));
+}
+function sgsHasLatin_(s) {
+  return /[A-Za-z]/.test(String(s || ''));
+}
+function sgsBilingualNameMatch_(fullNameMr, fullNameEng, query) {
+  var q = String(query || '').trim();
+  if (!q) return true;
+  var mr = String(fullNameMr || '').trim();
+  var eng = String(fullNameEng || '').trim();
+  var mrLower = mr.toLowerCase();
+  var engLower = eng.toLowerCase();
+  var tokens = q.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return true;
+
+  for (var i = 0; i < tokens.length; i++) {
+    var tok = tokens[i];
+    var tokLower = tok.toLowerCase();
+    var hasLat = sgsHasLatin_(tok);
+    var hasDev = sgsHasDevanagari_(tok);
+
+    if (hasLat && !hasDev) {
+      if (eng) {
+        if (engLower.indexOf(tokLower) === -1 && !sgsPhoneticMatch_(eng, tokLower)) return false;
+      } else {
+        // Col AF रिकामी असल्यास उपलब्ध मराठी नावामधून शोध (fallback)
+        if (!mr || (mrLower.indexOf(tokLower) === -1 && !sgsPhoneticMatch_(mr, tokLower))) return false;
+      }
+    } else if (hasDev) {
+      if (mr) {
+        if (mrLower.indexOf(tokLower) === -1 && !sgsPhoneticMatch_(mr, tokLower)) return false;
+      } else {
+        if (!eng || !sgsPhoneticMatch_(eng, tokLower)) return false;
+      }
+    } else {
+      var comb = (mrLower + ' ' + engLower).trim();
+      if (comb.indexOf(tokLower) === -1) return false;
+    }
+  }
+  return true;
+}
+
+// 2) Live Dashboard Health & Latency Pill
+function updateDashHealthPill_() {
+  var el = document.getElementById('dvb_healthPill');
+  if (!el) return;
+  var lat = (typeof window._sgsLastLatencyMs === 'number' && window._sgsLastLatencyMs > 0) ? (window._sgsLastLatencyMs + 'ms') : '—';
+  var pend = 0;
+  try { pend = (typeof pendingLoad === 'function' ? pendingLoad().length : 0) + (typeof photoQueueLoad === 'function' ? photoQueueLoad().length : 0); } catch (eP) {}
+  var stCnt = (typeof studentCache !== 'undefined' && studentCache.loaded && studentCache.data) ? studentCache.data.length : 0;
+  var swTxt = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'ऑफलाइन' : ((window._sgsSwState === 'activated' || window._sgsSwState === 'active') ? 'SW ✓' : 'ऑनलाइन');
+  el.textContent = '⚡ ' + lat + ' • कॅशे: ' + stCnt + ' • रांग: ' + pend + ' • ' + swTxt;
+}
+
+// 3) Quick Resume Draft Manager
+var SGS_DRAFT_KEY = 'sgs_form_draft_v1';
+function sgsDraftSave_(kind, label, fieldsObj) {
+  try {
+    if (!currentUser) return;
+    localStorage.setItem(SGS_DRAFT_KEY, JSON.stringify({
+      user: currentUser.username,
+      kind: kind,
+      label: label,
+      fields: fieldsObj,
+      ts: Date.now()
+    }));
+  } catch (e) {}
+}
+function sgsDraftClear_(kind) {
+  try {
+    var d = JSON.parse(localStorage.getItem(SGS_DRAFT_KEY) || 'null');
+    if (!kind || (d && d.kind === kind)) localStorage.removeItem(SGS_DRAFT_KEY);
+    sgsDraftCheckResume_();
+  } catch (e) {}
+}
+function sgsDraftCheckResume_() {
+  var bar = document.getElementById('dashResumeDraftBar');
+  if (!bar) return;
+  try {
+    var d = JSON.parse(localStorage.getItem(SGS_DRAFT_KEY) || 'null');
+    if (!d || !currentUser || d.user !== currentUser.username || !d.fields || (Date.now() - (d.ts || 0)) > 48 * 3600 * 1000) {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+    var kindMap = { student: 'विद्यार्थी नोंदणी', lc: 'LC अर्ज', bonafide: 'बोनाफाईड', attendance: 'उपस्थिती प्रमाणपत्र' };
+    bar.style.display = 'flex';
+    bar.innerHTML = '<div>📝 <b>अर्धवट फॉर्म पुढे सुरू करा:</b> ' + pmEsc(kindMap[d.kind] || d.kind) + (d.label ? (' — <b>' + pmEsc(d.label) + '</b>') : '') + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-gold btn-sm" onclick="sgsDraftResume_()">▶ पुढे सुरू करा</button>' +
+        '<button type="button" class="btn btn-gray btn-sm" onclick="sgsDraftClear_()">✕ काढा</button>' +
+      '</div>';
+  } catch (e) { bar.style.display = 'none'; }
+}
+function sgsDraftResume_() {
+  try {
+    var d = JSON.parse(localStorage.getItem(SGS_DRAFT_KEY) || 'null');
+    if (!d || !d.fields) return;
+    showPage(d.kind, document.querySelector('.navbtn[data-page="' + d.kind + '"]'));
+    setTimeout(function() {
+      Object.keys(d.fields).forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el && d.fields[id] !== undefined && d.fields[id] !== null) el.value = d.fields[id];
+      });
+    }, 60);
+  } catch (e) {}
+}
+(function sgsDraftInitListeners_() {
+  try {
+    var groups = [
+      { kind: 'student', page: 'pg-student', nameId: 's_firstName', ids: ['s_regNo2','s_studentId2','s_aadhar','s_firstName','s_firstNameEng','s_motherName','s_gender','s_dob','s_iyatta','s_tukdi','s_whatsappMobile','s_address'] },
+      { kind: 'lc', page: 'pg-lc', nameId: 'lc_stxt11', ids: ['lc_stxt1','lc_stxt11','lc_stxt65','lc_stxt66','lc_stxt64','lc_stxt77'] },
+      { kind: 'bonafide', page: 'pg-bonafide', nameId: 'bf_stxt11', ids: ['bf_stxt1','bf_stxt11','bf_stxt3','bf_stxt6'] },
+      { kind: 'attendance', page: 'pg-attendance', nameId: 'at_stxt11', ids: ['at_stxt1','at_stxt11','at_stxt16','at_stxt17','at_stxt3'] }
+    ];
+    groups.forEach(function(g) {
+      g.ids.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('input', function() {
+          var obj = {}, hasVal = false;
+          g.ids.forEach(function(fid) {
+            var fe = document.getElementById(fid);
+            var v = fe ? String(fe.value || '').trim() : '';
+            if (v) { obj[fid] = v; hasVal = true; }
+          });
+          if (hasVal) {
+            var nm = (document.getElementById(g.nameId) || {}).value || '';
+            sgsDraftSave_(g.kind, String(nm || '').trim(), obj);
+          }
+        });
+      });
+    });
+  } catch (e) {}
+})();
+
+// 4) 1-Click Dashboard Daily Summary WhatsApp Share
+function dashShareDigestWhatsApp() {
+  var box = document.getElementById('ds_msg');
+  if (box && box.value && box.value.trim().length > 20) {
+    window.open('https://wa.me/?text=' + encodeURIComponent(box.value.trim()), '_blank', 'noopener');
+    return;
+  }
+  var tot = (document.getElementById('stat_totalStudents') || {}).textContent || '—';
+  var att = (document.getElementById('digest_att') || {}).textContent || '—';
+  var lvs = (document.getElementById('digest_leaves') || {}).textContent || '—';
+  var bday = (document.getElementById('digest_bday') || {}).textContent || '—';
+  var lcP = (document.getElementById('digest_lcPend') || {}).textContent || '—';
+  var txt = '🏫 *श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा*\n📅 *दैनिक डॅशबोर्ड सारांश (' + dsLocalToday() + ')*\n' +
+    '👥 एकूण विद्यार्थी: ' + tot + '\n⏳ बाकी हजेरी: ' + att + '\n🏖️ प्रलंबित रजा अर्ज: ' + lvs + '\n📜 प्रलंबित LC: ' + lcP + '\n🎂 आजचे वाढदिवस: ' + bday;
+  window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener');
+}
+
+// 5) Teacher 3+ Consecutive Days Absent 1-Tap Alert
+var _tchConsecLastKey = '';
+function tchLoadConsecAbsent_(force) {
+  var box = document.getElementById('tch_consecAbsentBanner');
+  if (!box || !currentUser || !currentUser.iyatta) return;
+  var today = new Date().toISOString().slice(0, 10);
+  var key = currentUser.iyatta + '|' + (currentUser.tukdi || '') + '|' + today;
+  if (!force && _tchConsecLastKey === key && box.innerHTML) return;
+  var dFrom = new Date();
+  dFrom.setDate(dFrom.getDate() - 7);
+  var fromIso = dFrom.toISOString().slice(0, 10);
+  jsonpRequest({ action: 'getAttendance', iyatta: currentUser.iyatta, tukdi: currentUser.tukdi, dateFrom: fromIso, dateTo: today }, function(r) {
+    _tchConsecLastKey = key;
+    if (!r || r.status !== 'ok' || !Array.isArray(r.data) || !r.data.length) {
+      box.style.display = 'none'; box.innerHTML = ''; return;
+    }
+    var byDate = {};
+    r.data.forEach(function(a) {
+      var d = String(a.date || '').slice(0, 10);
+      if (!d) return;
+      if (!byDate[d]) byDate[d] = {};
+      byDate[d][String(a.regNo)] = true;
+    });
+    var dates = Object.keys(byDate).sort().reverse();
+    if (dates.length < 3) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    var streakList = [];
+    (tchRoster || []).forEach(function(s) {
+      var rk = String(s.regNo || '');
+      var streak = 0;
+      for (var i = 0; i < dates.length; i++) {
+        if (byDate[dates[i]][rk]) streak++;
+        else break;
+      }
+      if (streak >= 3) streakList.push({ stu: s, days: streak });
+    });
+    if (!streakList.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    streakList.sort(function(a, b) { return b.days - a.days; });
+    box.style.display = 'block';
+    box.innerHTML = '<div class="consec-absent-card"><div style="font-weight:800;margin-bottom:6px;color:#fecaca">🚨 ३+ दिवस सलग गैरहजर विद्यार्थी (' + streakList.length + ') — त्वरित पालक संपर्क करा</div>' +
+      streakList.slice(0, 8).map(function(item) {
+        var s = item.stu;
+        var num = String(s.whatsappMobile || s.alternateMobile || s.contact || '').replace(/\D/g, '');
+        var waNum = num.length === 10 ? '91' + num : num;
+        var waMsg = encodeURIComponent('नमस्कार, आपला पाल्य ' + (s.fullName || '') + ' हा सलग ' + item.days + ' दिवस शाळेत गैरहजर आहे. कृपया त्वरित कारण कळवावे. - ' + ((currentUser && currentUser.label) || 'वर्ग शिक्षक'));
+        return '<div class="consec-absent-row"><div><b>' + pmEsc(s.fullName || '') + '</b> (Roll ' + pmEsc(s.rollNo || '—') + ') — <span style="color:#ffd97d;font-weight:700">' + item.days + ' दिवस सलग</span></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+            (num ? '<a class="btn btn-blue btn-sm" style="text-decoration:none" href="tel:' + pmEsc(num) + '">📞 कॉल</a>' : '') +
+            (waNum ? '<a class="btn btn-green btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/' + pmEsc(waNum) + '?text=' + waMsg + '">🟢 WhatsApp</a>' : '') +
+          '</div></div>';
+      }).join('') + '</div>';
+  });
+}
+
+// 6) Validation Auto-Scroll & Double-Submit Action Lock
+function sgsFocusInvalidField_(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+  el.classList.remove('field-error-highlight');
+  void el.offsetWidth;
+  el.classList.add('field-error-highlight');
+  try { el.focus(); } catch (e2) {}
+  setTimeout(function() { el.classList.remove('field-error-highlight'); }, 2200);
+}
+var _sgsActionLocks = {};
+function sgsIsBtnLocked_(key, ms) {
+  var until = _sgsActionLocks[key] || 0;
+  return Date.now() < until;
+}
+function sgsLockAction_(key, ms) {
+  _sgsActionLocks[key] = Date.now() + (ms || 3000);
+}
+
+// 7) Super Admin V21.00 — Sheet Scan, Auto-Trim Repair, Weekly Health Trigger & Audit Log Viewer
+function saScanRepairSheetHealth(fix) {
+  var stEl = document.getElementById('sa_diagStatus');
+  if (fix && !confirm('Students शीटमधील १००% रिकाम्या ओळी काढायच्या, Base64 फोटो Drive ला हलवायचे, सर्व शीट्स Auto-Trim करायच्या आणि जुने Properties कोटा स्वच्छ करायचा का?\n\n⚠️ भरलेल्या विद्यार्थी नोंदींना धक्का लागणार नाही.')) return;
+  if (stEl) stEl.innerHTML = '<span style="color:#ffe082">' + (fix ? '⏳ शीट स्कॅन व सुरक्षित दुरुस्ती सुरू आहे...' : '⏳ Students शीट व कोटा स्कॅन होत आहे...') + '</span>';
+  fetchPost({ action: 'scanRepairSheetHealth', fix: fix ? '1' : '0', requesterRole: currentUser ? currentUser.role : '' }, function(r) {
+    if (r && r.status === 'ok') {
+      if (stEl) stEl.innerHTML = '<span style="color:#7ef7a0">' + escRpHtml(r.message || '✅ पूर्ण') + '</span>';
+      saLoadDiagnostics();
+    } else {
+      if (stEl) stEl.innerHTML = '<span style="color:#ff9a9a">❌ ' + escRpHtml((r && r.message) || 'अयशस्वी') + '</span>';
+    }
+  });
+}
+
+function saToggleWeeklyHealthTrigger() {
+  var cur = !!(window._lastDiagnosticsServer && window._lastDiagnosticsServer.weeklyHealthTrigger);
+  var stEl = document.getElementById('sa_diagStatus');
+  if (stEl) stEl.innerHTML = '<span style="color:#ffe082">⏳ साप्ताहिक हेल्थ ट्रिगर सेट होत आहे...</span>';
+  fetchPost({ action: 'setWeeklyHealthTrigger', enable: cur ? '0' : '1', requesterRole: currentUser ? currentUser.role : '' }, function(r) {
+    if (r && r.status === 'ok') {
+      if (stEl) stEl.innerHTML = '<span style="color:#7ef7a0">' + escRpHtml(r.message || '✅ अपडेट झाले') + '</span>';
+      saLoadDiagnostics();
+    } else {
+      if (stEl) stEl.innerHTML = '<span style="color:#ff9a9a">❌ ' + escRpHtml((r && r.message) || 'त्रुटी') + '</span>';
+    }
+  });
+}
+
+function saLoadHealthAuditLogs() {
+  var wrap = document.getElementById('sa_healthAuditWrap');
+  if (!wrap || !currentUser || currentUser.role !== 'super') return;
+  jsonpRequest({ action: 'getHealthAuditLogs', limit: 10, requesterRole: currentUser.role }, function(r) {
+    if (!r || r.status !== 'ok' || !Array.isArray(r.logs) || !r.logs.length) {
+      wrap.innerHTML = '<div style="font-size:12px;opacity:.75">📋 अद्याप साप्ताहिक हेल्थ ऑडिट नोंदी नाहीत.</div>';
+      return;
+    }
+    wrap.innerHTML = '<div style="font-weight:700;margin-bottom:4px;font-size:12.5px">🩺 अलीकडील Health_Audit_Log (' + r.logs.length + ')</div>' +
+      '<table class="hist-table"><thead><tr><th>तारीख</th><th>स्कोअर</th><th>ग्रेड</th><th>रिकाम्या ओळी</th><th>डुप्लिकेट Reg</th><th>सारांश</th></tr></thead><tbody>' +
+      r.logs.map(function(x) {
+        return '<tr><td>' + escRpHtml(x.ts || '') + '</td><td><b>' + (x.score || 0) + '</b></td><td>' + escRpHtml(x.grade || '') + '</td><td>' + (x.blankStudentRows || 0) + '</td><td>' + (x.duplicateRegCount || 0) + '</td><td>' + escRpHtml(x.summary || '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  });
+}
+
+// 8) Keyboard Shortcuts (Ctrl+K Search, Ctrl+S Active Form Save)
+window.addEventListener('keydown', function(e) {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  var k = String(e.key || '').toLowerCase();
+  if (k === 'k') {
+    e.preventDefault();
+    var gqs = document.getElementById('gqsInput');
+    if (gqs && document.getElementById('pg-dashboard').classList.contains('active')) {
+      gqs.focus(); gqs.select();
+    } else if (canUsePage('search')) {
+      showPage('search', document.querySelector('.navbtn[data-page="search"]'));
+      setTimeout(function() { var sn = document.getElementById('srch_name'); if (sn) sn.focus(); }, 60);
+    } else if (document.getElementById('pg-teacher').classList.contains('active')) {
+      var trs = document.getElementById('tch_rosterSearch');
+      if (trs) trs.focus();
+    }
+  } else if (k === 's') {
+    e.preventDefault();
+    var pg = cerrPage();
+    if (pg === 'student') { if (rowTracker.s) updateRecord('s'); else saveNew('s'); }
+    else if (pg === 'lc') saveLCData();
+    else if (pg === 'bonafide') saveBFData();
+    else if (pg === 'attendance') saveATData();
+    else if (pg === 'teacher') {
+      var attPanel = document.getElementById('tchp-att');
+      if (attPanel && attPanel.classList.contains('active')) tchSaveAttendance();
+    }
+  }
+});
+
+// 9) Mobile Bottom Navigation Bar
+function renderMobileBottomNav_() {
+  var nav = document.getElementById('mobileBottomNav');
+  if (!nav || !currentUser) return;
+  var role = currentUser.role;
+  var items = [];
+  if (role === 'teacher') {
+    items = [
+      { ic: '📊', lbl: 'डॅशबोर्ड', pg: 'teacher', tab: 'dash' },
+      { ic: '✅', lbl: 'हजेरी', pg: 'teacher', tab: 'att' },
+      { ic: '👥', lbl: 'विद्यार्थी', pg: 'teacher', tab: 'roster' },
+      { ic: '💰', lbl: 'फी', pg: 'teacher', tab: 'fees' },
+      { ic: '🔔', lbl: 'सूचना', pg: 'teacher', tab: 'notices' }
+    ];
+  } else if (role === 'peon') {
+    items = [
+      { ic: '🔍', lbl: 'शोध', pg: 'search' },
+      { ic: '🪪', lbl: 'प्रोफाइल', pg: 'profile' },
+      { ic: '🚪', lbl: 'घरी जा.', pg: 'earlyleave' },
+      { ic: '❓', lbl: 'मदत', pg: 'help' }
+    ];
+  } else if (role === 'staff') {
+    items = [
+      { ic: '💼', lbl: 'पगार', pg: 'salarycert' },
+      { ic: '🏖️', lbl: 'रजा', pg: 'staffleave' },
+      { ic: '❓', lbl: 'मदत', pg: 'help' }
+    ];
+  } else {
+    items = [
+      { ic: '🏠', lbl: 'मुख्यपृष्ठ', pg: 'dashboard' },
+      { ic: '🔍', lbl: 'शोध', pg: 'search' },
+      { ic: '👤', lbl: 'विद्यार्थी', pg: 'student' },
+      canUsePage('lc') ? { ic: '📋', lbl: 'LC', pg: 'lc' } : { ic: '🪪', lbl: 'प्रोफाइल', pg: 'profile' },
+      { ic: '❓', lbl: 'मदत', pg: 'help' }
+    ].filter(function(it) { return canUsePage(it.pg); });
+  }
+  nav.innerHTML = items.map(function(it) {
+    var fn = it.tab ? ('showPage(\'teacher\');tchShowTab(\'' + it.tab + '\');') : ('showPage(\'' + it.pg + '\');');
+    return '<button type="button" class="mbn-btn" data-mbn-pg="' + it.pg + '" data-mbn-tab="' + (it.tab || '') + '" onclick="' + fn + '">' +
+      '<span class="mbn-ic">' + it.ic + '</span><span>' + pmEsc(it.lbl) + '</span></button>';
+  }).join('');
+  syncMobileBottomNav_(cerrPage(), currentUser.role === 'teacher' ? 'dash' : '');
+}
+
+function syncMobileBottomNav_(page, tchTab) {
+  var nav = document.getElementById('mobileBottomNav');
+  if (!nav) return;
+  nav.querySelectorAll('.mbn-btn').forEach(function(b) {
+    var pg = b.getAttribute('data-mbn-pg');
+    var tb = b.getAttribute('data-mbn-tab');
+    var isAct = tb ? (page === 'teacher' && tb === tchTab) : (pg === page);
+    b.classList.toggle('active', !!isAct);
+  });
+}
+
+// 10) Multi-Tab BroadcastChannel Sync
+var _sgsBc = null;
+function sgsBroadcast_(type, data) {
+  try {
+    if (_sgsBc) _sgsBc.postMessage({ type: type, data: data || null, ts: Date.now() });
+  } catch (e) {}
+}
+(function sgsInitBroadcastChannel_() {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return;
+    _sgsBc = new BroadcastChannel('sgs_sync_v1');
+    _sgsBc.onmessage = function(ev) {
+      var msg = ev && ev.data;
+      if (!msg || !msg.type) return;
+      if (msg.type === 'logout' && currentUser) {
+        logoutUser({ keepOffline: true });
+      } else if (msg.type === 'cache_updated') {
+        try { loadCacheFromStorage(); updateCacheStatusBar(); updateDashHealthPill_(); } catch (e1) {}
+      } else if (msg.type === 'pending_updated') {
+        try { if (typeof updatePendingBadge === 'function') updatePendingBadge(); updateDashHealthPill_(); } catch (e2) {}
+      }
+    };
+  } catch (e) {}
+})();
 
 
 

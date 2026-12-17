@@ -17,7 +17,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<link rel="stylesheet" href="style.css?v=19.76">
+<link rel="stylesheet" href="style.css?v=22.00">
 
 </head>
 <body class="auth-locked">
@@ -290,12 +290,21 @@
     <button type="button" class="dash-hero-refresh" id="dashHeroRefreshBtn" onclick="dashRefreshAll()" title="डॅशबोर्ड रिफ्रेश करा">🔄 रिफ्रेश</button>
   </div>
   <div id="ay_panel" class="ay-panel" style="display:none"></div>
+  <div id="dashVersionBar" class="dash-version-bar" onclick="verCheck(true)" role="button" tabindex="0" title="आवृत्ती व हेल्थ स्थिती ताजी करा">
+    <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V22.00</b></span>
+    <span aria-hidden="true">•</span>
+    <span>⚙️ सर्व्हर: <b id="dvb_srvVer">तपासत आहे...</b></span>
+    <span id="dvb_matchBadge" class="dvb-badge">⏳ तपासत आहे</span>
+    <span id="dvb_healthPill" class="dvb-health-pill">⚡ कॅशे: —</span>
+    <span id="dvb_regInfo" class="dvb-reg-info"></span>
+  </div>
+  <div id="dashResumeDraftBar" class="dash-resume-bar" style="display:none"></div>
 
   <!-- GLOBAL QUICK SEARCH (तत्काळ विद्यार्थी शोध) -->
   <div class="gqs-wrap" id="globalQuickSearchWrap">
     <div class="gqs-bar">
       <span class="gqs-icon" aria-hidden="true">🔍</span>
-      <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (नाव / Reg No / PEN / ID / मोबाईल)..." oninput="gqsOnInput()" onfocus="gqsOnFocus()">
+      <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (मराठी/English नाव / Reg No / PEN / ID / मोबाईल)... (Ctrl+K)" oninput="gqsOnInput()" onfocus="gqsOnFocus()">
       <button type="button" class="gqs-btn" id="gqsClearBtn" onclick="gqsClear()" title="साफ करा" style="display:none">✕</button>
       <button type="button" class="gqs-btn gqs-mic" id="gqsMicBtn" onclick="gqsStartVoice()" title="मराठी आवाज शोध">🎤</button>
     </div>
@@ -305,7 +314,13 @@
 
   <!-- 📌 आजची कामे (Daily Action Digest) — Super / Master -->
   <div class="card master-only dash-sec-card digest-card">
-    <div class="card-header"><div>📌 आजची कामे (Daily Action Digest)</div></div>
+    <div class="card-header" style="flex-wrap:wrap;gap:8px">
+      <div>📌 आजची कामे (Daily Action Digest)</div>
+      <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-green btn-sm" onclick="dashShareDigestWhatsApp()">📲 आजचा सारांश WhatsApp</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="dsPdf()">🖨️ १-पान सारांश</button>
+      </div>
+    </div>
     <div class="card-body">
       <div class="digest-grid">
         <button type="button" class="digest-tile" onclick="dashOpenLeaves()">
@@ -631,6 +646,9 @@
       <div class="sec-title">नाव / NAME</div>
       <div class="frow">
         <div class="fg wf"><label>विद्यार्थ्याचे संपूर्ण नाव (Full Name)</label><input id="s_firstName" placeholder="उदा. रामेश्वर सुरेश पाटील (नाव वडिलांचे नाव आडनाव)"></div>
+      </div>
+      <div class="frow">
+        <div class="fg wf"><label>इंग्रजी संपूर्ण नाव (Full Name Eng — Col AF)</label><input id="s_firstNameEng" placeholder="उदा. Rameshwar Suresh Patil"></div>
       </div>
       <div class="frow">
         <div class="fg w180"><label>आईचे नाव</label><input id="s_motherName" placeholder="Mother's Name"></div>
@@ -1369,6 +1387,7 @@
       </div>
       <div class="profile-headline">
         <h2 id="prof_name">—</h2>
+        <div id="prof_nameEng" style="font-size:13px;color:#b8d4ff;font-weight:600;margin-top:2px"></div>
         <div class="ph-meta" id="prof_meta">—</div>
         <div id="prof_statusBanner" style="display:none;margin:6px 0"></div>
         <div class="profile-contact-row" id="prof_contactRow"></div>
@@ -2310,6 +2329,9 @@
       <div id="sa_diagInfo" style="font-size:13px;line-height:1.6">⏳ तपासणी होत आहे...</div>
       <div class="frow" style="gap:8px;flex-wrap:wrap;margin-top:10px">
         <button type="button" class="btn btn-green btn-sm" onclick="saRunHealthAutoFix()">🚀 १-क्लिक Auto-Fix</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="saScanRepairSheetHealth(false)">🔍 शीट स्कॅन (रिकाम्या/डुप्लिकेट)</button>
+        <button type="button" class="btn btn-orange btn-sm" onclick="saScanRepairSheetHealth(true)">✂️ शीट दुरुस्ती (Auto-Trim)</button>
+        <button type="button" class="btn btn-blue btn-sm" id="sa_weeklyHealthBtn" onclick="saToggleWeeklyHealthTrigger()">🩺 साप्ताहिक हेल्थ ट्रिगर</button>
         <button type="button" class="btn btn-gold btn-sm" onclick="instantSyncNow(this,'sa_diagStatus',true)">⚡ त्वरित सिंक (Flush+Warm)</button>
         <button type="button" class="btn btn-blue btn-sm" id="sa_autoWarmBtn" onclick="saToggleAutoWarm()">🔥 Auto-Warm ट्रिगर</button>
         <button type="button" class="btn btn-orange btn-sm" id="sa_logModeBtn" onclick="saToggleLogMode()">📝 लॉग मोड बदला</button>
@@ -2319,6 +2341,7 @@
         <button type="button" class="btn btn-blue btn-sm" onclick="saExportHealthReport()">🩺 हेल्थ/क्रॅश रिपोर्ट Export</button>
       </div>
       <div id="sa_diagStatus" style="font-size:12.5px;margin-top:8px;color:#cfe0ff"></div>
+      <div id="sa_healthAuditWrap" style="overflow-x:auto;margin-top:10px"></div>
       <div id="sa_diagPerf" style="overflow-x:auto;margin-top:10px"></div>
     </div>
   </div>
@@ -2594,6 +2617,7 @@
     <div class="card-body">
       <div class="rp-fields-grid">
         <div class="rp-field-row"><label><input type="checkbox" class="rp-field-chk" data-key="firstName" data-label="Full Name" checked> Full Name</label><input type="number" class="rp-field-order" min="1" max="20" value="1"></div>
+        <div class="rp-field-row"><label><input type="checkbox" class="rp-field-chk" data-key="fullNameEng" data-label="Full Name Eng"> Full Name Eng (AF)</label><input type="number" class="rp-field-order" min="1" max="20" value="19"></div>
         <div class="rp-field-row"><label><input type="checkbox" class="rp-field-chk" data-key="regNo" data-label="Reg No" checked> Reg No</label><input type="number" class="rp-field-order" min="1" max="20" value="2"></div>
         <div class="rp-field-row"><label><input type="checkbox" class="rp-field-chk" data-key="rollNo" data-label="Roll No."> Roll No. (रोल नंबर)</label><input type="number" class="rp-field-order" min="1" max="20" value="3"></div>
         <div class="rp-field-row"><label><input type="checkbox" class="rp-field-chk" data-key="pen" data-label="PEN"> PEN</label><input type="number" class="rp-field-order" min="1" max="20" value="4"></div>
@@ -2750,6 +2774,7 @@
     <div id="tch_attLockBanner" class="att-lock-banner"></div>
     <div id="tch_attHolidayBanner" style="display:none;font-size:12.5px;margin-bottom:8px;padding:8px 11px;border-radius:8px;background:rgba(212,144,42,.18);border:1px solid #d4902a;color:#ffd27a"></div>
     <div id="tch_attYestHint" style="display:none;font-size:12px;margin-bottom:8px;padding:6px 10px;border-radius:6px;background:rgba(240,180,50,.15);border:1px solid rgba(240,180,50,.4);color:#ffd27a"></div>
+    <div id="tch_consecAbsentBanner" style="display:none;margin-bottom:10px"></div>
     <p style="font-size:12px;opacity:.85;margin-bottom:8px">फक्त <b>अनुपस्थित</b> विद्यार्थ्यांवर ✅ टिक करा — बाकी सर्व आपोआप उपस्थित धरले जातील. सर्व जण हजर असतील तर थेट <b>"✅ सर्व हजर (All Present)"</b> दाबा.</p>
     <div style="overflow-x:auto">
       <table class="hist-table">
@@ -2976,7 +3001,7 @@
   <div class="sec-title" style="margin-bottom:8px">🔍 विद्यार्थी शोधा — Search Students</div>
   <div style="background:#fff8ee;border:1.5px solid var(--gold2);border-radius:var(--r);padding:14px 16px;margin-bottom:12px;font-size:12.5px;color:#5a3a00">
     ℹ️ खालीलपैकी <b>एक किंवा जास्त</b> माहिती भरा — सर्व भरलेल्या अटींशी जुळणारे विद्यार्थी दिसतील.
-    विद्यार्थ्याचे नाव / वडिलांचे नाव / आडनाव — तिन्ही <b>संपूर्ण नावात</b> शोधले जातात.
+    मराठी टाकल्यास <b>मराठी नावात</b> व इंग्रजी टाकल्यास <b>Full Name Eng (Col AF)</b> मधून शोध घेतला जातो (AF रिकामे असल्यास उपलब्ध मराठी माहितीमधून शोधला जाईल).
   </div>
 
   <div class="recent-search-wrap" id="recentSearchWrap" style="display:none">
@@ -2986,16 +3011,16 @@
 
   <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
     <div class="fg" style="min-width:150px;flex:1">
-      <label>विद्यार्थ्याचे नाव / Reg / PEN ID</label>
-      <input id="srch_name" placeholder="उदा. रामेश्वर / 5971 / PEN" oninput="runSearch()">
+      <label>विद्यार्थ्याचे नाव (मराठी / English) / Reg / PEN ID</label>
+      <input id="srch_name" placeholder="उदा. रामेश्वर / Rameshwar / 5971 / PEN" oninput="runSearch()">
     </div>
     <div class="fg" style="min-width:150px;flex:1">
       <label>वडिलांचे नाव</label>
-      <input id="srch_father" placeholder="उदा. सुरेश" oninput="runSearch()">
+      <input id="srch_father" placeholder="उदा. सुरेश / Suresh" oninput="runSearch()">
     </div>
     <div class="fg" style="min-width:150px;flex:1">
       <label>आडनाव (Surname)</label>
-      <input id="srch_surname" placeholder="उदा. पाटील" oninput="runSearch()">
+      <input id="srch_surname" placeholder="उदा. पाटील / Patil" oninput="runSearch()">
     </div>
     <div class="fg" style="min-width:130px;flex:1">
       <label>जन्म तारीख (DOB)</label>
@@ -3033,6 +3058,17 @@
   </div>
 
   <div id="srch_status" style="font-size:13px;color:#555;margin-bottom:8px;min-height:20px"></div>
+
+  <div id="srch_missingBar" class="srch-missing-bar">
+    <span style="font-size:12px;font-weight:700;color:#ffe29a">🔎 अपूर्ण माहिती फिल्टर:</span>
+    <button type="button" class="srch-chip active" data-mf="all" onclick="srchSetMissingFilter('all',this)">सर्व</button>
+    <button type="button" class="srch-chip" data-mf="no_photo" onclick="srchSetMissingFilter('no_photo',this)">📷 फोटो बाकी</button>
+    <button type="button" class="srch-chip" data-mf="no_aadhar" onclick="srchSetMissingFilter('no_aadhar',this)">🪪 आधार बाकी</button>
+    <button type="button" class="srch-chip" data-mf="no_mobile" onclick="srchSetMissingFilter('no_mobile',this)">📱 मोबाईल बाकी</button>
+    <button type="button" class="srch-chip" data-mf="no_pen" onclick="srchSetMissingFilter('no_pen',this)">🆔 PEN बाकी</button>
+    <button type="button" class="srch-chip" data-mf="no_address" onclick="srchSetMissingFilter('no_address',this)">🏠 पत्ता बाकी</button>
+    <button type="button" class="srch-chip master-only" style="margin-left:auto;background:rgba(212,144,42,.22);border-color:var(--gold)" onclick="srchToggleSelectAllResults()">☑️ सर्व निवडा / काढा</button>
+  </div>
 
   <div id="batchPrintBar" class="master-only" style="display:none;background:#fff8ee;border:1.5px solid var(--gold2);border-radius:var(--r);padding:10px 14px;margin-bottom:10px;font-size:12.5px;color:#5a3a00">
     <span id="batchSelCount">0 विद्यार्थी निवडले</span>
@@ -4156,6 +4192,7 @@ function getPhotoUrlByRegNo(regNo) {
   </div>
 </div>
 
-<script src="script.js?v=19.76"></script>
+<nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="मुख्य नेव्हिगेशन"></nav>
+<script src="script.js?v=22.00"></script>
 </body>
 </html>

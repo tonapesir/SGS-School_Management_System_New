@@ -678,7 +678,8 @@
   body.auth-locked #certModal,
   body.auth-locked #monthlyCertModal,
   body.auth-locked #pendingSavesBadge,
-  body.auth-locked #pwaInstallBtn{display:none!important}
+  body.auth-locked #pwaInstallBtn,
+  body.auth-locked #mobileBottomNav{display:none!important}
   body.role-staff .gqs-wrap{display:none!important}
   body:not(.auth-locked) .login-screen{display:none}
 
@@ -870,3 +871,37 @@ tr.srch-row-selected{background:#ffeec2!important;outline:2px solid #d4902a}
 .health-tips{margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,.14);font-size:12px;color:#fde68a;line-height:1.5}
 .srch-page-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:9px 12px;border-radius:8px;background:rgba(13,27,53,.7);border:1px solid rgba(212,144,42,.35);font-size:12.5px;color:#e2e8f0}
 
+/* V20.00 — Dashboard Version Sync Bar, Search Missing Filter Chips & Pending Queue Edit */
+.dash-version-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 14px;padding:8px 14px;border-radius:10px;background:rgba(13,27,53,.82);border:1px solid rgba(212,144,42,.38);font-size:12.5px;color:#efe5d0;cursor:pointer;transition:border-color .15s}
+.dash-version-bar:hover{border-color:var(--gold)}
+.dash-version-bar.is-ok{border-color:rgba(74,222,128,.45);background:rgba(18,52,38,.78)}
+.dash-version-bar.is-warn{border-color:rgba(251,191,36,.65);background:rgba(74,45,12,.82)}
+.dvb-badge{padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:rgba(255,255,255,.1);color:#fde68a}
+.dash-version-bar.is-ok .dvb-badge{background:rgba(74,222,128,.2);color:#86efac;border:1px solid rgba(74,222,128,.45)}
+.dash-version-bar.is-warn .dvb-badge{background:rgba(251,191,36,.22);color:#fde68a;border:1px solid rgba(251,191,36,.5)}
+.dvb-reg-info{font-size:11.5px;color:#cbd5e1;margin-left:auto}
+.srch-missing-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px;padding:8px 11px;border-radius:10px;background:rgba(13,27,53,.74);border:1px solid rgba(212,144,42,.32)}
+.srch-chip{padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#f3e9d2;cursor:pointer;font-family:inherit;transition:.15s}
+.srch-chip:hover,.srch-chip.active{background:rgba(212,144,42,.28);border-color:var(--gold2);color:#ffd97d}
+.pv-edit-box{margin-top:8px;padding:10px;border-radius:8px;background:rgba(10,20,40,.75);border:1px solid rgba(212,144,42,.45);display:flex;flex-direction:column;gap:7px}
+.pv-edit-row{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:#dbeafe}
+.pv-edit-row input{padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:#0f1d36;color:#fff;font-size:12.5px;font-family:inherit}
+@media(max-width:640px){.dvb-reg-info{margin-left:0;flex-basis:100%}}
+
+/* V21.00 — Health Pill, Resume Draft, Consecutive Absent, Validation Scroll Highlight & Mobile Bottom Nav */
+.dvb-health-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:rgba(37,99,235,.22);border:1px solid rgba(147,197,253,.42);color:#dbeafe}
+.dash-resume-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:-4px 0 14px;padding:10px 14px;border-radius:10px;background:rgba(180,83,9,.28);border:1.5px solid rgba(251,191,36,.7);color:#fef3c7;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.consec-absent-card{background:rgba(185,28,28,.2);border:1.5px solid rgba(248,113,113,.6);border-radius:10px;padding:10px 12px;color:#fee2e2;font-size:12.5px;line-height:1.5}
+.consec-absent-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.14)}
+.consec-absent-row:last-child{border-bottom:none}
+@keyframes sgsFieldShake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+.field-error-highlight{outline:2.5px solid #f87171!important;box-shadow:0 0 0 4px rgba(248,113,113,.28)!important;animation:sgsFieldShake .35s ease}
+.mobile-bottom-nav{display:none}
+@media(max-width:768px){
+  body:not(.auth-locked){padding-bottom:68px}
+  .mobile-bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:9900;background:#0f1d36;border-top:2px solid var(--gold);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px));justify-content:space-around;align-items:stretch;box-shadow:0 -4px 18px rgba(0,0,0,.4)}
+  .mbn-btn{flex:1;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:none;border:none;color:#cbd5e1;font-family:inherit;font-size:10.5px;font-weight:600;cursor:pointer;border-radius:8px;padding:4px 2px}
+  .mbn-btn .mbn-ic{font-size:17px;line-height:1}
+  .mbn-btn.active{color:#ffd97d;background:rgba(212,144,42,.18)}
+}
+@media print{.mobile-bottom-nav{display:none!important}}

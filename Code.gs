@@ -5,7 +5,7 @@ var MAIN_HEADERS = [
   "Nationality","Mother Tongue","Birth Place",
   "Previous School","Admission Date","Admission Class",
   "Contact","Address","Photo URL","WhatsApp Mobile No","Alternate Mobile No",
-  "Category","Minority"
+  "Category","Minority","Full Name Eng"
 ];
 var LC_HEADERS = [
   "Timestamp","Serial No","Student ID","Full Name","Gender",
@@ -140,6 +140,12 @@ function doPostCore_(e) {
   if (authErrP) {
     return ContentService.createTextOutput(JSON.stringify(authErrP)).setMimeType(ContentService.MimeType.JSON);
   }
+  if (p.action === "login") {
+    return doLogin(p, "");
+  }
+  if (p.action === "ping") {
+    return doPingAction_(p, "");
+  }
   if (p.action === "uploadPhoto") {
     var photoResult = handlePhotoUpload(p);
     return ContentService.createTextOutput(JSON.stringify(photoResult))
@@ -148,9 +154,133 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V19.76";   // V19.76: ५०-शिक्षक कॉनकरन्सी सुरक्षा (Sharded Vers, Teacher Boot Bundle, Lock-Safe Writes, Cache Storm Fix)
-var SCHEMA_VERSION = 3;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites"];
+var SERVER_VERSION = "V22.00";   // V22.00: Full Name Eng (Col AF) Bilingual Marathi-English Search & Sync
+var SCHEMA_VERSION = 5;
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch"];
+var VERSION_REGISTRY_HEADERS = ["Component", "Version", "Server Version", "Schema Version", "Match Status", "Updated At"];
+var HEALTH_AUDIT_HEADERS = ["Timestamp", "Source", "Score", "Grade", "CellPct", "PropsTotalBytes", "BlankCellsSaved", "PhotosMigrated", "DuplicateRegCount", "BlankRowsCount", "SchemaIssues", "Summary"];
+
+function verNormTuple_(v) {
+  var m = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(v || ""));
+  return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3] || "0", 10)] : null;
+}
+function verIsMatch_(vA, vB) {
+  var a = verNormTuple_(vA), b = verNormTuple_(vB);
+  if (!a || !b) return false;
+  return a[0] === b[0] && a[1] === b[1];
+}
+function recordVersionRegistry_(clientType, appVersion) {
+  try {
+    var ct = String(clientType || "").trim().toLowerCase();
+    var av = String(appVersion || "").trim().slice(0, 24);
+    var cache = CacheService.getScriptCache();
+    var cacheKey = "vreg_" + SERVER_VERSION + "_" + (ct || "srv") + "_" + (av || "none");
+    if (cache.get(cacheKey)) return;
+
+    var props = PropertiesService.getScriptProperties();
+    var state = {};
+    try { state = JSON.parse(props.getProperty("VERSION_REGISTRY_JSON") || "{}"); } catch (e0) { state = {}; }
+    var nowStr = istTimestamp_();
+    var dirty = (state.serverVersion !== SERVER_VERSION || state.schemaVersion !== SCHEMA_VERSION);
+    state.serverVersion = SERVER_VERSION;
+    state.schemaVersion = SCHEMA_VERSION;
+    if (ct === "android" && av) {
+      var mAnd = verIsMatch_(av, SERVER_VERSION) ? "MATCH" : "UPDATE_NEEDED";
+      if (!state.android || state.android.version !== av || state.android.serverVersion !== SERVER_VERSION) dirty = true;
+      state.android = { version: av, serverVersion: SERVER_VERSION, matchStatus: mAnd, updatedAt: nowStr };
+    } else if (ct === "web" && av) {
+      var mWeb = verIsMatch_(av, SERVER_VERSION) ? "MATCH" : "UPDATE_NEEDED";
+      if (!state.web || state.web.version !== av || state.web.serverVersion !== SERVER_VERSION) dirty = true;
+      state.web = { version: av, serverVersion: SERVER_VERSION, matchStatus: mWeb, updatedAt: nowStr };
+    } else if (dirty) {
+      state.serverUpdatedAt = nowStr;
+    }
+
+    if (dirty) {
+      var lock = LockService.getScriptLock();
+      if (lock.tryLock(1500)) {
+        try {
+          var sh = getOrCreateSheet("Version_Registry", VERSION_REGISTRY_HEADERS);
+          var rowsToSync = [
+            ["Server_AppsScript", SERVER_VERSION, SERVER_VERSION, SCHEMA_VERSION, "ACTIVE", nowStr]
+          ];
+          if (state.android && state.android.version) {
+            rowsToSync.push(["Android_App", state.android.version, SERVER_VERSION, SCHEMA_VERSION, verIsMatch_(state.android.version, SERVER_VERSION) ? "MATCH" : "UPDATE_NEEDED", state.android.updatedAt || nowStr]);
+          }
+          if (state.web && state.web.version) {
+            rowsToSync.push(["Web_PWA", state.web.version, SERVER_VERSION, SCHEMA_VERSION, verIsMatch_(state.web.version, SERVER_VERSION) ? "MATCH" : "UPDATE_NEEDED", state.web.updatedAt || nowStr]);
+          }
+          rowsToSync.forEach(function(r) {
+            var idx = findRowByKey(sh, 1, r[0]);
+            writeRow(sh, idx, r);
+          });
+          props.setProperty("VERSION_REGISTRY_JSON", JSON.stringify(state));
+        } finally {
+          lock.releaseLock();
+        }
+      }
+    }
+    cache.put(cacheKey, "1", 21600);
+  } catch (eVr) {}
+}
+function getVersionRegistrySummary_() {
+  var state = {};
+  try { state = JSON.parse(PropertiesService.getScriptProperties().getProperty("VERSION_REGISTRY_JSON") || "{}"); } catch (e) { state = {}; }
+  return {
+    serverVersion: SERVER_VERSION,
+    schemaVersion: SCHEMA_VERSION,
+    androidVersion: (state.android && state.android.version) ? state.android.version : "",
+    androidMatch: (state.android && state.android.version) ? verIsMatch_(state.android.version, SERVER_VERSION) : null,
+    androidUpdatedAt: (state.android && state.android.updatedAt) ? state.android.updatedAt : "",
+    webVersion: (state.web && state.web.version) ? state.web.version : "",
+    webMatch: (state.web && state.web.version) ? verIsMatch_(state.web.version, SERVER_VERSION) : null,
+    webUpdatedAt: (state.web && state.web.updatedAt) ? state.web.updatedAt : ""
+  };
+}
+function validateSheetSchema_(forceFresh) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var cKey = "schema_guard_" + SERVER_VERSION + "_" + SCHEMA_VERSION;
+    if (!forceFresh) {
+      var hit = cache.get(cKey);
+      if (hit) {
+        try { return JSON.parse(hit); } catch (eP) {}
+      }
+    }
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var specs = [
+      { name: "Students", headers: MAIN_HEADERS },
+      { name: "Users", headers: USER_HEADERS },
+      { name: "LC", headers: LC_HEADERS },
+      { name: "Bonafide", headers: BF_HEADERS },
+      { name: "Attendance", headers: AT_HEADERS },
+      { name: "StaffLeave", headers: STAFF_LEAVE_HEADERS }
+    ];
+    var issues = [];
+    specs.forEach(function(sp) {
+      var sh = ss.getSheetByName(sp.name);
+      if (!sh || sh.getLastRow() < 1) return;
+      var maxC = Math.max(sh.getLastColumn(), sp.headers.length);
+      var row1 = sh.getRange(1, 1, 1, maxC).getValues()[0];
+      var missing = [];
+      for (var i = 0; i < sp.headers.length; i++) {
+        var exp = String(sp.headers[i] || "").trim().toLowerCase();
+        var got = String(row1[i] || "").trim().toLowerCase();
+        if (exp && got !== exp) {
+          missing.push("Col " + (i + 1) + " ('" + sp.headers[i] + "' != '" + (row1[i] || "") + "')");
+        }
+      }
+      if (missing.length) {
+        issues.push(sp.name + ": " + missing.slice(0, 3).join(", ") + (missing.length > 3 ? " (+" + (missing.length - 3) + ")" : ""));
+      }
+    });
+    var res = { healthy: issues.length === 0, issues: issues, checkedAt: istTimestamp_() };
+    try { cache.put(cKey, JSON.stringify(res), 300); } catch (eC) {}
+    return res;
+  } catch (err) {
+    return { healthy: true, issues: [], error: err.toString() };
+  }
+}
 var SEV_SHARDS = 32;
 var AEV_SHARDS = 16;
 function getJsonPropMap_(propName) {
@@ -279,6 +409,35 @@ function getLiveWebAppUrl_() {
   } catch (e2) {}
   return "";
 }
+function doPingAction_(p, cb) {
+  try {
+    var ssName = SpreadsheetApp.getActiveSpreadsheet().getName();
+    try { recordVersionRegistry_(p && p.clientType, p && p.appVersion); } catch (eVr) {}
+    var rVerPing = deltaVer_();
+    var warmCache = false;
+    try { warmCache = !!CacheService.getScriptCache().get("students_all_" + rVerPing + "#n"); } catch (eWc) {}
+    var schemaGuard = validateSheetSchema_(false);
+    return wrap(cb, {
+      status:"ok",
+      message:"Connected! Sheet: " + ssName,
+      version: SERVER_VERSION,
+      schemaVersion: SCHEMA_VERSION,
+      capabilities: SERVER_CAPABILITIES,
+      acYear: currentAcYear_(),
+      webAppUrl: getLiveWebAppUrl_(),
+      serverTimeMs: Date.now(),
+      rosterVer: rVerPing,
+      studentsCacheWarm: warmCache,
+      attBackdateDays: getAttBackdateDays_(),
+      serverToday: todayStr(),
+      schemaHealthy: schemaGuard.healthy,
+      schemaIssues: schemaGuard.issues,
+      versionRegistry: getVersionRegistrySummary_()
+    });
+  } catch(ex) {
+    return wrap(cb, {status:"error", message:"Script is deployed but NOT BOUND to a Sheet! Re-deploy from inside the Sheet."});
+  }
+}
 function doGetCore_(e) {
   var p = e.parameter || {};
   var cb = p.callback || "";
@@ -292,28 +451,7 @@ function doGetCore_(e) {
     return doVerifyPage(p, cb);
   }
   if (p.action === "ping") {
-    try {
-      var ssName = SpreadsheetApp.getActiveSpreadsheet().getName();
-      var rVerPing = deltaVer_();
-      var warmCache = false;
-      try { warmCache = !!CacheService.getScriptCache().get("students_all_" + rVerPing + "#n"); } catch (eWc) {}
-      return wrap(cb, {
-        status:"ok",
-        message:"Connected! Sheet: " + ssName,
-        version: SERVER_VERSION,
-        schemaVersion: SCHEMA_VERSION,
-        capabilities: SERVER_CAPABILITIES,
-        acYear: currentAcYear_(),
-        webAppUrl: getLiveWebAppUrl_(),
-        serverTimeMs: Date.now(),
-        rosterVer: rVerPing,
-        studentsCacheWarm: warmCache,
-        attBackdateDays: getAttBackdateDays_(),
-        serverToday: todayStr()
-      });
-    } catch(ex) {
-      return wrap(cb, {status:"error", message:"Script is deployed but NOT BOUND to a Sheet! Re-deploy from inside the Sheet."});
-    }
+    return doPingAction_(p, cb);
   }
   if (p.action === "getAll") {
     return doGetAllAction(p, cb);
@@ -326,6 +464,9 @@ function doGetCore_(e) {
   }
   if (p.action === "getHealthScorecard") {
     return doGetHealthScorecard(p, cb);
+  }
+  if (p.action === "getHealthAuditLogs") {
+    return doGetHealthAuditLogs(p, cb);
   }
   if (p.action === "instantSyncNow") {
     return wrap(cb, doInstantSyncNow(p));
@@ -571,7 +712,8 @@ function doGetCore_(e) {
       p.action === "saveMonthlyArchiveConfig" || p.action === "runMonthlyArchiveNow" ||
       p.action === "provisionStaffUsers" || p.action === "enableAuthEnforcement" || p.action === "disableAuthEnforcement" ||
       p.action === "hashAllPasswords" || p.action === "revokeAllSessions" || p.action === "clearServerCaches" ||
-      p.action === "instantSyncNow" || p.action === "runHealthAutoFix" || p.action === "setAutoWarmTrigger" || p.action === "setLogBufferMode") {
+      p.action === "instantSyncNow" || p.action === "runHealthAutoFix" || p.action === "setAutoWarmTrigger" || p.action === "setLogBufferMode" ||
+      p.action === "scanRepairSheetHealth" || p.action === "setWeeklyHealthTrigger") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -644,8 +786,12 @@ function handleAction(d, cb) {
         // Category/Minority फॉर्म मधून रिकामे आल्यास (जुनी नोंद edit करताना चुकून रिकामे राहिल्यास) आधीचीच माहिती सुरक्षित ठेवा
         var categoryVal = d.category;
         var minorityVal = d.minority;
+        var fullNameEngVal = (d.fullNameEng !== undefined && d.fullNameEng !== null) ? String(d.fullNameEng).trim() : "";
         if (!categoryVal && rowToWrite) categoryVal = sh.getRange(rowToWrite, 30).getValue() || "";
         if (!minorityVal && rowToWrite) minorityVal = sh.getRange(rowToWrite, 31).getValue() || "";
+        if (d.fullNameEng === undefined && rowToWrite) {
+          try { fullNameEngVal = sh.getRange(rowToWrite, 32).getValue() || ""; } catch (eEng) {}
+        }
         var row = [istTimestamp_(),
           d.acYear,d.regNo,d.studentId,d.bookNo,d.aadhar,d.iyatta,d.tukdi,
           d.pen,d.rollNo,d.firstName,d.motherName,d.gender,
@@ -653,7 +799,7 @@ function handleAction(d, cb) {
           d.birthVillage,d.prevSchool,
           d.admissionDate,d.admissionClass,contactVal,d.address,d.photoUrl,
           d.whatsappMobile||"", d.alternateMobile||"",
-          categoryVal||"", minorityVal||""];
+          categoryVal||"", minorityVal||"", fullNameEngVal||""];
         var auditOld = null;                                                          // V19.60: बदलापूर्वीची ओळ (Audit साठी)
         if (rowToWrite) { try { auditOld = sh.getRange(rowToWrite, 1, 1, MAIN_HEADERS.length).getValues()[0]; } catch (eAo) {} }
         var stVerKey = studentVerKey_(d.regNo || (auditOld && auditOld[2]), d.studentId || (auditOld && auditOld[3]));
@@ -665,6 +811,7 @@ function handleAction(d, cb) {
               status: "error",
               code: "conflict",
               currentEditVer: curStVer,
+              serverRecord: auditOld ? mapStudentRowObj_(auditOld, rowToWrite) : null,
               message: "⚠️ या विद्यार्थ्याची माहिती दुसऱ्या वापरकर्त्याने नुकतीच बदलली आहे (v" + curStVer + " > तुमची v" + expStVer + "). कृपया ताजी नोंद आणा किंवा Force Save वापरा."
             });
           }
@@ -843,6 +990,10 @@ function handleAction(d, cb) {
       result = doSetAutoWarmTrigger(d);
     } else if (action === "setLogBufferMode") {
       result = doSetLogBufferMode(d);
+    } else if (action === "scanRepairSheetHealth") {
+      result = doScanAndRepairSheetHealth(d);
+    } else if (action === "setWeeklyHealthTrigger") {
+      result = doSetWeeklyHealthTrigger(d);
     } else if (action === "bulkImportStudents") {
       result = doBulkImportStudents(d);
     } else {
@@ -855,7 +1006,8 @@ function handleAction(d, cb) {
         action === "promoteStudents" || action === "undoPromotion" ||
         action === "archivePassedOut" || action === "restorePassedOut" || action === "renumberRolls" ||
         action === "bulkImportStudents" || action === "setStudentStatus" ||
-        action === "issueLcFromRequest" || action === "save_lc" || action === "upsert_lc") {
+        action === "issueLcFromRequest" || action === "save_lc" || action === "upsert_lc" ||
+        (action === "scanRepairSheetHealth" && (String(d.fix || "") === "1" || String(d.fix || "") === "true"))) {
       invalidateRosterCache_();
     }
     if (action === "save_lc" || action === "update_lc" || action === "upsert_lc" ||
@@ -1540,12 +1692,13 @@ function doVerifyPage(p, cb) {
       if (stSh && stSh.getLastRow() > 1) {
         var rIdx = findRowByKey(stSh, 3, regParam) || findRowByKey(stSh, 4, regParam);
         if (rIdx) {
-          var sr = stSh.getRange(rIdx, 1, 1, 31).getValues()[0];
+          var sr = stSh.getRange(rIdx, 1, 1, MAIN_HEADERS.length).getValues()[0];
           found = {
             serial: String(sr[2] || regParam),
             regNo: String(sr[2] || ""),
             studentId: String(sr[3] || ""),
             firstName: String(sr[10] || ""),
+            fullNameEng: String(sr[31] || ""),
             iyatta: String(sr[6] || ""),
             tukdi: String(sr[7] || ""),
             dob: fmt(sr[16]),
@@ -4054,7 +4207,7 @@ function doDeleteStudent(p, cb) {
     var rowToWrite = findRowByKey(sh, 3, regNo); // कॉलम C = Reg No
     if (!rowToWrite) return wrap(cb, {status:"error", message:"हा Reg No असलेला विद्यार्थी सापडला नाही."});
 
-    var rowData = sh.getRange(rowToWrite, 1, 1, 31).getValues()[0];
+    var rowData = sh.getRange(rowToWrite, 1, 1, MAIN_HEADERS.length).getValues()[0];
     backupDeleted_("Students", MAIN_HEADERS, [rowData], p.requesterUser || "", "विद्यार्थी Delete");   // V19.40: SGS_Deleted_Backup मध्ये (अपयश आल्यास मुख्य फाइलमध्ये)
 
     sh.deleteRow(rowToWrite);
@@ -4146,7 +4299,7 @@ function doGetStatsReport(p, cb) {
 
     var stSh = ss.getSheetByName("Students");
     if (stSh && stSh.getLastRow() > 1) {
-      var rows = stSh.getRange(2, 1, stSh.getLastRow()-1, 31).getValues();
+      var rows = stSh.getRange(2, 1, stSh.getLastRow()-1, MAIN_HEADERS.length).getValues();
       for (var i=0;i<rows.length;i++) {
         var r = rows[i];
         if (!r[10] && !r[2]) continue;
@@ -4299,6 +4452,7 @@ function doSaveStudentContact(d) {
           status: "error",
           code: "conflict",
           currentEditVer: curContactVer,
+          serverRecord: mapStudentRowObj_(oldVals, stuRow),
           message: "⚠️ या विद्यार्थ्याची माहिती दुसऱ्या डिव्हाइसवरून नुकतीच बदलली आहे (v" + curContactVer + " > तुमची v" + expContactVer + "). कृपया ताजी माहिती आणा किंवा Force Save करा."
         };
       }
@@ -4531,7 +4685,7 @@ function buildRoster_(iyatta, tukdi, includeLeft) {
   var stMap = includeLeft ? {} : getStudentStatusMap_();
   var out = [];
   if (sh && sh.getLastRow() > 1) {
-    var rows = sh.getRange(2,1,sh.getLastRow()-1,31).getValues();
+    var rows = sh.getRange(2,1,sh.getLastRow()-1,MAIN_HEADERS.length).getValues();
     for (var i=0;i<rows.length;i++) {
       var r = rows[i];
       if (!r[10] && !r[2]) continue;
@@ -4542,6 +4696,7 @@ function buildRoster_(iyatta, tukdi, includeLeft) {
       if (tukdi && (r[7]||"").toString().trim() !== tukdi) continue;
       out.push({
         regNo:r[2], studentId:r[3], acYear:r[1], pen:r[8], rollNo:r[9], fullName:r[10],
+        fullNameEng:(r[31]||"").toString().trim(),
         motherName:r[11], gender:r[12], dob:fmt(r[16]), contact:r[24], address:r[25], photoUrl:r[26],
         whatsappMobile:r[27]||"", alternateMobile:r[28]||"",
         category:(r[29]||"").toString().trim(), minority:(r[30]||"").toString().trim(),
@@ -4619,7 +4774,7 @@ function doGetTodayBirthdays(p, cb) {
     var stMap = getStudentStatusMap_();
     var out = [];
     if (sh && sh.getLastRow() > 1) {
-      var rows = sh.getRange(2, 1, sh.getLastRow()-1, 31).getValues();
+      var rows = sh.getRange(2, 1, sh.getLastRow()-1, MAIN_HEADERS.length).getValues();
       for (var i=0;i<rows.length;i++) {
         var r = rows[i];
         if (!r[10] && !r[2]) continue; // रिकामी row वगळा
@@ -4631,7 +4786,7 @@ function doGetTodayBirthdays(p, cb) {
         var age = !isNaN(birthYear) ? (todayYear - birthYear) : null;
         out.push({
           iyatta: r[6], tukdi: r[7], regNo: r[2], studentId: r[3], rollNo: r[9],
-          fullName: r[10], dob: dobStr, age: age,
+          fullName: r[10], fullNameEng: (r[31]||"").toString().trim(), dob: dobStr, age: age,
           whatsappMobile: r[27]||"", alternateMobile: r[28]||"", contact: r[24]||"",
           photoUrl: r[26]||""
         });
@@ -4814,7 +4969,7 @@ function wrap(cb, obj) {
 function buildAllStudentsPayload_(slim) {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
   if (!sh || sh.getLastRow() < 2) return [];
-  var rows = sh.getRange(2, 1, sh.getLastRow()-1, 31).getValues();
+  var rows = sh.getRange(2, 1, sh.getLastRow()-1, MAIN_HEADERS.length).getValues();
   var verMap = getStudentEditVerMap_();
   var stMap = getStudentStatusMap_();
   var all = [];
@@ -4830,7 +4985,7 @@ function buildAllStudentsPayload_(slim) {
         editVer: parseInt(verMap[vk] || "0", 10) || 0,
         acYear: r[1], regNo: r[2], studentId: r[3], aadhar: r[5],
         iyatta: r[6], tukdi: r[7], pen: r[8], rollNo: r[9],
-        firstName: r[10], gender: r[12], dob: fmt(r[16]),
+        firstName: r[10], fullNameEng: (r[31]||"").toString().trim(), gender: r[12], dob: fmt(r[16]),
         contact: r[24], photoUrl: r[26], whatsappMobile: r[27] || "",
         studentStatus: sInfo ? sInfo.status : "ACTIVE",
         lcSerial: sInfo ? sInfo.lcSerial : ""
@@ -4841,7 +4996,7 @@ function buildAllStudentsPayload_(slim) {
         editVer: parseInt(verMap[vk] || "0", 10) || 0,
         acYear:r[1], regNo:r[2], studentId:r[3], bookNo:r[4], aadhar:r[5],
         iyatta:r[6], tukdi:r[7], pen:r[8], rollNo:r[9],
-        firstName:r[10], motherName:r[11], gender:r[12],
+        firstName:r[10], fullNameEng:(r[31]||"").toString().trim(), motherName:r[11], gender:r[12],
         religion:r[13], caste:r[14], subcaste:r[15], dob:fmt(r[16]), dobWords:r[17],
         nationality:r[18], motherTongue:r[19], birthVillage:r[20],
         prevSchool:r[21], admissionDate:fmt(r[22]), admissionClass:r[23],
@@ -4903,41 +5058,194 @@ function doCheckReqStatus(p, cb) {
   }
 }
 
-// ===== V19.75 AUTO PRE-WARM TRIGGER + HEALTH SCORECARD + AUTO-FIX + INSTANT SYNC =====
-function hasAutoWarmTrigger_() {
+// ===== V21.00 WEEKLY HEALTH TRIGGER + PROPERTY QUOTA CLEANER + SHEET SCAN/REPAIR =====
+function hasWeeklyHealthTrigger_() {
   try {
-    return ScriptApp.getProjectTriggers().some(function(t) { return t.getHandlerFunction() === "warmCacheTriggerHandler"; });
+    return ScriptApp.getProjectTriggers().some(function(t) { return t.getHandlerFunction() === "weeklyHealthAuditTriggerHandler"; });
   } catch (e) { return false; }
 }
-function setupAutoWarmTrigger_(enable) {
+function setupWeeklyHealthTrigger_(enable) {
   ScriptApp.getProjectTriggers().forEach(function(t) {
-    if (t.getHandlerFunction() === "warmCacheTriggerHandler") ScriptApp.deleteTrigger(t);
+    if (t.getHandlerFunction() === "weeklyHealthAuditTriggerHandler") ScriptApp.deleteTrigger(t);
   });
   if (enable) {
-    ScriptApp.newTrigger("warmCacheTriggerHandler").timeBased().everyHours(4).create();
+    ScriptApp.newTrigger("weeklyHealthAuditTriggerHandler")
+      .timeBased()
+      .onWeekDay(ScriptApp.WeekDay.SUNDAY)
+      .atHour(2)
+      .create();
   }
 }
-function warmServerCaches_() {
-  var rVer = deltaVer_();
-  var all = buildAllStudentsPayload_(false);
-  var okAll = cachePutGz_("students_all_" + rVer, JSON.stringify(all), 21600);
-  try { getStudentStatusMap_(); } catch (eSt) {}
-  try { doGetClassList({}, ""); } catch (eCl) {}
-  try { doGetDashboardStats({ requesterRole: "super" }, ""); } catch (eDs) {}
-  return { ok: okAll, studentCount: all.length, rosterVer: rVer };
+function cleanupPropsQuota_() {
+  var savedBytes = 0, totalBefore = 0, totalAfter = 0, trimmedKeys = [];
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var all = props.getProperties();
+    Object.keys(all).forEach(function(k) { totalBefore += k.length + String(all[k] || "").length; });
+    if (all["STUDENTS_DELTA_LOG"] && all["STUDENTS_DELTA_LOG"].length > 4800) {
+      try {
+        var arr = JSON.parse(all["STUDENTS_DELTA_LOG"]);
+        if (Array.isArray(arr) && arr.length > 40) {
+          var nextArr = arr.slice(arr.length - 40);
+          var nextStr = JSON.stringify(nextArr);
+          if (nextStr.length < all["STUDENTS_DELTA_LOG"].length) {
+            savedBytes += (all["STUDENTS_DELTA_LOG"].length - nextStr.length);
+            props.setProperty("STUDENTS_DELTA_LOG", nextStr);
+            trimmedKeys.push("STUDENTS_DELTA_LOG");
+          }
+        }
+      } catch (eDl) {}
+    }
+    Object.keys(all).forEach(function(k) {
+      var val = String(all[k] || "");
+      if (/^(SEV_B_|AEV_B_)/.test(k) && val.length > 7400) {
+        try {
+          var mObj = JSON.parse(val);
+          var ks = Object.keys(mObj);
+          if (ks.length > 40) {
+            var cut = ks.slice(Math.floor(ks.length * 0.25));
+            var pruned = {};
+            cut.forEach(function(cKey) { pruned[cKey] = mObj[cKey]; });
+            var nJson = JSON.stringify(pruned);
+            if (nJson.length < val.length) {
+              savedBytes += (val.length - nJson.length);
+              props.setProperty(k, nJson);
+              trimmedKeys.push(k);
+            }
+          }
+        } catch (eBkt) {}
+      }
+      if (/^(TEMP_|RUN_PHOTORECALL_)/.test(k) && val.length > 0) {
+        try {
+          var pTmp = JSON.parse(val);
+          var ts = parseInt(pTmp && (pTmp.updatedAt || pTmp.startedAt) || "0", 10) || 0;
+          if (ts > 0 && (Date.now() - ts) > 86400000) {
+            savedBytes += val.length + k.length;
+            props.deleteProperty(k);
+            trimmedKeys.push(k + "(deleted)");
+          }
+        } catch (eT) {}
+      }
+    });
+    var afterAll = props.getProperties();
+    Object.keys(afterAll).forEach(function(k) { totalAfter += k.length + String(afterAll[k] || "").length; });
+  } catch (e) {}
+  return { totalBytesBefore: totalBefore, totalBytesAfter: totalAfter, savedBytes: savedBytes, trimmedKeys: trimmedKeys };
 }
-function warmCacheTriggerHandler() {
-  try { flushBufferedLogs_(false); } catch (eL) {}
-  try { warmServerCaches_(); } catch (eW) {}
+
+function scanStudentSheetHealth_(fixBlankRows) {
+  var out = {
+    totalRows: 0,
+    blankRowsCount: 0,
+    blankRowIndices: [],
+    blankRowsDeleted: 0,
+    duplicateRegCount: 0,
+    duplicateRegSamples: [],
+    duplicateIdCount: 0,
+    invalidAadharCount: 0,
+    base64PhotoCount: 0
+  };
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName("Students");
+    if (!sh || sh.getLastRow() < 2) return out;
+    var lr = sh.getLastRow();
+    var lc = Math.min(sh.getLastColumn(), MAIN_HEADERS.length);
+    var vals = sh.getRange(2, 1, lr - 1, lc).getValues();
+    out.totalRows = vals.length;
+    var seenReg = {}, seenId = {};
+    for (var i = 0; i < vals.length; i++) {
+      var r = vals[i];
+      var hasAny = false;
+      for (var c = 0; c < r.length; c++) {
+        if (String(r[c] || "").trim() !== "") { hasAny = true; break; }
+      }
+      if (!hasAny) {
+        out.blankRowsCount++;
+        out.blankRowIndices.push(i + 2);
+        continue;
+      }
+      var reg = String(r[2] || "").trim().toLowerCase();
+      var sid = String(r[3] || "").trim().toLowerCase();
+      var aad = String(r[5] || "").replace(/\D/g, "");
+      var ph = String(r[PHOTO_COL - 1] || "").trim();
+      if (reg) {
+        if (seenReg[reg]) {
+          out.duplicateRegCount++;
+          if (out.duplicateRegSamples.length < 15) out.duplicateRegSamples.push(String(r[2] || "").trim() + " (" + String(r[10] || "") + " • Row " + (i + 2) + ")");
+        } else {
+          seenReg[reg] = i + 2;
+        }
+      }
+      if (sid) {
+        if (seenId[sid]) out.duplicateIdCount++;
+        else seenId[sid] = i + 2;
+      }
+      if (aad && aad.length !== 12) out.invalidAadharCount++;
+      if (ph.indexOf("data:image/") === 0) out.base64PhotoCount++;
+    }
+    if (fixBlankRows && out.blankRowIndices.length > 0) {
+      // फक्त पूर्णपणे रिकाम्या ओळी खालून वर डिलीट करा (डेटा सुरक्षित)
+      for (var k = out.blankRowIndices.length - 1; k >= 0; k--) {
+        try {
+          sh.deleteRow(out.blankRowIndices[k]);
+          out.blankRowsDeleted++;
+        } catch (eDr) {}
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+
+function recordHealthAuditLog_(source, card, extra) {
+  try {
+    var sh = getOrCreateSheet("Health_Audit_Log", HEALTH_AUDIT_HEADERS);
+    var ex = extra || {};
+    var sum = ex.summary || (card.tips && card.tips.length ? card.tips.slice(0, 2).join(" | ") : "सर्व निर्देशांक उत्तम");
+    sh.appendRow([
+      istTimestamp_(),
+      source || "Manual",
+      card ? (card.score || 0) : 0,
+      card ? (card.grade || "") : "",
+      card ? (card.cellPct || 0) : 0,
+      (card && card.propSafety) ? (card.propSafety.propsTotalBytes || 0) : 0,
+      ex.freedCells || 0,
+      ex.photosMigrated || 0,
+      card ? (card.duplicateRegCount || 0) : 0,
+      card ? (card.blankStudentRows || 0) : 0,
+      (card && Array.isArray(card.schemaIssues) && card.schemaIssues.length) ? card.schemaIssues.join("; ") : "OK",
+      sum
+    ]);
+    pruneOldRowsSheet_("Health_Audit_Log", 180, 100);
+  } catch (eHa) {}
+}
+
+function weeklyHealthAuditTriggerHandler() {
+  try { flushBufferedLogs_(true); } catch (e0) {}
+  var propRes = cleanupPropsQuota_();
+  var scanRes = scanStudentSheetHealth_(true);
+  var photoRes = cleanupBase64PhotosInSheet_(15);
+  var shrinkRes = { saved: 0 };
+  try { shrinkRes = shrinkAllSheetsInternal_(SpreadsheetApp.getActiveSpreadsheet()); } catch (eSh) {}
+  try { validateSheetSchema_(true); } catch (eSc) {}
+  try { recordVersionRegistry_("server", SERVER_VERSION); } catch (eVr) {}
+  try { invalidateRosterCache_(); warmServerCaches_(); } catch (eW) {}
+  var card = computeHealthScorecard_();
+  recordHealthAuditLog_("Weekly_Trigger", card, {
+    freedCells: shrinkRes.saved || 0,
+    photosMigrated: photoRes.migrated || 0,
+    summary: "Props -" + propRes.savedBytes + "B | रिकाम्या ओळी -" + (scanRes.blankRowsDeleted || 0) + " | सेल्स -" + (shrinkRes.saved || 0)
+  });
 }
 
 function computePropertySafetyStats_(propsObj) {
-  var out = { maxPropBytes: 0, maxPropKey: "", deltaLogBytes: 0, shardedBucketsCount: 0, propLimitBytes: 9216, lockFailCount: 0 };
+  var out = { maxPropBytes: 0, maxPropKey: "", deltaLogBytes: 0, shardedBucketsCount: 0, propLimitBytes: 9216, lockFailCount: 0, propsTotalBytes: 0, propsQuotaLimitBytes: 512000, propsQuotaPct: 0 };
   try {
     var all = propsObj || PropertiesService.getScriptProperties().getProperties();
     Object.keys(all).forEach(function(k) {
       var v = String(all[k] || "");
       var bytes = v.length;
+      out.propsTotalBytes += (bytes + k.length);
       if (k.indexOf("SEV_B_") === 0 || k.indexOf("AEV_B_") === 0) out.shardedBucketsCount++;
       if (k === "STUDENTS_DELTA_LOG") out.deltaLogBytes = bytes;
       if (bytes > out.maxPropBytes) {
@@ -4945,6 +5253,7 @@ function computePropertySafetyStats_(propsObj) {
         out.maxPropKey = k;
       }
     });
+    out.propsQuotaPct = Math.round((out.propsTotalBytes / out.propsQuotaLimitBytes) * 1000) / 10;
   } catch (e) {}
   try { out.lockFailCount = parseInt(CacheService.getScriptCache().get("lock_fail_cnt") || "0", 10) || 0; } catch (eLf) {}
   return out;
@@ -4960,6 +5269,7 @@ function computeHealthScorecard_() {
   var warmChunks = parseInt(cache.get("students_all_" + rVer + "#n") || "0", 10) || 0;
   var warm = warmChunks > 0;
   var autoWarm = hasAutoWarmTrigger_();
+  var weeklyHealth = hasWeeklyHealthTrigger_();
   var maCfg = getMonthlyArchiveConfigObj_();
   var autoArchTrig = hasMonthly10thTrigger_();
   var authEnf = authEnforced_();
@@ -4997,36 +5307,32 @@ function computeHealthScorecard_() {
     if (nm === "ClientErrors" && lr > 1) clientErrorRows = lr - 1;
   }
 
-  var base64PhotoCount = 0;
-  try {
-    var stSh = ss.getSheetByName("Students");
-    if (stSh && stSh.getLastRow() > 1) {
-      var pVals = stSh.getRange(2, 27, stSh.getLastRow() - 1, 1).getValues();
-      for (var j = 0; j < pVals.length; j++) {
-        if (String(pVals[j][0] || "").indexOf("data:image/") === 0) base64PhotoCount++;
-      }
-    }
-  } catch (ePh) {}
+  var studentScan = scanStudentSheetHealth_(false);
+  var base64PhotoCount = studentScan.base64PhotoCount || 0;
 
   var lastBackup = null;
   try { lastBackup = JSON.parse(allProps["LAST_BACKUP"] || "null"); } catch (eB) {}
   var cellPct = Math.round((totalCells / 10000000) * 1000) / 10;
+  var schemaGuard = validateSheetSchema_(false);
 
   var sCells = cellPct < 40 ? 20 : (cellPct < 65 ? 15 : (cellPct < 80 ? 8 : 2));
   var sCache = (warm ? 12 : 3) + (autoWarm ? 8 : 0);
   var sArch = (autoArchTrig ? 10 : 3) + (archivableSheets === 0 ? 10 : (archivableSheets <= 3 ? 6 : 2));
   var sSec = (pwHashed ? 8 : 2) + (authEnf ? 7 : 2);
   var sSpeed = (avgActionMs <= 1200 ? 10 : (avgActionMs <= 2500 ? 7 : 3)) + (!logSt.instantMode ? 5 : 2);
-  var sHygiene = (base64PhotoCount === 0 ? 5 : 2) + ((lastBackup && lastBackup.ok) ? 5 : 2);
+  var sHygiene = (base64PhotoCount === 0 && studentScan.blankRowsCount === 0 && studentScan.duplicateRegCount === 0 ? 5 : 2) + ((lastBackup && lastBackup.ok) ? 5 : 2);
   var totalScore = Math.max(0, Math.min(100, sCells + sCache + sArch + sSec + sSpeed + sHygiene));
 
   var tips = [];
   if (!warm || !autoWarm) tips.push("🔥 सर्व्हर कॅशे Auto-Warm ट्रिगर (दर ४ तास) चालू करा — पहिल्या वापरकर्त्यालाही जलद वेग मिळेल.");
+  if (!weeklyHealth) tips.push("🩺 दर रविवारी स्वयंचलित साप्ताहिक आरोग्य तपासणी (Weekly Health Trigger) चालू करा.");
   if (!autoArchTrig || archivableSheets > 0) tips.push("📦 " + (archivableSheets > 0 ? (archivableSheets + " जुने मासिक शीट्स Archive करण्यासाठी तयार आहेत") : "दर १० तारखेला Auto-Archive चालू करा") + ".");
-  if (excessBlankCells > 50000) tips.push("✂️ ~" + Math.round(excessBlankCells / 1000) + "K रिकामे सेल्स Auto-Fix / Shrink ने कमी करा.");
-  if (base64PhotoCount > 0) tips.push("📷 Students शीटमध्ये " + base64PhotoCount + " जुने Base64 फोटो आहेत — Photo Recall चालवून Drive URL मध्ये बदला.");
+  if (excessBlankCells > 50000 || studentScan.blankRowsCount > 0) tips.push("✂️ ~" + Math.round(excessBlankCells / 1000) + "K रिकामे सेल्स व " + studentScan.blankRowsCount + " रिकाम्या विद्यार्थी ओळी Auto-Trim ने कमी करा.");
+  if (studentScan.duplicateRegCount > 0) tips.push("⚠️ Students शीटमध्ये " + studentScan.duplicateRegCount + " डुप्लिकेट Reg No सापडले: " + studentScan.duplicateRegSamples.slice(0, 3).join(", "));
+  if (base64PhotoCount > 0) tips.push("📷 Students शीटमध्ये " + base64PhotoCount + " जुने Base64 फोटो आहेत — Auto-Fix / Photo Recall चालवून Drive URL मध्ये बदला.");
   if (!authEnf || !pwHashed) tips.push("🔐 सर्व पासवर्ड Hash करून Token सक्ती चालू करा.");
-  if (propSafety.maxPropBytes > 7500) tips.push("⚠️ Property '" + propSafety.maxPropKey + "' " + propSafety.maxPropBytes + "/9216 B भरली आहे — Sharding तपासणी करा.");
+  if (!schemaGuard.healthy && schemaGuard.issues.length) tips.push("⚠️ शीट हेडर Schema तपासणीत फरक आढळला: " + schemaGuard.issues[0]);
+  if (propSafety.maxPropBytes > 7500 || propSafety.propsQuotaPct > 70) tips.push("⚠️ Property कोटा (" + propSafety.propsQuotaPct + "% | Max " + propSafety.maxPropBytes + "/9216 B) — Auto-Fix चालवून प्रॉपर्टीज स्वच्छ करा.");
   if (propSafety.lockFailCount > 3) tips.push("⏳ मागील ६ तासांत " + propSafety.lockFailCount + " Lock-Timeout झाले — ५० शिक्षकांचे सिंक स्टॅगर तपासणी करा.");
 
   return {
@@ -5038,20 +5344,29 @@ function computeHealthScorecard_() {
       { key: "archive", label: "मासिक १० ता. Auto-Archive", score: sArch, max: 20, ok: sArch >= 16 },
       { key: "security", label: "सुरक्षा (Hash + Token)", score: sSec, max: 15, ok: sSec >= 14 },
       { key: "speed", label: "कृती वेग & बफर्ड लॉग", score: sSpeed, max: 15, ok: sSpeed >= 12 },
-      { key: "hygiene", label: "फोटो Drive स्वच्छता & बॅकअप", score: sHygiene, max: 10, ok: sHygiene >= 8 }
+      { key: "hygiene", label: "फोटो/ओळी स्वच्छता & बॅकअप", score: sHygiene, max: 10, ok: sHygiene >= 8 }
     ],
     tips: tips,
     serverVersion: SERVER_VERSION,
     schemaVersion: SCHEMA_VERSION,
+    schemaHealthy: schemaGuard.healthy,
+    schemaIssues: schemaGuard.issues,
+    versionRegistry: getVersionRegistrySummary_(),
     capabilities: SERVER_CAPABILITIES,
     acYear: currentAcYear_(),
     rosterVer: rVer,
     studentsCacheWarm: warm,
     studentsCacheChunks: warmChunks,
     autoWarmTrigger: autoWarm,
+    weeklyHealthTrigger: weeklyHealth,
     monthlyArchiveEnabled: !!(maCfg.auto10thEnabled && autoArchTrig),
     archivableSheetsCount: archivableSheets,
     excessBlankCells: excessBlankCells,
+    blankStudentRows: studentScan.blankRowsCount,
+    duplicateRegCount: studentScan.duplicateRegCount,
+    duplicateRegSamples: studentScan.duplicateRegSamples,
+    duplicateIdCount: studentScan.duplicateIdCount,
+    invalidAadharCount: studentScan.invalidAadharCount,
     base64PhotoCount: base64PhotoCount,
     perfLogRows: perfLogRows,
     clientErrorRows: clientErrorRows,
@@ -5198,6 +5513,129 @@ function pruneOldRowsSheet_(sheetName, daysKeep, maxRowsCap) {
   } catch (e) { return 0; }
 }
 
+function cleanupBase64PhotosInSheet_(maxConvert) {
+  var cap = Math.max(1, Math.min(25, parseInt(maxConvert, 10) || 10));
+  var migrated = 0, skipped = 0;
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName("Students");
+    if (!sh || sh.getLastRow() < 2) return { migrated: 0, skipped: 0 };
+    var lr = sh.getLastRow();
+    var regs = sh.getRange(2, 3, lr - 1, 1).getValues();
+    var photos = sh.getRange(2, PHOTO_COL, lr - 1, 1).getValues();
+    for (var i = 0; i < photos.length && migrated < cap; i++) {
+      var val = String(photos[i][0] || "").trim();
+      if (val.indexOf("data:image/") !== 0) continue;
+      var regNo = String(regs[i][0] || "").trim();
+      var m = /^data:(image\/[a-zA-Z0-9+.\-]+);base64,(.+)$/i.exec(val);
+      if (!regNo || !m || !m[2]) { skipped++; continue; }
+      var up = savePhotoData(regNo, m[2], m[1]);
+      if (up && up.status === "ok" && up.photoUrl) {
+        migrated++;
+      } else {
+        skipped++;
+      }
+    }
+  } catch (e) {}
+  return { migrated: migrated, skipped: skipped };
+}
+
+function doScanAndRepairSheetHealth(d) {
+  if (normRole_(d.requesterRole) !== "super") {
+    return { status: "error", code: "forbidden", message: "अधिकार फक्त Super Master ला आहे." };
+  }
+  var doFix = (String(d.fix || "0") === "1" || String(d.fix || "") === "true");
+  var scan = scanStudentSheetHealth_(doFix);
+  var propRes = doFix ? cleanupPropsQuota_() : { savedBytes: 0, totalBytesBefore: 0, totalBytesAfter: 0, trimmedKeys: [] };
+  var photoRes = doFix ? cleanupBase64PhotosInSheet_(20) : { migrated: 0, skipped: 0 };
+  var shrinkRes = doFix ? shrinkAllSheetsInternal_(SpreadsheetApp.getActiveSpreadsheet()) : { saved: 0, sheets: [] };
+  if (doFix) {
+    invalidateRosterCache_();
+    invalidateDashCache_();
+    try { warmServerCaches_(); } catch (eW) {}
+  }
+  var card = computeHealthScorecard_();
+  if (doFix) {
+    recordHealthAuditLog_("Sheet_Repair", card, {
+      freedCells: shrinkRes.saved || 0,
+      photosMigrated: photoRes.migrated || 0,
+      summary: "रिकाम्या ओळी -" + scan.blankRowsDeleted + " | Props -" + propRes.savedBytes + "B"
+    });
+  }
+  return {
+    rowIndex: 0,
+    mode: doFix ? "repaired" : "scanned",
+    ref: "scanRepairSheetHealth",
+    count: (scan.blankRowsDeleted || 0) + (shrinkRes.saved || 0) + (photoRes.migrated || 0),
+    extra: {
+      fixed: doFix,
+      scan: scan,
+      propsCleanedBytes: propRes.savedBytes || 0,
+      freedCells: shrinkRes.saved || 0,
+      photosMigrated: photoRes.migrated || 0,
+      scorecard: card
+    },
+    message: doFix
+      ? ("✅ शीट दुरुस्ती पूर्ण: रिकाम्या ओळी -" + scan.blankRowsDeleted + ", सेल्स -" + (shrinkRes.saved || 0) + ", Props -" + propRes.savedBytes + "B, फोटो Drive +" + photoRes.migrated + (scan.duplicateRegCount ? (" | ⚠️ " + scan.duplicateRegCount + " डुप्लिकेट Reg No Data QC मध्ये पहा.") : ""))
+      : ("🔍 स्कॅन पूर्ण: रिकाम्या ओळी=" + scan.blankRowsCount + ", डुप्लिकेट Reg=" + scan.duplicateRegCount + ", Base64 फोटो=" + scan.base64PhotoCount + ", अपूर्ण आधार=" + scan.invalidAadharCount)
+  };
+}
+
+function doSetWeeklyHealthTrigger(d) {
+  if (normRole_(d.requesterRole) !== "super") {
+    return { status: "error", code: "forbidden", message: "अधिकार फक्त Super Master ला आहे." };
+  }
+  var enable = (String(d.enable || "1") === "1" || String(d.enable || "") === "true");
+  try {
+    setupWeeklyHealthTrigger_(enable);
+    return {
+      rowIndex: 0,
+      mode: "updated",
+      ref: "setWeeklyHealthTrigger",
+      extra: { weeklyHealthTrigger: hasWeeklyHealthTrigger_() },
+      message: enable
+        ? "🩺 दर रविवारी स्वयंचलित साप्ताहिक आरोग्य तपासणी चालू केली आहे!"
+        : "⏸️ साप्ताहिक आरोग्य तपासणी ट्रिगर बंद केले."
+    };
+  } catch (err) {
+    return { status: "error", message: "Weekly Trigger सेटअप अयशस्वी: " + err.toString() };
+  }
+}
+
+function doGetHealthAuditLogs(p, cb) {
+  if (normRole_(p.requesterRole) !== "super" && normRole_(p.requesterRole) !== "master") {
+    return wrap(cb, { status: "error", code: "forbidden", message: "अधिकार फक्त Master / Super Master ला आहे." });
+  }
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName("Health_Audit_Log");
+    var rows = [];
+    if (sh && sh.getLastRow() > 1) {
+      var vals = sh.getRange(2, 1, sh.getLastRow() - 1, HEALTH_AUDIT_HEADERS.length).getValues();
+      for (var i = vals.length - 1; i >= Math.max(0, vals.length - 20); i--) {
+        var r = vals[i];
+        rows.push({
+          timestamp: r[0] || "",
+          source: r[1] || "",
+          score: parseInt(r[2], 10) || 0,
+          grade: r[3] || "",
+          cellPct: parseFloat(r[4]) || 0,
+          propsTotalBytes: parseInt(r[5], 10) || 0,
+          blankCellsSaved: parseInt(r[6], 10) || 0,
+          photosMigrated: parseInt(r[7], 10) || 0,
+          duplicateRegCount: parseInt(r[8], 10) || 0,
+          blankRowsCount: parseInt(r[9], 10) || 0,
+          schemaIssues: r[10] || "OK",
+          summary: r[11] || ""
+        });
+      }
+    }
+    return wrap(cb, { status: "ok", logs: rows, weeklyHealthTrigger: hasWeeklyHealthTrigger_() });
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
+}
+
 function doRunHealthAutoFix(d) {
   if (normRole_(d.requesterRole) !== "super") {
     return { status: "error", code: "forbidden", message: "अधिकार फक्त Super Master ला आहे." };
@@ -5207,34 +5645,50 @@ function doRunHealthAutoFix(d) {
     var flushed = flushBufferedLogs_(true);
     var closedUsage = 0;
     try { closedUsage = usageFlushClosed_(usageHourKey_()); } catch (eU) {}
+    var propClean = cleanupPropsQuota_();
+    var rowScan = scanStudentSheetHealth_(true);
+    var photoFix = cleanupBase64PhotosInSheet_(12);
     var perfRemoved = pruneOldRowsSheet_("Perf_Log", 60, 300);
     var errRemoved = pruneOldRowsSheet_("ClientErrors", 30, 500);
     var shrinkRes = shrinkAllSheetsInternal_(ss);
-    var autoWarmDone = false;
+    var autoWarmDone = false, weeklyHealthDone = false;
     try {
       if (!hasAutoWarmTrigger_()) setupAutoWarmTrigger_(true);
       autoWarmDone = hasAutoWarmTrigger_();
     } catch (eAw) {}
+    try {
+      if (!hasWeeklyHealthTrigger_()) setupWeeklyHealthTrigger_(true);
+      weeklyHealthDone = hasWeeklyHealthTrigger_();
+    } catch (eWh) {}
     invalidateRosterCache_();
     invalidateDashCache_();
     var warmRes = warmServerCaches_();
     var card = computeHealthScorecard_();
+    recordHealthAuditLog_("Auto-Fix", card, {
+      freedCells: shrinkRes.saved || 0,
+      photosMigrated: photoFix.migrated || 0,
+      summary: "Props -" + propClean.savedBytes + "B | रिकाम्या ओळी -" + (rowScan.blankRowsDeleted || 0)
+    });
     return {
       rowIndex: 0,
       mode: "updated",
-      count: (shrinkRes.saved || 0) + perfRemoved + errRemoved + (flushed.flushed || 0),
+      count: (shrinkRes.saved || 0) + perfRemoved + errRemoved + (flushed.flushed || 0) + (photoFix.migrated || 0) + (rowScan.blankRowsDeleted || 0),
       ref: "runHealthAutoFix",
       extra: {
         flushedLogs: flushed.flushed || 0,
         flushedUsage: closedUsage,
+        propsCleanedBytes: propClean.savedBytes || 0,
+        blankRowsDeleted: rowScan.blankRowsDeleted || 0,
+        photosMigrated: photoFix.migrated || 0,
         perfPruned: perfRemoved,
         errorsPruned: errRemoved,
         freedCells: shrinkRes.saved || 0,
         warmedStudents: warmRes.studentCount || 0,
         autoWarmTrigger: autoWarmDone,
+        weeklyHealthTrigger: weeklyHealthDone,
         scorecard: card
       },
-      message: "✅ १-क्लिक Auto-Fix पूर्ण! स्कोअर: " + card.score + "/100 (" + card.grade + ") | मोकळे सेल्स: " + (shrinkRes.saved || 0) + " | कॅशे: " + (warmRes.studentCount || 0) + " विद्यार्थी"
+      message: "✅ १-क्लिक Auto-Fix पूर्ण! स्कोअर: " + card.score + "/100 (" + card.grade + ") | मोकळे सेल्स: " + (shrinkRes.saved || 0) + (rowScan.blankRowsDeleted ? (" | रिकाम्या ओळी -" + rowScan.blankRowsDeleted) : "") + (propClean.savedBytes ? (" | Props -" + propClean.savedBytes + "B") : "") + (photoFix.migrated ? (" | फोटो Drive: " + photoFix.migrated) : "") + " | कॅशे: " + (warmRes.studentCount || 0) + " विद्यार्थी"
     };
   } catch (err) {
     return { status: "error", message: err.toString() };
@@ -5355,7 +5809,7 @@ function mapStudentRowObj_(r, rowIdx, verMap, stMap) {
     editVer: parseInt(vm[vk] || "0", 10) || 0,
     acYear:r[1], regNo:r[2], studentId:r[3], bookNo:r[4], aadhar:r[5],
     iyatta:r[6], tukdi:r[7], pen:r[8], rollNo:r[9],
-    firstName:r[10], motherName:r[11], gender:r[12],
+    firstName:r[10], fullNameEng:(r[31]||"").toString().trim(), motherName:r[11], gender:r[12],
     religion:r[13], caste:r[14], subcaste:r[15], dob:fmt(r[16]), dobWords:r[17],
     nationality:r[18], motherTongue:r[19], birthVillage:r[20],
     prevSchool:r[21], admissionDate:fmt(r[22]), admissionClass:r[23],
@@ -5386,7 +5840,7 @@ function doGetStudentsDelta(p, cb) {
     if (!sh || sh.getLastRow() < 2) {
       return wrap(cb, {status:"ok", mode:"full", rosterVer:rVer, serverTimeMs:nowMs, totalActive:0, data:[]});
     }
-    var rows = sh.getRange(2, 1, sh.getLastRow()-1, 31).getValues();
+    var rows = sh.getRange(2, 1, sh.getLastRow()-1, MAIN_HEADERS.length).getValues();
     var totalActive = 0;
     for (var c = 0; c < rows.length; c++) {
       if (rows[c][10] || rows[c][2]) totalActive++;
@@ -5521,7 +5975,7 @@ function doBulkImportStudents(d) {
   var lock = LockService.getScriptLock();
   var locked = false;
   try {
-    lock.waitLock(25000);
+    lockWaitTimed_(lock, 25000);
     locked = true;
     var sh = getOrCreateSheet("Students", MAIN_HEADERS);
     if (backupFirst && sh.getLastRow() >= 2) {
@@ -5619,7 +6073,8 @@ function doBulkImportStudents(d) {
           pick(it.whatsappMobile, oldArr[27]),
           pick(it.alternateMobile, oldArr[28]),
           pick(it.category, oldArr[29]),
-          pick(it.minority, oldArr[30])
+          pick(it.minority, oldArr[30]),
+          pick(it.fullNameEng, oldArr[31])
         ];
         sh.getRange(existingRowNum, 1, 1, MAIN_HEADERS.length).setValues([mergedRow]);
         existingRows[existingRowNum - 2] = mergedRow;
@@ -5661,7 +6116,8 @@ function doBulkImportStudents(d) {
           String(it.whatsappMobile || "").trim(),
           String(it.alternateMobile || "").trim(),
           String(it.category || "").trim(),
-          String(it.minority || "").trim()
+          String(it.minority || "").trim(),
+          String(it.fullNameEng || "").trim()
         ];
         rowsToAppend.push(newRow);
         var projectedIdx = (lastRow >= 2 ? lastRow : 1) + rowsToAppend.length;
@@ -5707,14 +6163,15 @@ function doSearchAction(p, cb) {
     var q = (p.q || "").toString().trim().toLowerCase();
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
     if (!sh || sh.getLastRow() < 2) return wrap(cb,{status:"notfound"});
-    var rows = sh.getRange(2,1,sh.getLastRow()-1,31).getValues();
+    var rows = sh.getRange(2,1,sh.getLastRow()-1,MAIN_HEADERS.length).getValues();
     for (var i=0;i<rows.length;i++) {
       var r=rows[i];
       var cands=[
         (r[2]||"").toString().trim().toLowerCase(),
         (r[3]||"").toString().trim().toLowerCase(),
         (r[5]||"").toString().trim().toLowerCase(),
-        (r[10]||"").toString().trim().toLowerCase()
+        (r[10]||"").toString().trim().toLowerCase(),
+        (r[31]||"").toString().trim().toLowerCase()
       ];
       if (cands.indexOf(q)!==-1) {
         return wrap(cb,{status:"found",rowIndex:i+2,data:mapStudentRowObj_(r, i+2)});
@@ -7052,10 +7509,13 @@ function doLogin(p, cb) {
         cache.put("login_seen_" + user.role, "1", 21600);
       }
     } catch (eSeen) {}   // V19.52/V19.77: दिवसातून/सत्रातून एकदाच Property write (५० शिक्षक लॉगिन गर्दीत वेग)
+    try { recordVersionRegistry_(p && p.clientType, p && p.appVersion); } catch (eVrL) {}
     var exp = Date.now() + TOKEN_TTL_MS;
     var token = signToken_({u: username, r: user.role, c: user.assignedClass, exp: exp});
     logAudit(username, user.role, "login", "");
     return wrap(cb, {status:"ok", token: token, exp: exp,
+      version: SERVER_VERSION, schemaVersion: SCHEMA_VERSION, capabilities: SERVER_CAPABILITIES,
+      versionRegistry: getVersionRegistrySummary_(),
       webAppUrl: getLiveWebAppUrl_(), acYear: currentAcYear_(),
       user: {username: username, role: user.role, label: user.label, assignedClass: user.assignedClass}});
   } catch (err) {
@@ -9348,10 +9808,30 @@ var USAGE_HEADERS = ["Hour", "Action", "Samples", "EstCount", "AvgMs", "MaxMs", 
 // diagTimings चा तुमचा निकाल (2026-11-02, खरी Sheet; २ धाव) — ८ से. पेक्षा धीमी कृती नाही; सर्वात धीमी getYearEndCheck
 var USAGE_DIAG_BASELINE = {source: "diagTimings (Editor, खऱ्या Sheet वर, २०२६-११-०२)", maxAction: "getYearEndCheck", maxMs: 4276, over8s: 0, saveAssumedMs: 1500};
 
+function acquireScriptLockWithRetry_(lock, ms, maxAttempts) {
+  var totalBudget = Math.max(2000, parseInt(ms, 10) || 15000);
+  var attempts = Math.max(2, parseInt(maxAttempts, 10) || 3);
+  var start = Date.now();
+  var slice = Math.max(1200, Math.floor(totalBudget / attempts));
+  for (var i = 0; i < attempts; i++) {
+    var remaining = totalBudget - (Date.now() - start);
+    if (remaining <= 0) break;
+    var tryMs = (i === attempts - 1) ? remaining : Math.min(slice, remaining);
+    if (lock.tryLock(tryMs)) return true;
+    if (i < attempts - 1 && (Date.now() - start + 250) < totalBudget) {
+      Utilities.sleep(80 + Math.floor(Math.random() * 140));
+    }
+  }
+  return false;
+}
+
 function lockWaitTimed_(lock, ms) {
   var t = Date.now();
-  try { lock.waitLock(ms); }
-  catch (e) {
+  try {
+    if (!acquireScriptLockWithRetry_(lock, ms, 3)) {
+      lock.waitLock(1000);
+    }
+  } catch (e) {
     try {
       USAGE_CTX_.lf++; USAGE_CTX_.lw += Date.now() - t;
       var lc = CacheService.getScriptCache();
@@ -12651,7 +13131,9 @@ function runMonthlySheetArchive_(opts) {
       trimmed = shrinkAllSheetsInternal_(ss);
       freedCells += trimmed.saved;
     }
+    var photoCleanup = { migrated: 0, skipped: 0 };
     if (!dryRun) {
+      photoCleanup = cleanupBase64PhotosInSheet_(10);
       pruned = pruneTempBackupTabsAndDrive_(cfg.pruneTempDays || 30);
       attBump_();
       try { CacheService.getScriptCache().remove("sheetcap_v1"); } catch (eC) {}

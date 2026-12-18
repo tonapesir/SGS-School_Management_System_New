@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V24.00');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V25.00');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V24.00'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V25.00'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V24.00'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V25.00'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V24.00'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V25.00'}, handleLoginResp);
     }
   }
 
@@ -1570,7 +1570,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V24.00';
+var APP_VERSION = 'V25.00';
 var REQUIRED_SCHEMA_VERSION = 5;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -1792,7 +1792,7 @@ function clientPerfAdd(action, ms, r) {
   clientPerf.push({a: action, ms: ms, ok: !!(r && r.status !== 'timeout' && r.status !== 'error')});
   if (clientPerf.length > 150) clientPerf.shift();
 }
-function jsonpRequest(params, onResult) {
+function jsonpRequest(params, onResult, _retryCount) {
   var url=getUrl();
   if(!url){ onResult({status:'nourl'}); return; }
   if (currentUser && currentUser.offline && params && params.action !== 'login' && params.action !== 'ping' && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {   // V19.60.1
@@ -1801,6 +1801,8 @@ function jsonpRequest(params, onResult) {
   attachToken(params);
   var _origCb = onResult;
   var _t0 = Date.now(), _act = params.action || '';
+  var _attempt = _retryCount || 0;
+  var _canRetryRead = (_act.indexOf('get') === 0 || _act === 'ping' || _act === 'search');
   onResult = function(r){ var _lat = Date.now() - _t0; window._sgsLastLatencyMs = _lat; clientPerfAdd(_act, _lat, r); cerrNoteResult(_act, r); try { if (typeof updateDashHealthPill_ === 'function') updateDashHealthPill_(); } catch (eHp) {} if (r && r.code === 'auth') handleAuthExpired(); _origCb(r); };
   // V19.36: प्रत्येक विनंतीला स्वतःचा <script> id — पूर्वी एकच shared id असल्याने एकाच वेळी दोन विनंत्या चालल्यास
   // पहिली विनंती अर्धवट असतानाच काढली जायची (Login/Dashboard एकाच वेळी लोड होताना Login अडकायचा).
@@ -1809,7 +1811,15 @@ function jsonpRequest(params, onResult) {
   function removeSc(){ var t=document.getElementById(scId); if(t&&t.parentNode) t.parentNode.removeChild(t); }
   var done=false;
   var timer=setTimeout(function(){
-    if(!done){ done=true; removeSc(); onResult({status:'timeout',message:'Timeout'}); }
+    if(!done){
+      done=true; removeSc();
+      try{ delete window[cbName]; }catch(e){ window[cbName]=undefined; }
+      if (_canRetryRead && _attempt < 1 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        setTimeout(function(){ jsonpRequest(params, _origCb, _attempt + 1); }, 900);
+        return;
+      }
+      onResult({status:'timeout',message:'Timeout'});
+    }
   },25000);
   window[cbName]=function(result){
     if(done) return; done=true; clearTimeout(timer);
@@ -10231,12 +10241,16 @@ function mstLoadAttendancePending(done) {
 // =====================================================================
 function saLoadAll() {
   saLoadYear();
-  saLoadSizes();
-  saLoadSecurity();
   saLoadDiagnostics();
-  saLoadBackupStatus();
-  promoLoadPreview();
-  saLoadMonthlyArchive();
+  setTimeout(function() {
+    saLoadSizes();
+    saLoadSecurity();
+    saLoadBackupStatus();
+  }, 180);
+  setTimeout(function() {
+    promoLoadPreview();
+    saLoadMonthlyArchive();
+  }, 380);
 }
 
 function getDiagnosticsStorageInfo() {
@@ -10287,7 +10301,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V24.00)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V25.00)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'

@@ -60,16 +60,25 @@ var CERT_VOID_HEADERS = ["Timestamp","Type","Serial","RegNo","StudentName","Stat
 var ABSENCE_FOLLOWUP_HEADERS = ["Timestamp","RegNo","StudentId","FullName","Class","Division","StreakDays","FromDate","ToDate","ContactMode","Reason","FollowupStatus","Note","FollowedBy","Month"];
 var ATT_BACKDATE_DAYS_DEFAULT = 1;
 // चालू शाळेची एकूण फी — Super Master/Master ने "मेंटेनन्स → शाळेची एकूण फी ठरवा" मधून ठरवलेली, PropertiesService मध्ये जतन
+var _feeDefMemo = null;
+var _classFeesMapMemo = null;
+function invalidateFeeConfigMemo_() {
+  _feeDefMemo = null;
+  _classFeesMapMemo = null;
+}
 function getTotalFeePerStudent() {
+  if (_feeDefMemo !== null) return _feeDefMemo;
   try {
     var v = PropertiesService.getScriptProperties().getProperty('TOTAL_FEE_PER_STUDENT');
     var n = parseFloat(v);
-    return (v !== null && !isNaN(n) && n > 0) ? n : TOTAL_FEE_PER_STUDENT_DEFAULT;
+    _feeDefMemo = (v !== null && !isNaN(n) && n > 0) ? n : TOTAL_FEE_PER_STUDENT_DEFAULT;
   } catch (e) {
-    return TOTAL_FEE_PER_STUDENT_DEFAULT;
+    _feeDefMemo = TOTAL_FEE_PER_STUDENT_DEFAULT;
   }
+  return _feeDefMemo;
 }
 function getClassFeesMap_() {
+  if (_classFeesMapMemo !== null) return _classFeesMapMemo;
   var def = getTotalFeePerStudent();
   var out = {};
   CLASS_FEES_CLASSES_.forEach(function(c) { out[c] = def; });
@@ -85,6 +94,7 @@ function getClassFeesMap_() {
       }
     }
   } catch (e) {}
+  _classFeesMapMemo = out;
   return out;
 }
 function getTotalFeeForClass_(iyatta) {
@@ -154,7 +164,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V24.00";   // V24.00: Compact Inline Dashboard Hero Version Sync (Android + Web) + Auto-Warm Fix
+var SERVER_VERSION = "V25.00";   // V25.00: getYearStatus & Fee Loop Performance Fix (Memoized Fee Config + Single Roster Scan)
 var SCHEMA_VERSION = 5;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch"];
 var VERSION_REGISTRY_HEADERS = ["Component", "Version", "Server Version", "Schema Version", "Match Status", "Updated At"];
@@ -3902,6 +3912,7 @@ function doSaveClassFees(d) {
       updated[cls] = (!isNaN(rawVal) && rawVal >= 0) ? rawVal : getTotalFeePerStudent();
     });
     PropertiesService.getScriptProperties().setProperty("CLASS_FEES_MAP_JSON", JSON.stringify(updated));
+    invalidateFeeConfigMemo_();
     invalidateDashCache_();
     return {rowIndex: 0, mode: "updated", ref: "ClassFees", extra: {classFees: updated}, message: "✅ वर्गनिहाय फी रचना जतन झाली."};
   } catch (err) {
@@ -4270,6 +4281,7 @@ function doSaveTotalFee(d) {
     }
     var oldAmount = getTotalFeePerStudent();
     PropertiesService.getScriptProperties().setProperty('TOTAL_FEE_PER_STUDENT', String(amount));
+    invalidateFeeConfigMemo_();
     invalidateDashCache_();
     return {rowIndex: 0, mode: "updated", ref: "TotalFee:" + amount, oldTotalFee: oldAmount, newTotalFee: amount};
   } catch(err) {
@@ -9513,14 +9525,17 @@ function sheetYearOf_(name) {
 }
 
 // मागील वर्षाची बाकी = (सुरुवातीची बाकी + एकूण फी − जमा), फक्त सध्या Students मध्ये असलेल्या विद्यार्थ्यांसाठी
-function computeCarryDues_(prevYear) {
+function computeCarryDues_(prevYear, optRosterOrUncached) {
   var total = getTotalFeePerStudent(), map = {}, concMap = getFeeConcessionsMap_(prevYear);
   feesSummaryRows_(prevYear).forEach(function(r) {
     var rg = (r[0] || "").toString().trim().toLowerCase();
     if (rg) map[rg] = {paid: parseFloat(r[6]) || 0, opening: parseFloat(r[11]) || 0};
   });
+  var rosterList = Array.isArray(optRosterOrUncached)
+    ? optRosterOrUncached
+    : (getRosterCached_("", "", optRosterOrUncached === true).data || []);
   var list = [], sum = 0;
-  getRosterCached_("", "", true).data.forEach(function(st) {
+  rosterList.forEach(function(st) {
     var rg = (st.regNo || "").toString().trim().toLowerCase();
     if (!rg) return;
     var m = map[rg] || {paid: 0, opening: 0};
@@ -9538,8 +9553,9 @@ function doGetYearStatus(p, cb) {
     if (p.requesterRole !== "super") return wrap(cb, {status:"error", message:"अधिकार फक्त Super Master ला आहे."});
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var cur = currentAcYear_();
+    var rosterList = getRosterCached_("", "", false).data || [];
     var byYear = {};
-    getRosterCached_("", "", false).data.forEach(function(st) { var y = (st.acYear || "").toString().trim() || "—"; byYear[y] = (byYear[y] || 0) + 1; });
+    rosterList.forEach(function(st) { var y = (st.acYear || "").toString().trim() || "—"; byYear[y] = (byYear[y] || 0) + 1; });
     var years = {};
     ss.getSheets().forEach(function(sh) {
       var y = sheetYearOf_(sh.getName());
@@ -9550,7 +9566,7 @@ function doGetYearStatus(p, cb) {
     });
     var props = PropertiesService.getScriptProperties();
     var archives = archivedYears_().map(function(y) { return {year: y, url: props.getProperty("ARCHIVE_URL_" + y) || ""}; });
-    var dues = computeCarryDues_(cur);
+    var dues = computeCarryDues_(cur, rosterList);
     return wrap(cb, {status:"ok", current: cur, suggested: nextAcYear_(cur), calendarYear: acYearOfDate_(todayStr()), needsRollover: needsRollover_(),
       studentsByYear: byYear, dues: {count: dues.list.length, total: dues.total, feePerStudent: dues.feePerStudent},
       years: Object.keys(years).sort().reverse().map(function(k) { return years[k]; }), archives: archives});
@@ -9574,7 +9590,7 @@ function doStartNewYear(d) {
   var locked = false;
   try {
     lockWaitTimed_(lock, 30000); locked = true;
-    var dues = carry ? computeCarryDues_(prev) : {list: [], total: 0, feePerStudent: getTotalFeePerStudent()};
+    var dues = carry ? computeCarryDues_(prev, true) : {list: [], total: 0, feePerStudent: getTotalFeePerStudent()};
     var ev = feesEventSheet_(newYear, true);
     feesSummarySheet_(newYear, true);
     diarySheet_(newYear, true);

@@ -154,7 +154,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V22.00";   // V22.00: Full Name Eng (Col AF) Bilingual Marathi-English Search & Sync
+var SERVER_VERSION = "V24.00";   // V24.00: Compact Inline Dashboard Hero Version Sync (Android + Web) + Auto-Warm Fix
 var SCHEMA_VERSION = 5;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch"];
 var VERSION_REGISTRY_HEADERS = ["Component", "Version", "Server Version", "Schema Version", "Match Status", "Updated At"];
@@ -5056,6 +5056,41 @@ function doCheckReqStatus(p, cb) {
   } catch (err) {
     return wrap(cb, {status:"error", message:err.toString()});
   }
+}
+
+// ===== V23.00 AUTO-WARM TRIGGER + SERVER CACHE WARMUP =====
+function hasAutoWarmTrigger_() {
+  try {
+    return ScriptApp.getProjectTriggers().some(function(t) { return t.getHandlerFunction() === "autoWarmTriggerHandler"; });
+  } catch (e) { return false; }
+}
+function setupAutoWarmTrigger_(enable) {
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (t.getHandlerFunction() === "autoWarmTriggerHandler") ScriptApp.deleteTrigger(t);
+  });
+  if (enable) {
+    ScriptApp.newTrigger("autoWarmTriggerHandler")
+      .timeBased()
+      .everyHours(4)
+      .create();
+  }
+}
+function warmServerCaches_() {
+  var rVer = deltaVer_();
+  var all = buildAllStudentsPayload_(false);
+  try { cachePutGz_("students_all_" + rVer, JSON.stringify(all), 21600); } catch (eWa) {}
+  try {
+    var slim = buildAllStudentsPayload_(true);
+    cachePutGz_("students_slim_" + rVer, JSON.stringify(slim), 21600);
+  } catch (eWs) {}
+  try { doGetDashboardStats({ nocache: "0" }, ""); } catch (eWd) {}
+  return { ok: true, studentCount: all.length, rosterVer: rVer };
+}
+function autoWarmTriggerHandler() {
+  try { flushBufferedLogs_(true); } catch (e0) {}
+  try { usageFlushClosed_(usageHourKey_()); } catch (e1) {}
+  try { recordVersionRegistry_("server", SERVER_VERSION); } catch (e2) {}
+  try { warmServerCaches_(); } catch (e3) {}
 }
 
 // ===== V21.00 WEEKLY HEALTH TRIGGER + PROPERTY QUOTA CLEANER + SHEET SCAN/REPAIR =====

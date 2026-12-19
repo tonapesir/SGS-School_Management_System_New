@@ -17,7 +17,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<link rel="stylesheet" href="style.css?v=27.00">
+<link rel="stylesheet" href="style.css?v=28.00">
 
 </head>
 <body class="auth-locked">
@@ -99,7 +99,7 @@
   <button onclick="syncStudentsDelta(false)" id="deltaSyncBtn" style="background:#5b3d0e;border:1px solid #d4902a;border-radius:5px;padding:7px 12px;color:#ffe082;font-weight:700;cursor:pointer;font-size:12px">⚡ जलद Delta</button>
   <button onclick="runDailyFirstLoginRefreshIfNeeded('', true)" id="dailyRefreshBtn" style="background:#154b4e;border:1px solid #359aa0;border-radius:5px;padding:7px 12px;color:#a9f5fa;font-weight:700;cursor:pointer;font-size:12px">🔄 दैनिक URL+डेटा</button>
   <button onclick="instantSyncNow(this,'testStatus')" id="cfgInstantSyncBtn" style="background:#7a4b0b;border:1px solid #f4b942;border-radius:5px;padding:7px 12px;color:#ffe082;font-weight:700;cursor:pointer;font-size:12px" title="प्रलंबित नोंदी व लॉग बफर तात्काळ सर्व्हरवर सिंक करा">⚡ त्वरित सिंक</button>
-  <span class="hint"></span>
+  <span class="hint">Apps Script Web App URL — सर्व pages साठी एकच URL वापरतो</span>
   <span id="dailyRefreshBadge" style="font-size:11px;color:#a9f5fa;font-weight:600"></span>
   <div id="testStatus" style="font-size:12px;margin-top:6px;padding:6px 10px;border-radius:5px;display:none"></div>
   <!-- Cache status bar -->
@@ -291,7 +291,7 @@
     <div id="dashVersionBar" class="dash-version-bar" onclick="onDashVersionBarClick()" role="button" tabindex="0" title="आवृत्ती, Schema व हेल्थ स्थिती पहा">
       <div class="dvb-top-row">
         <div class="dvb-ver-stack">
-          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V27.00</b></span>
+          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V28.00</b></span>
           <span>⚙️ सर्व्हर: <b id="dvb_srvVer">तपासत आहे...</b></span>
         </div>
         <span id="dvb_matchBadge" class="dvb-badge">⏳ तपासत आहे</span>
@@ -311,9 +311,11 @@
     <div class="gqs-bar">
       <span class="gqs-icon" aria-hidden="true">🔍</span>
       <input id="gqsInput" type="search" autocomplete="off" placeholder="त्वरित विद्यार्थी शोध (मराठी/English नाव / Reg No / PEN / ID / मोबाईल)... (Ctrl+K)" oninput="gqsOnInput()" onfocus="gqsOnFocus()">
+      <button type="button" class="gqs-btn" id="gqsCmdBtn" onclick="openQuickCommandModal_()" title="Quick Command (Ctrl+K / /)" style="font-size:11px;padding:4px 8px">⌘</button>
       <button type="button" class="gqs-btn" id="gqsClearBtn" onclick="gqsClear()" title="साफ करा" style="display:none">✕</button>
       <button type="button" class="gqs-btn gqs-mic" id="gqsMicBtn" onclick="gqsStartVoice()" title="मराठी आवाज शोध">🎤</button>
     </div>
+    <div id="gqsRecentRow" class="gqs-recent-row" style="display:none"></div>
     <div id="gqsStatus" class="gqs-status" style="display:none"></div>
     <div id="gqsDropdown" class="gqs-dropdown" style="display:none"></div>
   </div>
@@ -2348,9 +2350,17 @@
         <button type="button" class="btn btn-green btn-sm" onclick="saTestPingPost()">🧪 Ping व सिंक चाचणी</button>
         <button type="button" class="btn btn-blue btn-sm" onclick="saGenerateCombinedHealthPdf()">📄 आरोग्य+स्वच्छता PDF</button>
         <button type="button" class="btn btn-green btn-sm" onclick="saShareCombinedHealthWhatsApp()">💬 WhatsApp हेल्थ रिपोर्ट</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="saOpenRecycleBinModal()">♻️ Recycle Bin (रिस्टोअर)</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="saOpenOrphanPhotosModal()">📷 अनाथ Drive फोटो</button>
+        <button type="button" class="btn btn-orange btn-sm" onclick="saTrimOldLogs90d()">🧹 ९०-दिवस जुने लॉग Archive</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="saOpenContactDupesModal()">📞 संपर्क/आधार/PEN ऑडिट</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="saAuditFormulas()">📐 फॉर्म्युला ऑडिट</button>
+        <button type="button" class="btn btn-blue btn-sm" onclick="saLoadTrend7d(true)">📈 ७-दिवस वेग/एरर ट्रेंड</button>
         <button type="button" class="btn btn-blue btn-sm" onclick="saExportHealthReport()">🩺 JSON क्रॅश रिपोर्ट Export</button>
       </div>
       <div id="sa_diagStatus" style="font-size:12.5px;margin-top:8px;color:#cfe0ff"></div>
+      <div id="sa_formulaAuditBox" style="font-size:12.5px;margin-top:8px"></div>
+      <div id="sa_trend7dChart" style="margin-top:10px"></div>
       <div id="sa_healthAuditWrap" style="overflow-x:auto;margin-top:10px"></div>
       <div id="sa_diagPerf" style="overflow-x:auto;margin-top:10px"></div>
     </div>
@@ -2543,10 +2553,12 @@
       <div id="sa_rnClasses" style="margin-bottom:8px;font-size:13px"></div>
       <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
         <div class="fg w180"><label>क्रम</label><select id="sa_rnOrder" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
-          <option value="name">नावानुसार (अकारविल्हे)</option><option value="boys_first">आधी मुले, मग मुली</option><option value="girls_first">आधी मुली, मग मुले</option></select></div>
+          <option value="name">मराठी नावानुसार (अकारविल्हे)</option><option value="eng_name">इंग्रजी नावानुसार (Col AF)</option><option value="boys_first">आधी मुले, मग मुली</option><option value="girls_first">आधी मुली, मग मुले</option></select></div>
         <div class="fg w150"><label>खात्री: RENUMBER टाइप करा</label><input id="sa_rnConfirm" placeholder="RENUMBER"></div>
+        <div class="fg" style="flex:0 0 auto"><button class="btn btn-blue" onclick="saRenumberPreview()">🔍 पूर्व-तपासणी</button></div>
         <div class="fg" style="flex:0 0 auto"><button class="btn btn-gold" onclick="saRenumberRun()">🔢 Roll No. बदला</button></div>
       </div>
+      <div id="sa_rnPreviewBox" style="font-size:12.5px;margin-top:8px"></div>
       <div id="sa_cleanStatus" style="font-size:12.5px;margin-top:10px;color:#cfd8e8"></div>
     </div>
   </div>
@@ -3005,6 +3017,18 @@
         <div class="fg" style="flex:0 0 auto"><button class="btn btn-gold" onclick="tchMntSave()">💾 बदल जतन करा</button></div>
       </div>
     </div>
+    <hr style="border:none;border-top:1px solid rgba(255,255,255,.15);margin:18px 0">
+    <div style="font-weight:700;margin-bottom:6px">🔢 आपल्या वर्गाचे Roll No. स्वयंचलित ठरवा (१ पासून)</div>
+    <p style="font-size:12px;opacity:.8;margin-bottom:10px">प्रथम "🔍 पूर्व-तपासणी" करून कोणते Roll No. बदलतील ते पहा आणि नंतर खात्री शब्द टाकून लागू करा.</p>
+    <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <div class="fg w180"><label>क्रम</label><select id="tch_rnOrder" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
+        <option value="name">मराठी नावानुसार (अकारविल्हे)</option><option value="eng_name">इंग्रजी नावानुसार (Col AF)</option><option value="boys_first">आधी मुले, मग मुली</option><option value="girls_first">आधी मुली, मग मुले</option></select></div>
+      <div class="fg w150"><label>खात्री: RENUMBER टाइप करा</label><input id="tch_rnConfirm" placeholder="RENUMBER"></div>
+      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-blue btn-sm" onclick="tchRenumberRollsPreview()">🔍 पूर्व-तपासणी</button></div>
+      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold btn-sm" onclick="tchRenumberRollsRun()">🔢 Roll No. बदला</button></div>
+    </div>
+    <div id="tch_rnPreviewBox" style="font-size:12.5px;margin-top:8px"></div>
+    <div id="tch_rnStatus" style="font-size:12.5px;margin-top:6px;color:#cfd8e8"></div>
   </div>
 </div>
 
@@ -4267,7 +4291,93 @@ function getPhotoUrlByRegNo(regNo) {
   </div>
 </div>
 
+<!-- ===== V28.00: QUICK COMMAND PALETTE (Ctrl+K) ===== -->
+<div id="quickCmdModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeQuickCommandModal_()">
+  <div class="mc-box" style="max-width:580px" role="dialog" aria-modal="true">
+    <div class="mc-head">
+      <div>
+        <h3>⌘ त्वरित नेव्हिगेशन व विद्यार्थी शोध (Ctrl+K)</h3>
+        <div class="mc-sub">पान उघडा, अलीकडील विद्यार्थी पहा किंवा नाव/Reg No टाइप करा</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closeQuickCommandModal_()">✕ बंद</button>
+    </div>
+    <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+      <input id="qcmdInput" type="search" placeholder="उदा. LC, बोनाफाईड, विद्यार्थी नाव, Reg No..." oninput="renderQuickCommandList_()" style="padding:10px 12px;border-radius:8px;border:1.5px solid var(--gold);background:#0d2144;color:#fff;font-size:14px">
+      <div id="qcmdBody" style="max-height:56vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== V28.00: RECYCLE BIN (DELETED BACKUP RESTORE) MODAL ===== -->
+<div id="recycleBinModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeRecycleBinModal_()">
+  <div class="mc-box" style="max-width:720px" role="dialog" aria-modal="true">
+    <div class="mc-head">
+      <div>
+        <h3>♻️ Recycle Bin — डिलीट केलेल्या नोंदी रिस्टोअर करा</h3>
+        <div class="mc-sub">SGS_Deleted_Backup मधील अलीकडील नोंदी १-क्लिकने परत आणा</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closeRecycleBinModal_()">✕ बंद</button>
+    </div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:10px;max-height:78vh;overflow-y:auto">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="rbTypeSelect" onchange="saLoadRecycleBin()" style="padding:7px 10px;border-radius:8px;border:1.5px solid var(--gold);background:#0d2144;color:#fff">
+          <option value="Students">विद्यार्थी (Students)</option>
+          <option value="Scholarship">शिष्यवृत्ती (Scholarship)</option>
+          <option value="EarlyLeave">घरी जाणारे (EarlyLeave)</option>
+          <option value="StaffLeave">रजा नोंदवही (StaffLeave)</option>
+          <option value="Transport">प्रवास (Transport)</option>
+        </select>
+        <button type="button" class="btn btn-blue btn-sm" onclick="saLoadRecycleBin()">🔄 ताजे करा</button>
+        <span id="rbStatus" style="font-size:12px;color:#ffe082"></span>
+      </div>
+      <div id="rbListBody" style="font-size:13px">⏳ लोड होत आहे...</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== V28.00: ORPHAN DRIVE PHOTOS MODAL ===== -->
+<div id="orphanPhotosModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeOrphanPhotosModal_()">
+  <div class="mc-box" style="max-width:620px" role="dialog" aria-modal="true">
+    <div class="mc-head">
+      <div>
+        <h3>📷 Drive फोटो ↔ शीट Orphan Cleaner</h3>
+        <div class="mc-sub">कोणत्याही विद्यार्थ्याशी न जोडलेले Drive फोटो Archive फोल्डरमध्ये हलवा</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closeOrphanPhotosModal_()">✕ बंद</button>
+    </div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:10px;max-height:78vh;overflow-y:auto">
+      <div id="orphanBody" style="font-size:13px">⏳ Drive फोटो स्कॅन होत आहेत...</div>
+      <div id="orphanStatus" style="font-size:12.5px;color:#ffe082"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-gray btn-sm" onclick="closeOrphanPhotosModal_()">बंद</button>
+        <button type="button" class="btn btn-orange btn-sm" id="orphanMoveBtn" onclick="saArchiveOrphanPhotosNow()" style="display:none">📦 अनाथ फोटो Archive करा</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== V28.00: CONTACT / AADHAR / PEN DUPLICATES MODAL ===== -->
+<div id="contactDupesModal" class="mc-modal" style="display:none" onclick="if(event.target===this)closeContactDupesModal_()">
+  <div class="mc-box" style="max-width:680px" role="dialog" aria-modal="true">
+    <div class="mc-head">
+      <div>
+        <h3>📞 संपर्क / आधार / PEN क्रॉस-ऑडिट व फोन स्वच्छता</h3>
+        <div class="mc-sub">डुप्लिकेट आधार/PEN/मोबाईल शोध व +91/स्पेस काढून १०-अंकी फोन नंबर स्वच्छता</div>
+      </div>
+      <button type="button" class="cert-close" onclick="closeContactDupesModal_()">✕ बंद</button>
+    </div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:10px;max-height:78vh;overflow-y:auto">
+      <div id="contactDupBody" style="font-size:13px">⏳ तपासणी सुरू आहे...</div>
+      <div id="contactDupStatus" style="font-size:12.5px;color:#ffe082"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+        <button type="button" class="btn btn-gray btn-sm" onclick="closeContactDupesModal_()">बंद</button>
+        <button type="button" class="btn btn-green btn-sm" id="cleanPhonesBtn" onclick="saCleanPhonesNow()" style="display:none">✨ सर्व फोन १०-अंकी स्वच्छ करा</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="मुख्य नेव्हिगेशन"></nav>
-<script src="script.js?v=27.00"></script>
+<script src="script.js?v=28.00"></script>
 </body>
 </html>

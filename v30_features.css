@@ -1,0 +1,243 @@
+/* =====================================================================
+ * SGS School Management System — V30.00 Feature & Comfort Styles
+ * ===================================================================== */
+
+/* Senior Teacher Comfort Mode (All Logins) */
+body.v30-font-sm { font-size: 13px; }
+body.v30-font-md { font-size: 15px; }
+body.v30-font-lg { font-size: 17.5px; }
+body.v30-font-lg .btn,
+body.v30-font-lg button,
+body.v30-font-lg input,
+body.v30-font-lg select,
+body.v30-font-lg textarea {
+  font-size: 16px !important;
+  min-height: 46px !important;
+}
+body.v30-font-lg table td,
+body.v30-font-lg table th {
+  font-size: 15px !important;
+  padding: 9px 10px !important;
+}
+body.v30-font-md .btn { min-height: 38px; }
+
+/* Floating Comfort + Quick Search Bar */
+#v30_quickBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin: 0 0 12px 0;
+  border-radius: 12px;
+  background: rgba(15, 35, 68, 0.82);
+  border: 1px solid rgba(255, 224, 130, 0.28);
+}
+#v30_quickBar .v30-font-pills { display: flex; gap: 4px; align-items: center; }
+#v30_quickBar .v30-pill {
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(255,255,255,0.06);
+  color: #f8fafc;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  cursor: pointer;
+}
+#v30_quickBar .v30-pill.active {
+  background: #f59e0b;
+  color: #0f172a;
+  font-weight: 700;
+  border-color: #fbbf24;
+}
+
+/* Favorite Pinned Shortcuts */
+#v30_favBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.v30-fav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.25);
+  border: 1px solid rgba(147, 197, 253, 0.45);
+  color: #e0f2fe;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.v30-fav-chip:hover { background: rgba(37, 99, 235, 0.42); }
+.v30-fav-pin {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px dashed rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+/* Missing Required Field Highlight */
+.v30-field-missing {
+  border: 2px solid #ef4444 !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.28) !important;
+  background-color: rgba(127, 29, 29, 0.18) !important;
+  animation: v30Pulse 0.9s ease 2;
+}
+@keyframes v30Pulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(239,68,68,.25); }
+  50% { box-shadow: 0 0 0 6px rgba(239,68,68,.45); }
+}
+
+/* Slow Network Retry Toast */
+#v30_slowNetBar {
+  display: none;
+  position: fixed;
+  bottom: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #422006;
+  border: 1px solid #f59e0b;
+  color: #fef3c7;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  font-size: 13px;
+  align-items: center;
+  gap: 10px;
+}
+#v30_slowNetBar.show { display: flex; }
+
+/* V30 Cards */
+.v30-card {
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: rgba(15, 35, 68, 0.85);
+  border: 1px solid rgba(255, 224, 130, 0.28);
+  padding: 12px;
+}
+.v30-card-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  color: #ffe082;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+/* Live Attendance Ticker grid */
+.v30-ticker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+.v30-tick-item {
+  padding: 9px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  border: 1px solid rgba(255,255,255,0.14);
+}
+.v30-tick-done { background: rgba(22, 101, 52, 0.28); border-color: rgba(74, 222, 128, 0.45); }
+.v30-tick-pend { background: rgba(153, 27, 27, 0.25); border-color: rgba(248, 113, 113, 0.45); }
+
+/* Yesterday Absent Badge & Call Reminder Tag */
+.v30-yest-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.6);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.v30-call-warn {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Peon Large-Button Gate Mode */
+body.v30-peon-gate #pg-earlyleave .el-out-btn,
+body.v30-peon-gate #el_list button {
+  min-height: 52px !important;
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  padding: 10px 18px !important;
+}
+#v30_peonCounterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: rgba(22, 101, 52, 0.28);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Smart Duplicate Alert Banner */
+#v30_dupAlertBox {
+  display: none;
+  margin: 8px 0 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(180, 83, 9, 0.24);
+  border: 1px solid #f59e0b;
+  color: #fef3c7;
+  font-size: 12.5px;
+}
+
+/* Change Log Filter Chips */
+.v30-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.v30-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(255,255,255,0.06);
+  color: #e2e8f0;
+  font-size: 12px;
+  cursor: pointer;
+}
+.v30-chip.active { background: #3b82f6; border-color: #93c5fd; color: #fff; font-weight: 700; }
+
+/* Birthday Poster Canvas Modal */
+#v30_bdayModal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  background: rgba(0, 0, 0, 0.72);
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+#v30_bdayModal.open { display: flex; }
+.v30-modal-box {
+  background: #0f172a;
+  border: 1px solid rgba(255, 224, 130, 0.45);
+  border-radius: 16px;
+  padding: 16px;
+  max-width: 520px;
+  width: 100%;
+  color: #f8fafc;
+}

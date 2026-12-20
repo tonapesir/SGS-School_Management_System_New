@@ -17,7 +17,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<link rel="stylesheet" href="style.css?v=28.00">
+<link rel="stylesheet" href="style.css?v=30.00">
+<link rel="stylesheet" href="v30_features.css?v=30.00">
 
 </head>
 <body class="auth-locked">
@@ -291,7 +292,7 @@
     <div id="dashVersionBar" class="dash-version-bar" onclick="onDashVersionBarClick()" role="button" tabindex="0" title="आवृत्ती, Schema व हेल्थ स्थिती पहा">
       <div class="dvb-top-row">
         <div class="dvb-ver-stack">
-          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V28.00</b></span>
+          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V30.00</b></span>
           <span>⚙️ सर्व्हर: <b id="dvb_srvVer">तपासत आहे...</b></span>
         </div>
         <span id="dvb_matchBadge" class="dvb-badge">⏳ तपासत आहे</span>
@@ -2860,13 +2861,6 @@
       <div class="tch-stat" style="border-top-color:#90c0ff"><b id="tch_absentBoys">—</b><span>आज गैरहजर — मुले</span></div>
       <div class="tch-stat" style="border-top-color:#ffb84d"><b id="tch_absentTotal2">—</b><span>आज गैरहजर — एकूण</span></div>
     </div>
-    <div class="card" id="tch_feeFollowupDashCard" style="margin-bottom:14px">
-      <div class="card-header">
-        <div>💸 फी फॉलो-अप रिमाइंडर्स (देय / नियोजित तारखा)</div>
-        <button type="button" class="btn btn-blue btn-sm" onclick="tchLoadFeeFollowups(true)">🔄 ताजे करा</button>
-      </div>
-      <div class="card-body" id="tch_feeFollowupsBox" style="font-size:13px">⏳ Load होत आहे...</div>
-    </div>
     <div class="card" id="tch_hwCard" style="margin-bottom:14px">
       <div class="card-header"><div>📚 गृहपाठ व वर्ग सूचना बोर्ड (WhatsApp)</div></div>
       <div class="card-body">
@@ -3202,16 +3196,6 @@
       <button type="button" class="btn btn-blue btn-sm" onclick="tchLoadClassActivityLog()">🔄 बदल इतिहास पहा</button>
     </div>
     <div id="tch_activityLogBox" style="font-size:12.5px;margin-top:8px"></div>
-    <hr style="border:none;border-top:1px solid rgba(255,255,255,.15);margin:18px 0">
-    <div style="font-weight:700;margin-bottom:6px">💸 फी फॉलो-अप रिमाइंडर नोंदवा</div>
-    <div class="frow" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
-      <div class="fg" style="min-width:190px;flex:1"><label>विद्यार्थी निवडा</label><select id="tch_ffStudent"></select></div>
-      <div class="fg w150"><label>वचन तारीख</label><input id="tch_ffDate" type="date"></div>
-      <div class="fg w120"><label>अंदाजे रक्कम (₹)</label><input id="tch_ffAmount" type="number" placeholder="उदा. 500"></div>
-      <div class="fg" style="min-width:160px;flex:1"><label>टीप</label><input id="tch_ffNote" placeholder="उदा. सोमवारपर्यंत जमा"></div>
-      <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold btn-sm" onclick="tchSaveFeeFollowup()">➕ रिमाइंडर जोडा</button></div>
-    </div>
-    <div id="tch_ffStatus" style="font-size:12px;margin-top:6px"></div>
     <hr style="border:none;border-top:1px solid rgba(255,255,255,.15);margin:18px 0">
     <div style="font-weight:700;margin-bottom:6px">🔤 फक्त इंग्रजी नाव (Col AF) तपासणी व दुरुस्ती</div>
     <p style="font-size:12px;opacity:.85;margin-bottom:8px">⚠️ <b>मराठी नाव बदलण्याचा अधिकार फक्त DEO, Master आणि Super Admin यांनाच आहे.</b> येथे फक्त इंग्रजी नाव (Col AF) तपासता व मंजूर करता येते.</p>
@@ -4566,21 +4550,22 @@ function getPhotoUrlByRegNo(regNo) {
   </div>
 </div>
 
-<!-- ===== V29.00: ENGLISH NAME (COL AF ONLY) EDITOR MODAL ===== -->
+<!-- ===== V29.01: ENGLISH NAME (COL AF ONLY) EDITOR MODAL ===== -->
 <div id="tchEngNameModal" class="mc-modal" style="display:none" onclick="if(event.target===this)this.style.display='none'">
-  <div class="mc-box" style="max-width:740px" role="dialog" aria-modal="true">
+  <div class="mc-box" style="max-width:760px" role="dialog" aria-modal="true">
     <div class="mc-head">
       <div>
         <h3>🔤 फक्त इंग्रजी नाव (Col AF) दुरुस्ती व मंजुरी</h3>
-        <div class="mc-sub">🔒 मराठी नाव बदलण्याचा अधिकार फक्त DEO, Master आणि Super Admin यांनाच आहे.</div>
+        <div class="mc-sub">🔒 मराठी नाव बदलण्याचा अधिकार फक्त DEO, Master आणि Super Admin यांनाच आहे. येथे रिकामी व चुकीची दोन्ही इंग्रजी नावे (Col AF) दुरुस्त करता येतात.</div>
       </div>
       <button type="button" class="cert-close" onclick="document.getElementById('tchEngNameModal').style.display='none'">✕ बंद</button>
     </div>
     <div style="padding:14px;display:flex;flex-direction:column;gap:10px;max-height:76vh;overflow-y:auto">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <label style="font-size:12.5px"><input type="checkbox" id="tchEngOnlyMissing" onchange="tchRenderEngNameList()" checked> फक्त रिकामी / तपासणीची गरज असलेली नावे</label>
-        <span id="tchEngNameStatus" style="font-size:12px;color:#86efac"></span>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <input type="search" id="tchEngSearch" oninput="tchRenderEngNameList()" placeholder="🔍 Roll No, Reg No, मराठी किंवा इंग्रजी नावाने शोधा..." style="flex:1;min-width:220px;padding:7px 10px;border-radius:8px">
+        <label style="font-size:12.5px;white-space:nowrap"><input type="checkbox" id="tchEngOnlyMissing" onchange="tchRenderEngNameList()"> फक्त रिकामी / तपासणी आवश्यक</label>
       </div>
+      <div id="tchEngNameStatus" style="font-size:12px;color:#86efac"></div>
       <div id="tchEngNameBody" style="font-size:12.5px">⏳ लोड होत आहे...</div>
     </div>
   </div>
@@ -4601,6 +4586,7 @@ function getPhotoUrlByRegNo(regNo) {
 </div>
 
 <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="मुख्य नेव्हिगेशन"></nav>
-<script src="script.js?v=29.00"></script>
+<script src="script.js?v=30.00"></script>
+<script src="v30_features.js?v=30.00"></script>
 </body>
 </html>

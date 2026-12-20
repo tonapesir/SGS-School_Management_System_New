@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyzgt30_7IhaAvVmIyvZpP-CitzSESc65RD13FrdBc-8ZqXFEMlcS-TWC3IVKwsExxG_A/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycby6ay8kc43iNTdOptNU-6DBB5-KzN1Opd3Q8MAiHZi71FJQmGW0apaLBErE8s_s63SS-A/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.00');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.00'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.00'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.00'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02'}, handleLoginResp);
     }
   }
 
@@ -1498,6 +1498,7 @@ function showPage(name, btn) {
   try { if (typeof syncMobileBottomNav_ === 'function') syncMobileBottomNav_(name); } catch (eMbn) {}
   try { if (name === 'dashboard' && typeof sgsDraftCheckResume_ === 'function') sgsDraftCheckResume_(); } catch (eDr2) {}
   try { if (typeof updateDashHealthPill_ === 'function') updateDashHealthPill_(); } catch (eHp2) {}
+  try { if (typeof window.v30SyncPageVisibility_ === 'function') window.v30SyncPageVisibility_(name); } catch (eV30) {}
   applyFormPermissions();
 }
 
@@ -1620,7 +1621,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V30.00';
+var APP_VERSION = 'V30.02';
 var REQUIRED_SCHEMA_VERSION = 5;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -10579,7 +10580,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.00)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.02)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | रिकामा Col AF: <b>' + (r.blankEngCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'

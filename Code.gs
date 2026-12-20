@@ -164,7 +164,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.00";   // V30.00: 18 UX/Teacher/DEO/Peon/Staff/Super Upgrades (WA Templates, Call Reminder, Yest Absent, Att Confirm, Birthday Card, Dup Alert, Change Log Filter, Peon Gate Mode, Staff Quick Dash, Live Att Ticker, Silent Refresh, Retry, Cache Cleanup, Live Sync, Ctrl+K Search, Senior Font Mode, Field Highlight, Pinned Shortcuts)
+var SERVER_VERSION = "V30.02";   // V30.02: Hide quick search (Ctrl+K) & pin page buttons on all pages + V30.01/V30.00 upgrades
 var SCHEMA_VERSION = 5;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash"];
 var VERSION_REGISTRY_HEADERS = ["Component", "Version", "Server Version", "Schema Version", "Match Status", "Updated At"];

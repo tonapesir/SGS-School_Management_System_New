@@ -1021,6 +1021,12 @@ function doGetCore_(e) {
   if (p.action === "getClassReportMovements") {
     return doGetClassReportMovements(p, cb);
   }
+  if (p.action === "getFeeFollowups") {
+    return doGetFeeFollowups(p, cb);
+  }
+  if (p.action === "checkClassFreshness") {
+    return doCheckClassFreshness(p, cb);
+  }
   if (p.action === "promoteStudents" || p.action === "undoPromotion" ||
       p.action === "runBackup" || p.action === "setBackupSchedule" ||
       p.action === "archivePassedOut" || p.action === "restorePassedOut" ||
@@ -1039,7 +1045,8 @@ function doGetCore_(e) {
       p.action === "scanRepairSheetHealth" || p.action === "setWeeklyHealthTrigger" ||
       p.action === "fixSheetSchema" || p.action === "autofillFullNameEng" ||
       p.action === "restoreDeletedRecord" || p.action === "archiveOrphanDrivePhotos" ||
-      p.action === "trimOldLogs90d" || p.action === "cleanStudentPhones") {
+      p.action === "trimOldLogs90d" || p.action === "cleanStudentPhones" ||
+      p.action === "updateStudentEngName" || p.action === "saveFeeFollowup") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -1332,6 +1339,10 @@ function handleAction(d, cb) {
       result = doTrimOldLogs90d(d);
     } else if (action === "cleanStudentPhones") {
       result = doCleanStudentPhones(d);
+    } else if (action === "updateStudentEngName") {
+      result = doUpdateStudentEngName(d);
+    } else if (action === "saveFeeFollowup") {
+      result = doSaveFeeFollowup(d);
     } else if (action === "bulkImportStudents") {
       result = doBulkImportStudents(d);
     } else {
@@ -1346,6 +1357,7 @@ function handleAction(d, cb) {
         (action === "renumberRolls" && String(d.dryRun || "0") !== "1" && String(d.dryRun || "") !== "true") ||
         action === "bulkImportStudents" || action === "setStudentStatus" ||
         action === "issueLcFromRequest" || action === "save_lc" || action === "upsert_lc" ||
+        action === "updateStudentEngName" ||
         (action === "autofillFullNameEng" && !(result && result.extra && result.extra.dryRun)) ||
         (action === "restoreDeletedRecord" && String(d.type || "Students") === "Students") ||
         (action === "cleanStudentPhones" && String(d.dryRun || "0") !== "1" && String(d.dryRun || "") !== "true") ||
@@ -5238,19 +5250,28 @@ function buildTeacherDashboardObj_(iyatta, tukdi, date, noCache, optRoster) {
       }
     } catch (eMark) {}
   }
+  var leaveOnlyCount = 0;
+  var trueAbsentCount = 0;
+  for (var ai = 0; ai < absentList.length; ai++) {
+    var rs = String(absentList[ai].reason || "").trim();
+    if (rs.indexOf("[रजा]") === 0) leaveOnlyCount++;
+    else trueAbsentCount++;
+  }
   var res = {
     status:"ok",
     totalStudents: totalStudents,
-    absentCount: absentList.length,
-    todayAbsentCount: absentList.length,
+    absentCount: trueAbsentCount,
+    leaveCount: leaveOnlyCount,
+    todayAbsentCount: trueAbsentCount,
     attMarkedToday: attMarkedToday,
     classFeesTotal: classFeesTotal,
-    presentCount: totalStudents - absentList.length,
+    presentCount: Math.max(0, totalStudents - trueAbsentCount - leaveOnlyCount),
     absentList: absentList,
     birthdayStudents: birthdayStudents,
     notices: notices,
     pendingLcRequestsCount: lcReqSummaryT.pending,
     attBackdateDays: getAttBackdateDays_(),
+    rosterVer: deltaVer_(),
     serverToday: todayStr()
   };
   cachePutBig_(ckey, res, 90);
@@ -7782,7 +7803,7 @@ var VALID_ROLES = ["super","master","deo","cert","teacher","peon","staff"];
 // Users sheet मध्ये "Peon" / " Teacher " / " Staff " असे मोठ्या अक्षरात किंवा space सह लिहिले तरी लहान अक्षरात बदलून तपासतो.
 function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
-var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1, scanContactAndIdDuplicates:1, cleanStudentPhones:1, getClassActivityLog:1, getDiary:1, getLcRequests:1, getClassReportMovements:1};   // V19.76: शिक्षक वर्ग मर्यादेत getTeacherBootBundle, follow-up व lock config पाहू शकतात; V28+: क्रॉस-चेक, फोन स्वच्छता, वर्ग बदल इतिहास व १० रिपोर्ट्स
+var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1, scanContactAndIdDuplicates:1, cleanStudentPhones:1, getClassActivityLog:1, getDiary:1, getLcRequests:1, getClassReportMovements:1, updateStudentEngName:1, saveFeeFollowup:1, getFeeFollowups:1, checkClassFreshness:1};   // V19.76+: वर्गशिक्षक मर्यादेत संपूर्ण सुरक्षित अधिकार
 // Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला, स्वतःची रजा नोंदवही
 var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1};   // V19.61: logClientErrors — सर्व भूमिका (Token सह)
 // Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16, स्वतःची रजा नोंदवही आणि स्वतःचा Password बदलू शकतो
@@ -8760,6 +8781,13 @@ function doRenumberRolls(d) {
   var dryRun = (String(d.dryRun || "0") === "1" || String(d.dryRun || "") === "true");
   if (!dryRun && (d.confirm || "") !== "RENUMBER") {
     return {status:"error", message:"खात्रीसाठी RENUMBER टाइप करणे आवश्यक आहे."};
+  }
+  var expRv = (d.expectedRosterVer || "").toString().trim();
+  if (!dryRun && expRv && String(d.forceOverwrite || "") !== "1") {
+    var curRv = String(deltaVer_() || "");
+    if (curRv && curRv !== expRv) {
+      return {status:"error", code:"conflict", currentRosterVer:curRv, message:"⚠️ या वर्गाची माहिती दुसऱ्या डिव्हाइसवरून नुकतीच अद्ययावत झाली आहे. कृपया प्रथम ताजी यादी रिफ्रेश करा आणि पुन्हा प्रयत्न करा."};
+    }
   }
   var order = (d.order || "name").toString().trim();
   var nameLangReq = (d.nameLang || "").toString().trim();
@@ -14942,5 +14970,164 @@ function doGetClassReportMovements(p, cb) {
     });
   } catch (err) {
     return wrap(cb, {status: "error", message: err.toString()});
+  }
+}
+
+// ===== V29: फक्त इंग्रजी नाव (Col AF / fullNameEng) दुरुस्ती =====
+// सुरक्षा नियम: मराठी नाव (Col K / firstName / fullName) बदलण्याचा अधिकार फक्त DEO, Master आणि Super यांनाच आहे!
+function doUpdateStudentEngName(d) {
+  var rl = normRole_(d.requesterRole);
+  if (d._authed && rl !== "super" && rl !== "master" && rl !== "deo" && rl !== "teacher") {
+    return {status:"error", code:"forbidden", message:"इंग्रजी नाव दुरुस्तीचा अधिकार नाही."};
+  }
+  var regNo = String(d.regNo || "").trim();
+  var engName = String(d.fullNameEng || "").replace(/\s+/g, " ").trim();
+  if (!regNo) return {status:"error", message:"Reg No आवश्यक आहे."};
+  if (!engName) return {status:"error", message:"कृपया वैध इंग्रजी नाव टाका."};
+  if (!/[A-Za-z]/.test(engName)) {
+    return {status:"error", message:"⚠️ येथे फक्त इंग्रजी अक्षरातील नाव (English Full Name) टाकावे."};
+  }
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lockWaitTimed_(lock, 15000); locked = true;
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Students");
+    if (!sh || sh.getLastRow() < 2) return {status:"error", message:"Students sheet सापडली नाही."};
+    var rowNum = findRowByKey(sh, 3, regNo);
+    if (!rowNum) return {status:"error", message:"विद्यार्थी सापडला नाही (" + regNo + ")."};
+    var meta = sh.getRange(rowNum, 1, 1, 11).getValues()[0];
+    var rIy = String(meta[6] || "").trim();
+    var rTk = String(meta[7] || "").trim();
+    if (rl === "teacher") {
+      var tc = scholarClassOf_(d._tClass);
+      if (!tc.iyatta || rIy !== tc.iyatta || (tc.tukdi && rTk !== tc.tukdi)) {
+        return {status:"error", code:"forbidden", message:"आपण फक्त स्वतःच्या वर्गाच्या विद्यार्थ्यांचेच इंग्रजी नाव दुरुस्त करू शकता."};
+      }
+    }
+    var oldEng = String(sh.getRange(rowNum, 32).getValue() || "").trim();
+    // फक्त Col AF (32) अपडेट करतो — मराठी नाव (Col K / 11) कधीही बदलले जात नाही!
+    sh.getRange(rowNum, 32).setValue(engName);
+    var editVer = bumpStudentEditVer_(regNo, String(meta[3] || ""));
+    return {
+      rowIndex: rowNum,
+      mode: "updated",
+      ref: regNo,
+      extra: { regNo: regNo, fullNameEng: engName, editVer: editVer },
+      auditChanges: [{ regNo: regNo, field: "Full Name Eng (AF)", oldVal: oldEng, newVal: engName }],
+      message: "✅ इंग्रजी नाव (Col AF) अद्ययावत झाले: " + engName
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+// ===== V29: फी फॉलो-अप रिमाइंडर (Fee_Followups sheet — वर्गशिक्षकाला फक्त स्वतःचा वर्ग) =====
+var FEE_FOLLOWUP_HEADERS = ["Timestamp", "RegNo", "StudentId", "FullName", "Iyatta", "Tukdi", "PromiseDate", "Amount", "Note", "EnteredBy", "Status"];
+
+function getFeeFollowupSheet_(create) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName("Fee_Followups");
+  if (!sh && create) {
+    sh = ss.insertSheet("Fee_Followups");
+    sh.getRange(1, 1, 1, FEE_FOLLOWUP_HEADERS.length).setValues([FEE_FOLLOWUP_HEADERS]).setFontWeight("bold");
+  }
+  return sh;
+}
+
+function doSaveFeeFollowup(d) {
+  var rl = normRole_(d.requesterRole);
+  if (d._authed && rl !== "super" && rl !== "master" && rl !== "teacher") {
+    return {status:"error", code:"forbidden", message:"फी रिमाइंडर नोंदवण्याचा अधिकार फक्त Class Teacher / Master / Super ला आहे."};
+  }
+  var regNo = String(d.regNo || "").trim();
+  var promiseDate = String(d.promiseDate || "").trim();
+  if (!regNo || !promiseDate) return {status:"error", message:"विद्यार्थी व पुढील तारीख आवश्यक आहे."};
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lockWaitTimed_(lock, 15000); locked = true;
+    var sh = getFeeFollowupSheet_(true);
+    var iy = String(d.iyatta || "").trim();
+    var tk = String(d.tukdi || "").trim();
+    if (rl === "teacher") {
+      var tc = scholarClassOf_(d._tClass);
+      iy = tc.iyatta || iy;
+      tk = tc.tukdi || tk;
+    }
+    var by = resolveUserDisplayName_(d.requesterUser) || String(d.enteredBy || rl);
+    var row = [
+      istTimestamp_(), regNo, String(d.studentId || "").trim(), String(d.fullName || "").trim(),
+      iy, tk, promiseDate, parseFloat(d.amount || "0") || 0,
+      String(d.note || "").trim(), by, String(d.status || "Pending").trim()
+    ];
+    ensureRows_(sh, sh.getLastRow() + 1);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, FEE_FOLLOWUP_HEADERS.length).setValues([row]);
+    return {rowIndex: sh.getLastRow(), mode: "created", ref: regNo + ":" + promiseDate, message: "✅ फी फॉलो-अप रिमाइंडर जतन झाला (" + promiseDate + ")."};
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function doGetFeeFollowups(p, cb) {
+  try {
+    var rl = normRole_(p.requesterRole);
+    var isTeacher = (rl === "teacher");
+    var scope = isTeacher ? resolveTeacherScope_(p) : {
+      iyatta: String(p.iyatta || "").trim(),
+      tukdi: String(p.tukdi || "").trim()
+    };
+    var sh = getFeeFollowupSheet_(false);
+    var out = [];
+    if (sh && sh.getLastRow() >= 2) {
+      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, FEE_FOLLOWUP_HEADERS.length).getValues();
+      for (var i = rows.length - 1; i >= 0 && out.length < 120; i--) {
+        var r = rows[i];
+        var rIy = String(r[4] || "").trim();
+        var rTk = String(r[5] || "").trim();
+        if (scope.iyatta && rIy !== scope.iyatta) continue;
+        if (scope.tukdi && rTk && rTk !== scope.tukdi) continue;
+        out.push({
+          timestamp: String(r[0] || ""),
+          regNo: String(r[1] || ""),
+          studentId: String(r[2] || ""),
+          fullName: String(r[3] || ""),
+          iyatta: rIy,
+          tukdi: rTk,
+          promiseDate: dsParseDay_(r[6]) || String(r[6] || ""),
+          amount: parseFloat(r[7]) || 0,
+          note: String(r[8] || ""),
+          enteredBy: String(r[9] || ""),
+          status: String(r[10] || "Pending")
+        });
+      }
+    }
+    out.sort(function(a, b) { return (a.promiseDate || "9999").localeCompare(b.promiseDate || "9999"); });
+    return wrap(cb, {status:"ok", data: out});
+  } catch (err) {
+    return wrap(cb, {status:"error", message: err.toString()});
+  }
+}
+
+// ===== V29: Live Freshness Check (ऑफिसने वर्गात नवीन बदल केल्याची त्वरित सूचना) =====
+function doCheckClassFreshness(p, cb) {
+  try {
+    var rl = normRole_(p.requesterRole);
+    var scope = (rl === "teacher") ? resolveTeacherScope_(p) : {
+      iyatta: String(p.iyatta || "").trim(),
+      tukdi: String(p.tukdi || "").trim()
+    };
+    var date = String(p.date || todayStr()).trim();
+    return wrap(cb, {
+      status: "ok",
+      rosterVer: deltaVer_(),
+      attVer: (scope.iyatta && date) ? getAttEditVer_(scope.iyatta, scope.tukdi, date) : 0,
+      serverTimeMs: Date.now()
+    });
+  } catch (err) {
+    return wrap(cb, {status:"error", message: err.toString()});
   }
 }

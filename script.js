@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyr0aqLZojsPNdtKna40I8_LoWSAPmhsHhR2hJfegXVXaBZryBAv-niS256gq2QVVN3rA/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzO_SdShdt-Z3genCwJpAVqynFcrWdjQZN5OXEqVn2Wo7KjizSe1A5xUafkYnVz2ronwQ/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -10085,13 +10085,21 @@ function rpGetSelectedFields() {
 }
 
 // संपूर्ण शाळेची विद्यार्थी यादी मिळवा — वर्गशिक्षक असल्यास फक्त स्वतःचाच वर्ग (getClassStudents)
+function rpNormalizeStudent_(s) {
+  if (!s || typeof s !== 'object') return s;
+  var name = s.firstName || s.fullName || '';
+  s.firstName = name;
+  s.fullName = s.fullName || name;
+  return s;
+}
+
 function rpEnsureStudents(cb) {
   var statusEl = document.getElementById('rp_status') || document.getElementById('rp10_status');
   if (currentUser && currentUser.role === 'teacher') {
     if (statusEl) statusEl.textContent = '⏳ आपल्या वर्गाची माहिती Load होत आहे...';
-    jsonpRequest({ action: 'getClassStudents', iyatta: currentUser.iyatta || '', tukdi: currentUser.tukdi || '' }, function(r) {
+    jsonpRequest({ action: 'getClassStudents', iyatta: String(currentUser.iyatta || '').trim(), tukdi: String(currentUser.tukdi || '').trim() }, function(r) {
       if (r && r.status === 'ok' && Array.isArray(r.data)) {
-        cb(r.data);
+        cb(r.data.map(rpNormalizeStudent_));
       } else {
         if (statusEl) statusEl.textContent = '❌ वर्गाची माहिती Load करता आली नाही.';
         cb([]);
@@ -10099,17 +10107,17 @@ function rpEnsureStudents(cb) {
     });
     return;
   }
-  if (studentCache.loaded && studentCache.data.length > 0) { cb(studentCache.data); return; }
+  if (studentCache.loaded && studentCache.data.length > 0) { cb(studentCache.data.map(rpNormalizeStudent_)); return; }
   if (statusEl) statusEl.textContent = '⏳ विद्यार्थी माहिती Load होत आहे...';
   fetchRequest({action:'getAll'}, function(r) {
     if (r && r.status === 'ok' && Array.isArray(r.data)) {
-      studentCache.data = r.data;
+      studentCache.data = r.data.map(rpNormalizeStudent_);
       studentCache.loaded = true;
       studentCache.loadedAt = new Date();
       buildCacheIndex();
       saveCacheToStorage();
       updateCacheStatusBar();
-      cb(r.data);
+      cb(studentCache.data);
     } else {
       if (statusEl) statusEl.textContent = '❌ विद्यार्थी माहिती Load करता आली नाही. URL/Internet तपासा.';
       cb([]);
@@ -10121,7 +10129,12 @@ function rpEnsureStudents(cb) {
 function rpEnsureFees(cb) {
   var statusEl = document.getElementById('rp_status');
   if (statusEl) statusEl.textContent = '⏳ फी माहिती Load होत आहे...';
-  jsonpRequest({action:'getFees'}, function(r) {
+  var q = { action: 'getFees' };
+  if (currentUser && currentUser.role === 'teacher') {
+    q.iyatta = String(currentUser.iyatta || '').trim();
+    q.tukdi = String(currentUser.tukdi || '').trim();
+  }
+  jsonpRequest(q, function(r) {
     var total = (r && r.totalFeePerStudent) || 0;
     var map = {};
     if (r && r.status === 'ok' && Array.isArray(r.data)) {
@@ -10138,7 +10151,15 @@ function rpEnsureFees(cb) {
 // मुली प्रथम / मुलं प्रथम / नावानुसार / जसे आहे तसे — क्रमवारी
 function rpSortStudents(list, order) {
   function byReg(a, b) { return String(a.regNo||'').localeCompare(String(b.regNo||''), undefined, {numeric:true}); }
-  function byName(a, b) { return String(a.firstName||'').localeCompare(String(b.firstName||''), 'mr'); }
+  function byName(a, b) { return String(a.firstName || a.fullName || '').localeCompare(String(b.firstName || b.fullName || ''), 'mr'); }
+  function isGirl(s) {
+    var g = String(s.gender || '').trim().toLowerCase();
+    return g === 'female' || g === 'f' || g === 'स्त्री' || g === 'मुलगी';
+  }
+  function isBoy(s) {
+    var g = String(s.gender || '').trim().toLowerCase();
+    return g === 'male' || g === 'm' || g === 'पुरुष' || g === 'मुलगा';
+  }
   // Roll No. क्रमाने — संख्यात्मक (1,2,10 — 1,10,2 नव्हे); रिकामा Roll No. शेवटी; समान असल्यास Reg No नुसार
   if (order === 'rollno') {
     var allRn = list.slice();
@@ -10154,9 +10175,9 @@ function rpSortStudents(list, order) {
   }
   if (order === 'name') { var allN = list.slice(); allN.sort(byName); return allN; }
   if (order === 'girlsfirst' || order === 'boysfirst') {
-    var girls = list.filter(function(s){ return (s.gender||'').toLowerCase()==='female'; }).sort(byReg);
-    var boys  = list.filter(function(s){ return (s.gender||'').toLowerCase()==='male'; }).sort(byReg);
-    var others= list.filter(function(s){ var g=(s.gender||'').toLowerCase(); return g!=='female'&&g!=='male'; }).sort(byReg);
+    var girls = list.filter(isGirl).sort(byReg);
+    var boys  = list.filter(isBoy).sort(byReg);
+    var others= list.filter(function(s){ return !isGirl(s) && !isBoy(s); }).sort(byReg);
     return order === 'girlsfirst' ? girls.concat(boys, others) : boys.concat(girls, others);
   }
   var allR = list.slice(); allR.sort(byReg); return allR;
@@ -10186,6 +10207,8 @@ function rpGroupByClass(rows, sortOrder) {
 }
 
 function rpFieldValue(s, key) {
+  if (!s) return '';
+  if (key === 'firstName' || key === 'fullName') return s.firstName || s.fullName || '';
   if (key === 'dob') return fmtDate(s.dob);
   return s[key] != null ? s[key] : '';
 }
@@ -10197,8 +10220,8 @@ function rpGenerate() {
   var selClasses, selTukdis;
 
   if (isTeacher) {
-    selClasses = [currentUser.iyatta || ''];
-    selTukdis = [currentUser.tukdi || ''];
+    selClasses = [String(currentUser.iyatta || '').trim()];
+    selTukdis = [String(currentUser.tukdi || '').trim()];
   } else {
     selClasses = rpGetSelectedValues('class');
     selTukdis = rpGetSelectedValues('tukdi');

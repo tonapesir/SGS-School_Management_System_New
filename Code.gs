@@ -5055,13 +5055,23 @@ function buildRoster_(iyatta, tukdi, includeLeft) {
       if (iyatta && (r[6]||"").toString().trim() !== iyatta) continue;
       if (tukdi && (r[7]||"").toString().trim() !== tukdi) continue;
       out.push({
-        regNo:r[2], studentId:r[3], acYear:r[1], pen:r[8], rollNo:r[9], fullName:r[10],
-        fullNameEng:(r[31]||"").toString().trim(),
-        motherName:r[11], gender:r[12], dob:fmt(r[16]), contact:r[24], address:r[25], photoUrl:r[26],
-        whatsappMobile:r[27]||"", alternateMobile:r[28]||"",
-        category:(r[29]||"").toString().trim(), minority:(r[30]||"").toString().trim(),
-        iyatta:r[6], tukdi:r[7],
-        studentStatus: sInfo ? sInfo.status : "ACTIVE"
+        _rowIndex: i + 2,
+        acYear: r[1], regNo: r[2], studentId: r[3], bookNo: r[4], aadhar: r[5],
+        iyatta: r[6], tukdi: r[7], pen: r[8], rollNo: r[9],
+        firstName: r[10], fullName: r[10],
+        fullNameEng: (r[31] || "").toString().trim(),
+        motherName: r[11], gender: r[12],
+        religion: r[13], caste: r[14], subcaste: r[15],
+        dob: fmt(r[16]), dobWords: r[17],
+        nationality: r[18], motherTongue: r[19], birthVillage: r[20],
+        prevSchool: r[21], admissionDate: fmt(r[22]), admissionClass: r[23],
+        contact: r[24], address: r[25], photoUrl: r[26],
+        whatsappMobile: r[27] || "", alternateMobile: r[28] || "",
+        category: (r[29] || "").toString().trim(),
+        minority: (r[30] || "").toString().trim(),
+        studentStatus: sInfo ? sInfo.status : "ACTIVE",
+        lcSerial: sInfo ? sInfo.lcSerial : "",
+        leftDate: sInfo ? sInfo.leaveDate : ""
       });
     }
   }
@@ -5070,7 +5080,7 @@ function buildRoster_(iyatta, tukdi, includeLeft) {
 }
 
 function getRosterCached_(iyatta, tukdi, noCache, includeLeft) {
-  var key = "roster_" + rosterVer_() + "_" + encodeURIComponent(iyatta + "|" + tukdi) + (includeLeft ? "_all" : "");
+  var key = "roster_v2_" + rosterVer_() + "_" + encodeURIComponent(iyatta + "|" + tukdi) + (includeLeft ? "_all" : "");
   if (!noCache) {
     var hit = cacheGetBig_(key);
     if (hit) return {data: hit, cached: true};

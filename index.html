@@ -74,7 +74,7 @@
   <button class="navbtn master-only" data-page="stats" onclick="showPage('stats',this)">📊 सांख्यिकी अहवाल</button>
   <button class="navbtn master-only" data-page="maintenance" onclick="showPage('maintenance',this);feeLoadCurrentTotal();">🔧 मेंटेनन्स</button>
   <button class="navbtn master-only" data-page="classinfo" onclick="showPage('classinfo',this)">🏫 वर्ग माहिती</button>
-  <button class="navbtn master-only" data-page="report" onclick="showPage('report',this);rpInit();">📑 रिपोर्ट</button>
+  <button class="navbtn" data-page="report" onclick="showPage('report',this);rpInit();">📑 रिपोर्ट</button>
   <button class="navbtn super-only" data-page="superadmin" onclick="showPage('superadmin',this)">🛡️ Super Admin</button>
   <button class="navbtn master-only" data-page="attanalytics" onclick="showPage('attanalytics',this)">📈 हजेरी विश्लेषण</button>
   <button class="navbtn" data-page="earlyleave" onclick="showPage('earlyleave',this)">🚪 घरी जाणारे</button>
@@ -471,10 +471,10 @@
           <h3>वर्ग माहिती</h3>
           <p>वर्गनिहाय विद्यार्थी यादी व Student Diary नोंदी</p>
         </div>
-        <div class="dcard master-only" data-page="report" onclick="showPage('report',this);rpInit();">
+        <div class="dcard" data-page="report" onclick="showPage('report',this);rpInit();">
           <div class="icon">📑</div>
           <h3>रिपोर्ट</h3>
-          <p>जात/प्रवर्ग/वर्ग/फी/मोबाईल/पत्ता/लिंग निहाय यादी — A4 PDF Export</p>
+          <p>१० विशेष रिपोर्ट्स + कस्टम कॉलम यादी — A4 PDF Export</p>
         </div>
         <div class="dcard super-only" data-page="superadmin" onclick="showPage('superadmin',this)">
           <div class="icon">🛡️</div>
@@ -2552,8 +2552,10 @@
       <div style="font-weight:700;margin:12px 0 6px">🔢 Roll No. पुन्हा क्रमांक (प्रत्येक तुकडीत १ पासून)</div>
       <div id="sa_rnClasses" style="margin-bottom:8px;font-size:13px"></div>
       <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
-        <div class="fg w180"><label>क्रम</label><select id="sa_rnOrder" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
-          <option value="name">मराठी नावानुसार (अकारविल्हे)</option><option value="eng_name">इंग्रजी नावानुसार (Col AF)</option><option value="boys_first">आधी मुले, मग मुली</option><option value="girls_first">आधी मुली, मग मुले</option></select></div>
+        <div class="fg w180"><label>भाषेनुसार नाव</label><select id="sa_rnOrder" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
+          <option value="name">मराठी नावानुसार (अकारविल्हे)</option><option value="eng_name">इंग्रजी नावानुसार (Col AF)</option></select></div>
+        <div class="fg w150"><label>लिंग प्राधान्य</label><select id="sa_rnGender" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
+          <option value="all">सर्व एकत्र</option><option value="girls_first">मुली प्रथम, मग मुले</option><option value="boys_first">मुले प्रथम, मग मुली</option></select></div>
         <div class="fg w150"><label>खात्री: RENUMBER टाइप करा</label><input id="sa_rnConfirm" placeholder="RENUMBER"></div>
         <div class="fg" style="flex:0 0 auto"><button class="btn btn-blue" onclick="saRenumberPreview()">🔍 पूर्व-तपासणी</button></div>
         <div class="fg" style="flex:0 0 auto"><button class="btn btn-gold" onclick="saRenumberRun()">🔢 Roll No. बदला</button></div>
@@ -2600,12 +2602,32 @@
 </div>
 
 <div id="pg-report" class="page">
-  <div class="sec-title" style="margin-bottom:10px">📑 रिपोर्ट</div>
+  <div class="sec-title" style="margin-bottom:10px">📑 रिपोर्ट्स केंद्र (१० विशेष रिपोर्ट्स + कस्टम)</div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-header"><div>🎯 रिपोर्ट प्रकार निवडा</div></div>
+    <div class="card-body">
+      <div id="rp10_typeGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px">
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="custom" onclick="rp10SelectType('custom')">⚙️ कस्टम कॉलम रिपोर्ट</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="scholarship_elig" onclick="rp10SelectType('scholarship_elig')">1️⃣ शिष्यवृत्ती व प्रवर्ग पात्रता</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="contact_dir" onclick="rp10SelectType('contact_dir')">2️⃣ संपर्क डिरेक्टरी (प्रिंट)</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="missing_docs" onclick="rp10SelectType('missing_docs')">3️⃣ अपूर्ण दस्तऐवज / त्रुटी</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="age_verify" onclick="rp10SelectType('age_verify')">4️⃣ जन्मदिनांक व वय पडताळणी</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="gender_minority" onclick="rp10SelectType('gender_minority')">5️⃣ मुले–मुली व अल्पसंख्यांक सारांश</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="ptm_profile" onclick="rp10SelectType('ptm_profile')">6️⃣ पालक सभा प्रोफाइल पत्रक</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="att_ranking" onclick="rp10SelectType('att_ranking')">7️⃣ उपस्थिती रँकिंग व &lt;75% नोटीस</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="village_travel" onclick="rp10SelectType('village_travel')">8️⃣ गावनिहाय / प्रवास (Updown)</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="movements" onclick="rp10SelectType('movements')">9️⃣ प्रवेश / वर्ग बदल / LC यादी</button>
+        <button type="button" class="btn btn-sm rp10-btn" data-rptype="diary_summary" onclick="rp10SelectType('diary_summary')">🔟 विद्यार्थी डायरी सारांश</button>
+      </div>
+      <div id="rp10_desc" style="font-size:12px;color:#ffe082;margin-top:8px">कस्टम कॉलम निवडून किंवा वरील १० पैकी कोणताही विशेष रिपोर्ट निवडा.</div>
+    </div>
+  </div>
 
   <div class="card" style="margin-bottom:16px">
     <div class="card-header"><div>1️⃣ वर्ग व तुकडी निवडा</div></div>
     <div class="card-body">
-      <div id="rp_teacherClassNote" style="display:none"></div>
+      <div id="rp_teacherClassNote" style="display:none;font-weight:700;color:#ffe082;background:rgba(212,144,42,.14);padding:8px 12px;border-radius:8px;border:1px solid rgba(212,144,42,.45)"></div>
       <div id="rp_classDivWrap" class="frow" style="gap:32px;flex-wrap:wrap">
         <div>
           <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;color:var(--gold2)">वर्ग</div>
@@ -2634,7 +2656,95 @@
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px">
+  <div id="rp10_optionsCard" class="card" style="margin-bottom:16px;display:none">
+    <div class="card-header"><div id="rp10_optionsTitle">2️⃣ विशेष रिपोर्ट पर्याय</div></div>
+    <div class="card-body">
+      <div class="frow" style="gap:14px;flex-wrap:wrap;align-items:flex-end">
+        <div class="fg w180" id="rp10_f_catWrap" style="display:none">
+          <label>प्रवर्ग (Category)</label>
+          <select id="rp10_category">
+            <option value="">सर्व प्रवर्ग</option>
+            <option value="SC">SC</option>
+            <option value="ST">ST</option>
+            <option value="OBC">OBC</option>
+            <option value="NT">NT / VJNT</option>
+            <option value="VJ">VJ</option>
+            <option value="SBC">SBC</option>
+            <option value="OPEN">OPEN</option>
+            <option value="MINORITY">अल्पसंख्यांक (Minority)</option>
+          </select>
+        </div>
+        <div class="fg w180" id="rp10_f_missWrap" style="display:none">
+          <label>त्रुटी / अपूर्ण प्रकार</label>
+          <select id="rp10_missing">
+            <option value="any">कोणतीही अपूर्ण माहिती</option>
+            <option value="photo">फोटो बाकी</option>
+            <option value="aadhar">आधार बाकी (&lt;12 अंक)</option>
+            <option value="pen">PEN बाकी</option>
+            <option value="whatsapp">WhatsApp नं. बाकी</option>
+            <option value="dob">जन्मतारीख बाकी</option>
+            <option value="address">पत्ता बाकी</option>
+          </select>
+        </div>
+        <div class="fg w180" id="rp10_f_cutoffWrap" style="display:none">
+          <label>वय गणना तारीख</label>
+          <input type="date" id="rp10_cutoffDate" value="2026-09-30">
+        </div>
+        <div class="fg w180" id="rp10_f_monthWrap" style="display:none">
+          <label>महिना (हजेरी)</label>
+          <input type="month" id="rp10_month">
+        </div>
+        <div class="fg w180" id="rp10_f_fromWrap" style="display:none">
+          <label>तारीख पासून</label>
+          <input type="date" id="rp10_dateFrom">
+        </div>
+        <div class="fg w180" id="rp10_f_toWrap" style="display:none">
+          <label>तारीख पर्यंत</label>
+          <input type="date" id="rp10_dateTo">
+        </div>
+        <div class="fg w180" id="rp10_f_ptmWrap" style="display:none">
+          <label>एका पानावर पत्रके</label>
+          <select id="rp10_ptmPerPage">
+            <option value="2">२ विद्यार्थी / पान</option>
+            <option value="1">१ विद्यार्थी / पान (मोठे)</option>
+          </select>
+        </div>
+        <div class="fg w180" id="rp10_f_diaryWrap" style="display:none">
+          <label>नोंद प्रकार (Diary)</label>
+          <select id="rp10_diaryType">
+            <option value="">सर्व नोंदी</option>
+            <option value="कौतुक">कौतुक / प्रशंसा</option>
+            <option value="तक्रार">तक्रार</option>
+            <option value="सूचना">सूचना / माहिती</option>
+          </select>
+        </div>
+        <div class="fg w180" id="rp10_f_moveWrap" style="display:none">
+          <label>हालचाल प्रकार</label>
+          <select id="rp10_moveKind">
+            <option value="all">सर्व (प्रवेश + बदल + LC)</option>
+            <option value="admissions">नवीन प्रवेश</option>
+            <option value="changes">वर्ग/तुकडी बदल</option>
+            <option value="left">LC / शाळा सोडलेले</option>
+          </select>
+        </div>
+        <div class="fg w180" id="rp10_f_travelWrap" style="display:none">
+          <label>प्रवास साधन</label>
+          <select id="rp10_travelMode">
+            <option value="">सर्व</option>
+            <option value="पायी">पायी</option>
+            <option value="सायकल">सायकल</option>
+            <option value="बस">बस / ST</option>
+            <option value="रिक्षा">रिक्षा / खाजगी वाहन</option>
+          </select>
+        </div>
+        <div class="fg" style="flex:0 0 auto"><button class="btn btn-blue" onclick="rp10Generate()">📋 रिपोर्ट तयार करा</button></div>
+        <div class="fg" style="flex:0 0 auto"><button class="btn btn-green" id="rp10_pdfBtn" onclick="rp10ExportPdf()" disabled>📥 PDF Export</button></div>
+      </div>
+      <div id="rp10_status" style="font-size:12.5px;margin-top:10px;color:#ffe082"></div>
+    </div>
+  </div>
+
+  <div id="rp_customFieldsCard" class="card" style="margin-bottom:16px">
     <div class="card-header"><div>2️⃣ Column Field निवडा (व क्रम ठरवा — उजवीकडील आकड्याने कॉलमचा क्रम ठरतो)</div></div>
     <div class="card-body">
       <div class="rp-fields-grid">
@@ -2661,7 +2771,7 @@
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px">
+  <div id="rp_customActionCard" class="card" style="margin-bottom:16px">
     <div class="card-body">
       <div class="frow" style="gap:14px;flex-wrap:wrap;align-items:flex-end">
         <div class="fg w220">
@@ -2718,6 +2828,7 @@
     <button class="tch-tabbtn" data-tch="notices" onclick="tchShowTab('notices')">🔔 सूचना</button>
     <button class="tch-tabbtn" data-tch="ana" onclick="tchShowTab('ana')">📈 विश्लेषण</button>
     <button class="tch-tabbtn" data-tch="maint" onclick="tchShowTab('maint')">🔧 मेंटेनन्स</button>
+    <button class="tch-tabbtn" type="button" onclick="showPage('report', document.querySelector('.navbtn[data-page=&quot;report&quot;]')); rpInit();">📑 रिपोर्ट्स</button>
   </div>
 
   <!-- 📊 DASHBOARD -->
@@ -3021,14 +3132,29 @@
     <div style="font-weight:700;margin-bottom:6px">🔢 आपल्या वर्गाचे Roll No. स्वयंचलित ठरवा (१ पासून)</div>
     <p style="font-size:12px;opacity:.8;margin-bottom:10px">प्रथम "🔍 पूर्व-तपासणी" करून कोणते Roll No. बदलतील ते पहा आणि नंतर खात्री शब्द टाकून लागू करा.</p>
     <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
-      <div class="fg w180"><label>क्रम</label><select id="tch_rnOrder" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
-        <option value="name">मराठी नावानुसार (अकारविल्हे)</option><option value="eng_name">इंग्रजी नावानुसार (Col AF)</option><option value="boys_first">आधी मुले, मग मुली</option><option value="girls_first">आधी मुली, मग मुले</option></select></div>
+      <div class="fg w180"><label>भाषेनुसार नाव</label><select id="tch_rnOrder" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
+        <option value="name">मराठी नावानुसार (अकारविल्हे)</option><option value="eng_name">इंग्रजी नावानुसार (Col AF)</option></select></div>
+      <div class="fg w150"><label>लिंग प्राधान्य</label><select id="tch_rnGender" style="padding:7px 10px;border-radius:var(--r);border:1.5px solid var(--pb);background:var(--peach);font-family:inherit;width:100%">
+        <option value="all">सर्व एकत्र</option><option value="girls_first">मुली प्रथम, मग मुले</option><option value="boys_first">मुले प्रथम, मग मुली</option></select></div>
       <div class="fg w150"><label>खात्री: RENUMBER टाइप करा</label><input id="tch_rnConfirm" placeholder="RENUMBER"></div>
       <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-blue btn-sm" onclick="tchRenumberRollsPreview()">🔍 पूर्व-तपासणी</button></div>
       <div class="fg" style="flex:0 0 auto"><button type="button" class="btn btn-gold btn-sm" onclick="tchRenumberRollsRun()">🔢 Roll No. बदला</button></div>
     </div>
     <div id="tch_rnPreviewBox" style="font-size:12.5px;margin-top:8px"></div>
     <div id="tch_rnStatus" style="font-size:12.5px;margin-top:6px;color:#cfd8e8"></div>
+    <hr style="border:none;border-top:1px solid rgba(255,255,255,.15);margin:18px 0">
+    <div style="font-weight:700;margin-bottom:6px">📞 मोबाईल / आधार / PEN क्रॉस-चेक व फोन स्वच्छता (तुमचा वर्ग)</div>
+    <p style="font-size:12px;opacity:.8;margin-bottom:10px">तुमच्या वर्गातील विद्यार्थ्यांचा डुप्लिकेट आधार (पूर्ण क्रमांक), PEN, मोबाईल (संपूर्ण शाळेशी क्रॉस-चेकसह) व अस्वच्छ फोन नंबर शोधा आणि दुरुस्तीसाठी PDF रिपोर्ट डाउनलोड करा.</p>
+    <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn btn-blue btn-sm" onclick="saOpenContactDupesModal()">🔍 क्रॉस-चेक तपासा व PDF घ्या</button>
+    </div>
+    <hr style="border:none;border-top:1px solid rgba(255,255,255,.15);margin:18px 0">
+    <div style="font-weight:700;margin-bottom:6px">📜 माझ्या वर्गाचा बदल इतिहास (Activity Log)</div>
+    <p style="font-size:12px;opacity:.8;margin-bottom:10px">तुमच्या वर्गातील विद्यार्थ्यांची फी, रोल नं., तुकडी किंवा संपर्क माहिती कधी आणि कोणी बदलली ते पहा.</p>
+    <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn btn-blue btn-sm" onclick="tchLoadClassActivityLog()">🔄 बदल इतिहास पहा</button>
+    </div>
+    <div id="tch_activityLogBox" style="font-size:12.5px;margin-top:8px"></div>
   </div>
 </div>
 
@@ -4362,7 +4488,7 @@ function getPhotoUrlByRegNo(regNo) {
     <div class="mc-head">
       <div>
         <h3>📞 संपर्क / आधार / PEN क्रॉस-ऑडिट व फोन स्वच्छता</h3>
-        <div class="mc-sub">डुप्लिकेट आधार/PEN/मोबाईल शोध व +91/स्पेस काढून १०-अंकी फोन नंबर स्वच्छता</div>
+        <div class="mc-sub" id="contactDupScopeSub">पूर्ण आधार क्रमांक, डुप्लिकेट PEN/मोबाईल शोध, PDF रिपोर्ट व १०-अंकी फोन स्वच्छता</div>
       </div>
       <button type="button" class="cert-close" onclick="closeContactDupesModal_()">✕ बंद</button>
     </div>
@@ -4370,8 +4496,10 @@ function getPhotoUrlByRegNo(regNo) {
       <div id="contactDupBody" style="font-size:13px">⏳ तपासणी सुरू आहे...</div>
       <div id="contactDupStatus" style="font-size:12.5px;color:#ffe082"></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
-        <button type="button" class="btn btn-gray btn-sm" onclick="closeContactDupesModal_()">बंद</button>
+        <button type="button" class="btn btn-gray btn-sm" onclick="saOpenContactDupesModal()">🔄 पुन्हा स्कॅन</button>
+        <button type="button" class="btn btn-blue btn-sm" id="contactDupPdfBtn" onclick="saDownloadContactDupesPdf()" style="display:none">📄 PDF रिपोर्ट डाउनलोड / प्रिंट</button>
         <button type="button" class="btn btn-green btn-sm" id="cleanPhonesBtn" onclick="saCleanPhonesNow()" style="display:none">✨ सर्व फोन १०-अंकी स्वच्छ करा</button>
+        <button type="button" class="btn btn-gray btn-sm" onclick="closeContactDupesModal_()">बंद</button>
       </div>
     </div>
   </div>

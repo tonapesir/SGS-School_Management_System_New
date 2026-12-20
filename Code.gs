@@ -1015,6 +1015,12 @@ function doGetCore_(e) {
   if (p.action === "getServerTrend7d") {
     return doGetServerTrend7d(p, cb);
   }
+  if (p.action === "getClassActivityLog") {
+    return doGetClassActivityLog(p, cb);
+  }
+  if (p.action === "getClassReportMovements") {
+    return doGetClassReportMovements(p, cb);
+  }
   if (p.action === "promoteStudents" || p.action === "undoPromotion" ||
       p.action === "runBackup" || p.action === "setBackupSchedule" ||
       p.action === "archivePassedOut" || p.action === "restorePassedOut" ||
@@ -2699,6 +2705,14 @@ function doGetDiary(p, cb) {
           add(r);
         });
       }
+    }
+    if (normRole_(p.requesterRole) === "teacher" && p._tClass) {
+      var tsc = resolveTeacherScope_(p);
+      if (!tsc.iyatta) out = [];
+      else out = out.filter(function(x) {
+        return String(x.iyatta || "").trim() === tsc.iyatta &&
+               (!tsc.tukdi || String(x.tukdi || "").trim() === tsc.tukdi);
+      });
     }
     out.sort(function(a,b){ return new Date(b.timestamp) - new Date(a.timestamp); });
     return wrap(cb, {status:"ok", data: out, truncated: truncated, archivedYears: archivedYears_()});
@@ -7758,7 +7772,7 @@ var VALID_ROLES = ["super","master","deo","cert","teacher","peon","staff"];
 // Users sheet मध्ये "Peon" / " Teacher " / " Staff " असे मोठ्या अक्षरात किंवा space सह लिहिले तरी लहान अक्षरात बदलून तपासतो.
 function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
-var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1};   // V19.76: शिक्षक वर्ग मर्यादेत getTeacherBootBundle, follow-up व lock config पाहू शकतात
+var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1, scanContactAndIdDuplicates:1, cleanStudentPhones:1, getClassActivityLog:1, getDiary:1, getLcRequests:1, getClassReportMovements:1};   // V19.76: शिक्षक वर्ग मर्यादेत getTeacherBootBundle, follow-up व lock config पाहू शकतात; V28+: क्रॉस-चेक, फोन स्वच्छता, वर्ग बदल इतिहास व १० रिपोर्ट्स
 // Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला, स्वतःची रजा नोंदवही
 var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1};   // V19.61: logClientErrors — सर्व भूमिका (Token सह)
 // Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16, स्वतःची रजा नोंदवही आणि स्वतःचा Password बदलू शकतो
@@ -8737,10 +8751,22 @@ function doRenumberRolls(d) {
   if (!dryRun && (d.confirm || "") !== "RENUMBER") {
     return {status:"error", message:"खात्रीसाठी RENUMBER टाइप करणे आवश्यक आहे."};
   }
-  var order = (d.order || "name").toString();
-  if (["name", "eng_name", "boys_first", "girls_first"].indexOf(order) === -1) {
+  var order = (d.order || "name").toString().trim();
+  var nameLangReq = (d.nameLang || "").toString().trim();
+  var genderOrdReq = (d.genderOrder || "").toString().trim();
+  if (nameLangReq && (nameLangReq === "name" || nameLangReq === "eng_name")) {
+    if (genderOrdReq === "girls_first" || genderOrdReq === "boys_first") {
+      order = nameLangReq + "_" + genderOrdReq;
+    } else {
+      order = nameLangReq;
+    }
+  }
+  var validOrders = ["name", "eng_name", "boys_first", "girls_first", "name_boys_first", "name_girls_first", "eng_name_boys_first", "eng_name_girls_first"];
+  if (validOrders.indexOf(order) === -1) {
     return {status:"error", message:"क्रम चुकीचा आहे."};
   }
+  var useEngName = (order === "eng_name" || order === "eng_name_boys_first" || order === "eng_name_girls_first");
+  var genderFirst = (order.indexOf("girls_first") !== -1) ? "girls" : ((order.indexOf("boys_first") !== -1) ? "boys" : "");
   var classes = [];
   try { classes = JSON.parse(d.classesJson || "[]"); } catch (e) { classes = []; }
   var onlyDiv = (d.tukdi || "").toString().trim();
@@ -8785,10 +8811,10 @@ function doRenumberRolls(d) {
     Object.keys(groups).forEach(function(k) {
       var list = groups[k];
       list.sort(function(a, b) {
-        if ((order === "boys_first" || order === "girls_first") && a.girl !== b.girl) {
-          return (order === "boys_first") ? (a.girl ? 1 : -1) : (a.girl ? -1 : 1);
+        if (genderFirst && a.girl !== b.girl) {
+          return (genderFirst === "boys") ? (a.girl ? 1 : -1) : (a.girl ? -1 : 1);
         }
-        if (order === "eng_name") {
+        if (useEngName) {
           var ea = (a.engName || transliterateMarathiToEng_(a.name) || "").toLowerCase();
           var eb = (b.engName || transliterateMarathiToEng_(b.name) || "").toLowerCase();
           if (ea !== eb) return ea < eb ? -1 : 1;
@@ -14344,57 +14370,136 @@ function normIndianPhone10_(raw) {
   return d;
 }
 
+function formatAadhaarFull_(raw) {
+  var d = String(raw || "").replace(/\D/g, "");
+  if (d.length === 12) return d.slice(0, 4) + " " + d.slice(4, 8) + " " + d.slice(8, 12);
+  return d;
+}
+
+function resolveTeacherScope_(obj) {
+  var tIyatta = "", tTukdi = "";
+  if (obj && obj._tClass) {
+    var cp = String(obj._tClass).split("|");
+    tIyatta = String(cp[0] || "").trim();
+    tTukdi = String(cp[1] || "").trim();
+  }
+  if (!tIyatta && obj) {
+    tIyatta = String(obj.iyatta || obj.teacherIyatta || "").trim();
+    tTukdi = String(obj.tukdi || obj.teacherTukdi || "").trim();
+  }
+  return { iyatta: tIyatta, tukdi: tTukdi };
+}
+
 function doScanContactAndIdDuplicates(p, cb) {
   var rl = normRole_(p.requesterRole);
-  if (rl !== "super" && rl !== "master") {
-    return wrap(cb, {status: "error", code: "forbidden", message: "अधिकार फक्त Master / Super Master ला आहे."});
+  if (rl !== "super" && rl !== "master" && rl !== "teacher") {
+    return wrap(cb, {status: "error", code: "forbidden", message: "अधिकार फक्त Master / Super Master / Class Teacher ला आहे."});
   }
+  var isTeacher = (rl === "teacher");
+  var scope = isTeacher ? resolveTeacherScope_(p) : { iyatta: "", tukdi: "" };
+  if (isTeacher && !scope.iyatta) {
+    return wrap(cb, {status: "error", message: "शिक्षकाचा वर्ग उपलब्ध नाही."});
+  }
+  var classScopeLabel = isTeacher ? [scope.iyatta, scope.tukdi].filter(Boolean).join(" ") : "";
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName("Students");
     if (!sh || sh.getLastRow() < 2) {
-      return wrap(cb, {status: "ok", dupMobCount: 0, dupAadharCount: 0, dupPenCount: 0, messyPhonesCount: 0, items: []});
+      return wrap(cb, {status: "ok", classScope: classScopeLabel, dupMobCount: 0, dupAadharCount: 0, dupPenCount: 0, messyPhonesCount: 0, truncated: false, items: [], messyPhones: []});
     }
     var lr = sh.getLastRow();
     var lc = Math.min(sh.getLastColumn(), MAIN_HEADERS.length);
     var rows = sh.getRange(2, 1, lr - 1, lc).getValues();
-    var mobMap = {}, aadMap = {}, penMap = {}, messyPhonesCount = 0;
+    var mobMap = {}, aadMap = {}, penMap = {};
+    var messyPhones = [], messyPhonesCount = 0;
+    var maxItems = 500, maxMessy = 500;
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
       var reg = String(r[2] || "").trim();
       var nm = String(r[10] || "").trim();
       if (!reg && !nm) continue;
-      var cls = [String(r[6] || "").trim(), String(r[7] || "").trim()].filter(Boolean).join(" ");
+      var iy = String(r[6] || "").trim();
+      var tk = String(r[7] || "").trim();
+      var cls = [iy, tk].filter(Boolean).join(" ");
+      var inScope = !isTeacher || (iy === scope.iyatta && (!scope.tukdi || tk === scope.tukdi));
       var label = nm + " (" + cls + " • " + reg + ")";
-      var rawMob = String(r[24] || "").trim();
+      var entry = { label: label, inScope: inScope };
+
+      var rawMob = (lc >= 25) ? String(r[24] || "").trim() : "";
       var normMob = normIndianPhone10_(rawMob);
-      if (rawMob && normMob.length === 10 && rawMob !== normMob) messyPhonesCount++;
+      if (inScope && rawMob && normMob.length === 10 && rawMob !== normMob) {
+        messyPhonesCount++;
+        if (messyPhones.length < maxMessy) {
+          messyPhones.push({regNo: reg, fullName: nm, iyatta: iy, tukdi: tk, field: "मोबाईल", raw: rawMob, clean: normMob});
+        }
+      }
       var rawWa = (lc >= 28) ? String(r[27] || "").trim() : "";
       var normWa = normIndianPhone10_(rawWa);
-      if (rawWa && normWa.length === 10 && rawWa !== normWa) messyPhonesCount++;
-      if (normMob.length === 10) (mobMap[normMob] = mobMap[normMob] || []).push(label);
+      if (inScope && rawWa && normWa.length === 10 && rawWa !== normWa) {
+        messyPhonesCount++;
+        if (messyPhones.length < maxMessy) {
+          messyPhones.push({regNo: reg, fullName: nm, iyatta: iy, tukdi: tk, field: "WhatsApp", raw: rawWa, clean: normWa});
+        }
+      }
+      var rawAlt = (lc >= 29) ? String(r[28] || "").trim() : "";
+      var normAlt = normIndianPhone10_(rawAlt);
+      if (inScope && rawAlt && normAlt.length === 10 && rawAlt !== normAlt) {
+        messyPhonesCount++;
+        if (messyPhones.length < maxMessy) {
+          messyPhones.push({regNo: reg, fullName: nm, iyatta: iy, tukdi: tk, field: "पर्यायी", raw: rawAlt, clean: normAlt});
+        }
+      }
+
+      if (normMob.length === 10) (mobMap[normMob] = mobMap[normMob] || []).push(entry);
       var aad = String(r[5] || "").replace(/\D/g, "");
-      if (aad.length === 12) (aadMap[aad] = aadMap[aad] || []).push(label);
+      if (aad.length === 12) (aadMap[aad] = aadMap[aad] || []).push(entry);
       var pen = String(r[8] || "").trim();
-      if (pen.length >= 6) (penMap[pen] = penMap[pen] || []).push(label);
+      if (pen.length >= 6) (penMap[pen] = penMap[pen] || []).push(entry);
     }
-    var items = [], dupMobCount = 0, dupAadharCount = 0, dupPenCount = 0;
+    var items = [], dupMobCount = 0, dupAadharCount = 0, dupPenCount = 0, truncated = false;
+    function matchesScope_(arr) {
+      if (!isTeacher) return true;
+      for (var j = 0; j < arr.length; j++) { if (arr[j].inScope) return true; }
+      return false;
+    }
+    function labelsOf_(arr) {
+      return arr.map(function(x) { return x.label; });
+    }
     Object.keys(aadMap).forEach(function(k) {
-      if (aadMap[k].length > 1) { dupAadharCount++; if (items.length < 40) items.push({kind: "आधार", value: "XXXX-" + k.slice(-4), students: aadMap[k]}); }
+      var arr = aadMap[k];
+      if (arr.length > 1 && matchesScope_(arr)) {
+        dupAadharCount++;
+        if (items.length < maxItems) items.push({kind: "आधार", value: formatAadhaarFull_(k), students: labelsOf_(arr)});
+        else truncated = true;
+      }
     });
     Object.keys(penMap).forEach(function(k) {
-      if (penMap[k].length > 1) { dupPenCount++; if (items.length < 40) items.push({kind: "PEN", value: k, students: penMap[k]}); }
+      var arr = penMap[k];
+      if (arr.length > 1 && matchesScope_(arr)) {
+        dupPenCount++;
+        if (items.length < maxItems) items.push({kind: "PEN", value: k, students: labelsOf_(arr)});
+        else truncated = true;
+      }
     });
     Object.keys(mobMap).forEach(function(k) {
-      if (mobMap[k].length > 2) { dupMobCount++; if (items.length < 40) items.push({kind: "मोबाईल", value: k, students: mobMap[k]}); }
+      var arr = mobMap[k];
+      if (arr.length > 2 && matchesScope_(arr)) {
+        dupMobCount++;
+        if (items.length < maxItems) items.push({kind: "मोबाईल", value: k, students: labelsOf_(arr)});
+        else truncated = true;
+      }
     });
+    if (messyPhonesCount > messyPhones.length) truncated = true;
     return wrap(cb, {
       status: "ok",
+      classScope: classScopeLabel,
       dupMobCount: dupMobCount,
       dupAadharCount: dupAadharCount,
       dupPenCount: dupPenCount,
       messyPhonesCount: messyPhonesCount,
-      items: items
+      truncated: truncated,
+      items: items,
+      messyPhones: messyPhones
     });
   } catch (err) {
     return wrap(cb, {status: "error", message: err.toString()});
@@ -14403,9 +14508,15 @@ function doScanContactAndIdDuplicates(p, cb) {
 
 function doCleanStudentPhones(d) {
   var rl = normRole_(d.requesterRole);
-  if (rl !== "super" && rl !== "master") {
-    return {status: "error", code: "forbidden", message: "अधिकार फक्त Master / Super Master ला आहे."};
+  if (rl !== "super" && rl !== "master" && rl !== "teacher") {
+    return {status: "error", code: "forbidden", message: "अधिकार फक्त Master / Super Master / Class Teacher ला आहे."};
   }
+  var isTeacher = (rl === "teacher");
+  var scope = isTeacher ? resolveTeacherScope_(d) : { iyatta: "", tukdi: "" };
+  if (isTeacher && !scope.iyatta) {
+    return {status: "error", message: "शिक्षकाचा वर्ग उपलब्ध नाही."};
+  }
+  var scopeLabel = isTeacher ? [scope.iyatta, scope.tukdi].filter(Boolean).join(" ") : "संपूर्ण शाळा";
   var dryRun = (String(d.dryRun || "0") === "1" || String(d.dryRun || "") === "true");
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return {status: "error", message: "सर्व्हर व्यस्त आहे — कृपया पुन्हा प्रयत्न करा."};
@@ -14414,6 +14525,7 @@ function doCleanStudentPhones(d) {
     var sh = ss.getSheetByName("Students");
     if (!sh || sh.getLastRow() < 2) return {rowIndex: 0, mode: "ok", count: 0, message: "Students शीट रिकामी आहे."};
     var n = sh.getLastRow() - 1;
+    var classVals = isTeacher ? sh.getRange(2, 7, n, 2).getValues() : null;
     var cols = [25, 28, 29]; // 1-based: Contact (Y=25), WhatsApp (AB=28), Alternate (AC=29)
     var totalFixed = 0, lc = sh.getLastColumn();
     cols.forEach(function(c1) {
@@ -14421,6 +14533,11 @@ function doCleanStudentPhones(d) {
       var vals = sh.getRange(2, c1, n, 1).getValues();
       var dirty = false;
       for (var i = 0; i < vals.length; i++) {
+        if (isTeacher) {
+          var iy = String(classVals[i][0] || "").trim();
+          var tk = String(classVals[i][1] || "").trim();
+          if (iy !== scope.iyatta || (scope.tukdi && tk !== scope.tukdi)) continue;
+        }
         var raw = String(vals[i][0] || "").trim();
         if (!raw) continue;
         var norm = normIndianPhone10_(raw);
@@ -14443,15 +14560,82 @@ function doCleanStudentPhones(d) {
       mode: dryRun ? "preview" : "cleaned",
       count: totalFixed,
       ref: "cleanStudentPhones",
-      extra: {dryRun: dryRun, fixedCount: totalFixed},
+      extra: {dryRun: dryRun, fixedCount: totalFixed, classScope: scopeLabel},
       message: dryRun
-        ? ("🔍 पूर्व-तपासणी: " + totalFixed + " मोबाईल नंबर १०-अंकी स्वरूपात स्वच्छ केले जातील.")
-        : (totalFixed > 0 ? ("✅ " + totalFixed + " मोबाईल नंबर यशस्वीरित्या १०-अंकी फॉरमॅटमध्ये स्वच्छ केले!") : "✅ सर्व मोबाईल नंबर आधीच स्वच्छ आहेत.")
+        ? ("🔍 पूर्व-तपासणी (" + scopeLabel + "): " + totalFixed + " मोबाईल नंबर १०-अंकी स्वरूपात स्वच्छ केले जातील.")
+        : (totalFixed > 0 ? ("✅ " + totalFixed + " मोबाईल नंबर यशस्वीरित्या १०-अंकी फॉरमॅटमध्ये स्वच्छ केले! (" + scopeLabel + ")") : ("✅ सर्व मोबाईल नंबर आधीच स्वच्छ आहेत (" + scopeLabel + ")."))
     };
   } catch (err) {
     return {status: "error", message: err.toString()};
   } finally {
     lock.releaseLock();
+  }
+}
+
+function doGetClassActivityLog(p, cb) {
+  var rl = normRole_(p.requesterRole);
+  if (rl !== "super" && rl !== "master" && rl !== "teacher") {
+    return wrap(cb, {status: "error", code: "forbidden", message: "अधिकार फक्त Class Teacher / Master / Super ला आहे."});
+  }
+  var isTeacher = (rl === "teacher");
+  var scope = isTeacher ? resolveTeacherScope_(p) : {
+    iyatta: String(p.iyatta || "").trim(),
+    tukdi: String(p.tukdi || "").trim()
+  };
+  if (isTeacher && !scope.iyatta) {
+    return wrap(cb, {status: "error", message: "शिक्षकाचा वर्ग उपलब्ध नाही."});
+  }
+  var limit = Math.min(Math.max(parseInt(p.limit || "50", 10) || 50, 10), 120);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var shStu = ss.getSheetByName("Students");
+    var regToName = {};
+    var regInScope = {};
+    if (shStu && shStu.getLastRow() >= 2) {
+      var sRows = shStu.getRange(2, 1, shStu.getLastRow() - 1, Math.min(11, shStu.getLastColumn())).getValues();
+      for (var i = 0; i < sRows.length; i++) {
+        var reg = String(sRows[i][2] || "").trim();
+        if (!reg) continue;
+        var iy = String(sRows[i][6] || "").trim();
+        var tk = String(sRows[i][7] || "").trim();
+        regToName[reg.toLowerCase()] = String(sRows[i][10] || "").trim();
+        if (!scope.iyatta || (iy === scope.iyatta && (!scope.tukdi || tk === scope.tukdi))) {
+          regInScope[reg.toLowerCase()] = true;
+        }
+      }
+    }
+    var ash = ss.getSheetByName("Student_Audit");
+    var items = [];
+    if (ash && ash.getLastRow() >= 2) {
+      var last = ash.getLastRow();
+      var take = Math.min(last - 1, 600);
+      var startRow = last - take + 1;
+      var aRows = ash.getRange(startRow, 1, take, AUDIT_HEADERS.length).getValues();
+      for (var j = aRows.length - 1; j >= 0 && items.length < limit; j--) {
+        var ar = aRows[j];
+        var rNo = String(ar[3] || "").trim();
+        var rKey = rNo.toLowerCase();
+        if (scope.iyatta && (!rKey || !regInScope[rKey])) continue;
+        items.push({
+          time: auditTimeText_(ar[0]),
+          user: String(ar[1] || ""),
+          role: String(ar[2] || ""),
+          regNo: rNo,
+          studentName: rKey ? (regToName[rKey] || "") : "",
+          action: String(ar[4] || ""),
+          field: String(ar[5] || ""),
+          oldVal: String(ar[6] || ""),
+          newVal: String(ar[7] || "")
+        });
+      }
+    }
+    return wrap(cb, {
+      status: "ok",
+      classScope: [scope.iyatta, scope.tukdi].filter(Boolean).join(" ") || "संपूर्ण शाळा",
+      items: items
+    });
+  } catch (err) {
+    return wrap(cb, {status: "error", message: err.toString()});
   }
 }
 
@@ -14580,6 +14764,172 @@ function doGetServerTrend7d(p, cb) {
       };
     });
     return wrap(cb, {status: "ok", days: outDays});
+  } catch (err) {
+    return wrap(cb, {status: "error", message: err.toString()});
+  }
+}
+
+// ===== V28+: नवीन प्रवेश / वर्ग बदल / LC (शाळा सोडलेले) रिपोर्ट (वर्गशिक्षकाला फक्त स्वतःचा वर्ग) =====
+function doGetClassReportMovements(p, cb) {
+  var rl = normRole_(p.requesterRole);
+  if (p._authed && rl !== "super" && rl !== "master" && rl !== "cert" && rl !== "teacher") {
+    return wrap(cb, {status: "error", code: "forbidden", message: "अधिकार फक्त Class Teacher / Master / Cert / Super ला आहे."});
+  }
+  var isTeacher = (rl === "teacher");
+  var scope = isTeacher ? resolveTeacherScope_(p) : {
+    iyatta: String(p.iyatta || "").trim(),
+    tukdi: String(p.tukdi || "").trim()
+  };
+  if (isTeacher && !scope.iyatta) {
+    return wrap(cb, {status: "error", code: "forbidden", message: "शिक्षकाचा वर्ग नेमलेला नाही."});
+  }
+  var filterClasses = (!isTeacher && p.classes) ? String(p.classes).split(",").map(function(x){ return x.trim(); }).filter(Boolean) : (scope.iyatta ? [scope.iyatta] : []);
+  var filterDivs = (!isTeacher && p.divisions) ? String(p.divisions).split(",").map(function(x){ return x.trim(); }).filter(Boolean) : (scope.tukdi ? [scope.tukdi] : []);
+  function inScope(iy, tk) {
+    var ci = String(iy || "").trim(), ct = String(tk || "").trim();
+    if (filterClasses.length && filterClasses.indexOf(ci) === -1) return false;
+    if (filterDivs.length && filterDivs.indexOf(ct) === -1) return false;
+    return true;
+  }
+  var dFrom = dsParseDay_(p.dateFrom || "") || "";
+  var dTo = dsParseDay_(p.dateTo || "") || "";
+  function inDateRange(rawDate) {
+    if (!dFrom && !dTo) return true;
+    var dk = dsParseDay_(rawDate);
+    if (!dk) return false;
+    if (dFrom && dk < dFrom) return false;
+    if (dTo && dk > dTo) return false;
+    return true;
+  }
+
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var shStu = ss.getSheetByName("Students");
+    var regToInfo = {};
+    var admissions = [];
+    var leftList = [];
+    var seenLeftReg = {};
+
+    if (shStu && shStu.getLastRow() >= 2) {
+      var nCols = Math.min(shStu.getLastColumn(), 38);
+      var sRows = shStu.getRange(2, 1, shStu.getLastRow() - 1, nCols).getValues();
+      for (var i = 0; i < sRows.length; i++) {
+        var r = sRows[i];
+        var reg = String(r[2] || "").trim();
+        if (!reg) continue;
+        var iy = String(r[6] || "").trim();
+        var tk = String(r[7] || "").trim();
+        var name = String(r[10] || "").trim();
+        var roll = String(r[9] || "").trim();
+        var admDate = r[23] || "";
+        var admClass = String(r[24] || "").trim();
+        var status = String(r[34] || "ACTIVE").trim().toUpperCase();
+        var lcSerial = String(r[35] || "").trim();
+        var leftDate = r[36] || "";
+        regToInfo[reg.toLowerCase()] = { name: name, iyatta: iy, tukdi: tk, rollNo: roll };
+
+        if (!inScope(iy, tk)) continue;
+        var admIso = dsParseDay_(admDate) || "";
+        if (admIso && inDateRange(admIso)) {
+          admissions.push({
+            date: admIso,
+            regNo: reg,
+            rollNo: roll,
+            fullName: name,
+            iyatta: iy,
+            tukdi: tk,
+            detail: admClass ? ("प्रवेश इयत्ता: " + admClass) : "नवीन प्रवेश",
+            status: status
+          });
+        }
+        if (status === "LEFT" && (!dFrom && !dTo || inDateRange(leftDate))) {
+          seenLeftReg[reg.toLowerCase()] = true;
+          leftList.push({
+            date: dsParseDay_(leftDate) || "",
+            regNo: reg,
+            rollNo: roll,
+            fullName: name,
+            iyatta: iy,
+            tukdi: tk,
+            detail: lcSerial ? ("LC क्र.: " + lcSerial) : "शाळा सोडली (LEFT)",
+            status: "LEFT"
+          });
+        }
+      }
+    }
+
+    // LC_Requests मधील अर्ज / Issued नोंदी (वर्गानुसार)
+    try {
+      var lcSh = getLcRequestSheet_(false);
+      if (lcSh && lcSh.getLastRow() >= 2) {
+        var lcRows = lcSh.getRange(2, 1, lcSh.getLastRow() - 1, LC_REQUEST_HEADERS.length).getValues();
+        for (var li = 0; li < lcRows.length; li++) {
+          var lr = lcRows[li];
+          var lReg = String(lr[4] || "").trim();
+          var lIy = String(lr[7] || "").trim();
+          var lTk = String(lr[8] || "").trim();
+          var lStatus = String(lr[9] || "").trim();
+          var lDate = lr[12] || lr[1] || "";
+          var lSer = String(lr[14] || "").trim();
+          if (!lReg || !inScope(lIy, lTk)) continue;
+          if (!inDateRange(lDate)) continue;
+          if (seenLeftReg[lReg.toLowerCase()] && lStatus.toLowerCase() === "issued") continue;
+          leftList.push({
+            date: dsParseDay_(lDate) || "",
+            regNo: lReg,
+            rollNo: (regToInfo[lReg.toLowerCase()] || {}).rollNo || "",
+            fullName: String(lr[6] || (regToInfo[lReg.toLowerCase()] || {}).name || "").trim(),
+            iyatta: lIy,
+            tukdi: lTk,
+            detail: (lSer ? ("LC क्र.: " + lSer + " • ") : "") + "स्थिती: " + (lStatus || "Pending"),
+            status: lStatus || "Pending"
+          });
+        }
+      }
+    } catch (eLcRep) {}
+
+    // वर्ग/तुकडी बदल नोंदी (Student_Audit मधून)
+    var changes = [];
+    var ash = ss.getSheetByName("Student_Audit");
+    if (ash && ash.getLastRow() >= 2) {
+      var last = ash.getLastRow();
+      var take = Math.min(last - 1, 1500);
+      var aRows = ash.getRange(last - take + 1, 1, take, AUDIT_HEADERS.length).getValues();
+      for (var j = aRows.length - 1; j >= 0; j--) {
+        var ar = aRows[j];
+        var fld = String(ar[5] || "").trim();
+        var act = String(ar[4] || "").trim();
+        var isMove = /class|iyatta|इयत्ता|division|tukdi|तुकडी|promot|बढती/i.test(fld + " " + act);
+        if (!isMove) continue;
+        var aDate = dsParseDay_(ar[0]) || "";
+        if (!inDateRange(aDate)) continue;
+        var rNo = String(ar[3] || "").trim();
+        var info = regToInfo[rNo.toLowerCase()] || { name: "", iyatta: "", tukdi: "", rollNo: "" };
+        if (!inScope(info.iyatta, info.tukdi)) continue;
+        changes.push({
+          date: aDate,
+          regNo: rNo,
+          rollNo: info.rollNo,
+          fullName: info.name,
+          iyatta: info.iyatta,
+          tukdi: info.tukdi,
+          detail: fld + ": " + String(ar[6] || "—") + " → " + String(ar[7] || "—"),
+          status: String(ar[1] || "")
+        });
+      }
+    }
+
+    admissions.sort(function(a, b){ return (b.date || "").localeCompare(a.date || ""); });
+    changes.sort(function(a, b){ return (b.date || "").localeCompare(a.date || ""); });
+    leftList.sort(function(a, b){ return (b.date || "").localeCompare(a.date || ""); });
+
+    return wrap(cb, {
+      status: "ok",
+      admissions: admissions,
+      changes: changes,
+      left: leftList,
+      classScope: isTeacher ? (scope.iyatta + (scope.tukdi ? (" - " + scope.tukdi) : "")) : (filterClasses.join(",") || "सर्व वर्ग")
+    });
   } catch (err) {
     return wrap(cb, {status: "error", message: err.toString()});
   }

@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycby6ay8kc43iNTdOptNU-6DBB5-KzN1Opd3Q8MAiHZi71FJQmGW0apaLBErE8s_s63SS-A/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxYQfIFBirfyn6QdGlDhdU3VktbZEZ4VLjRRvnAO-hMiuZK4OgaSK0zD6AHfTj7Bil00Q/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.05');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.05'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.05'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.02'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.05'}, handleLoginResp);
     }
   }
 
@@ -1621,7 +1621,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V30.02';
+var APP_VERSION = 'V30.05';
 var REQUIRED_SCHEMA_VERSION = 5;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -4529,7 +4529,7 @@ function exportCertAsPDF(customFilename) {
     onclone: function(clonedDoc) {
       var clonedPage = clonedDoc.querySelector('.cert-page');
       if (clonedPage) {
-        clonedPage.style.fontFamily = "'Mukta','Noto Serif Devanagari','Noto Sans Devanagari',sans-serif";
+        clonedPage.style.fontFamily = "'Noto Sans Devanagari',sans-serif";
       }
     }
   }).then(function(canvas) {
@@ -4582,7 +4582,7 @@ function exportSheetsAsPDF(sheets, customFilename, btn, status) {
     if (idx >= list.length) { try { doc.save(filename); } catch (e) { alert('❌ PDF export error: ' + e.message); } reset(); return; }
     btn.textContent = '⏳ ' + (idx + 1) + '/' + list.length;
     html2canvas(list[idx], { scale: 2.5, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false,
-      onclone: function(cd) { var cp = cd.querySelectorAll('.cert-page'); for (var i = 0; i < cp.length; i++) cp[i].style.fontFamily = "'Mukta','Noto Serif Devanagari','Noto Sans Devanagari',sans-serif"; }
+      onclone: function(cd) { var cp = cd.querySelectorAll('.cert-page'); for (var i = 0; i < cp.length; i++) cp[i].style.fontFamily = "'Noto Sans Devanagari',sans-serif"; }
     }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, hh = pdfW / asp;
       if (hh > pdfH) { hh = pdfH; w = pdfH * asp; }
@@ -4713,7 +4713,7 @@ function schoolHeaderHTML(lcNo, regNo, isMul) {
   <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:7.5pt;color:#555;margin-bottom:1mm">
     पाचोरा तालुका सहकारी शिक्षण संस्था संचलित,
   </div>
-  <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:14pt;font-weight:900;color:#111;line-height:1.2">
+  <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:14pt;font-weight:900;color:#111;line-height:1.2">
     श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा जि.जळगाव
   </div>
   <table style="width:100%;border-collapse:collapse;font-size:7.5pt;font-family:'Noto Sans Devanagari',sans-serif;margin:1.5mm 0 0">
@@ -4792,10 +4792,10 @@ function showLCCert() {
       ${schoolHeaderHTML(g('lc_stxt72'), regNo, false)}
       <hr class="cert-divider">
       <div style="text-align:center;margin:1mm 0">
-        <div style="display:inline-block;border:2px solid #1a2a4a;padding:1.5mm 12mm;font-family:'Noto Serif Devanagari',serif;font-size:11pt;font-weight:700;color:#1a2a4a">
+        <div style="display:inline-block;border:2px solid #1a2a4a;padding:1.5mm 12mm;font-family:'Noto Sans Devanagari',sans-serif;font-size:11pt;font-weight:700;color:#1a2a4a">
           शाळा सोडल्याचा दाखला
         </div>
-        <div style="font-family:'Noto Serif Devanagari',serif;font-size:9pt;font-weight:600;color:#333;margin-top:1mm">${lcType}</div>
+        <div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9pt;font-weight:600;color:#333;margin-top:1mm">${lcType}</div>
       </div>
       <div style="margin:2mm 0;font-size:7.5pt;font-family:'Noto Sans Devanagari',sans-serif">
         <div style="margin-bottom:1.5mm">
@@ -4896,7 +4896,7 @@ function showLCCert() {
           <td class="val">सदर दाखल्यात कोणतीही खाडा-खोड नाही.</td>
         </tr>
       </table>
-      <div style="font-family:'Noto Serif Devanagari',serif;font-size:8pt;margin:3mm 0;text-align:justify">
+      <div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:8pt;margin:3mm 0;text-align:justify">
         दाखला देण्यात येतो की, वरील माहिती शाळेतील जनरल रजि. बुक नं. <b>____</b> वरील रजि. क्र. <b>${regNo||'____'}</b> प्रमाणे आहे.
       </div>
       <div class="cert-footer-line">
@@ -4973,10 +4973,10 @@ function showBFCert() {
       <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:7.5pt;color:#555;margin-bottom:1mm">
         पाचोरा तालुका सहकारी शिक्षण संस्था संचलित,
       </div>
-      <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">
+      <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">
         श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा
       </div>
-      <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:10pt;font-weight:900;color:#111;line-height:1.2">
+      <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:10pt;font-weight:900;color:#111;line-height:1.2">
         <span><b>UDISE - 27031201718</b></span>
       </div>
 
@@ -4994,25 +4994,25 @@ function showBFCert() {
       </div>
 
       <div style="text-align:center;margin:3mm 0">
-        <div style="font-family:'Noto Serif Devanagari',serif;font-size:12pt;font-weight:700;color:#111">
+        <div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:12pt;font-weight:700;color:#111">
           दाखला (बोनाफाईड सर्टिफिकेट)
         </div>
       </div>
 
-      <p style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;line-height:1.9;font-weight:400;text-align:justify;margin-bottom:3mm;color:#111;text-indent:1cm">
+      <p style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.8pt;line-height:1.58;font-weight:400;text-align:justify;margin-bottom:2mm;color:#111;text-indent:1cm">
       ${title} <b style="font-weight:700">${fullName}</b> यांना दाखला देण्यात येतो की, सदर विद्यार्थी ${ti} आमच्या विद्यालयात सन <b style="font-weight:700">${acYear||'___'}</b> या वर्षी इयत्ता- <b style="font-weight:700">${iyatta}</b> तुकडी – <b style="font-weight:700">${tukdi||'_'}</b> मध्ये शिकत आहे.
       </p>
 
-      <p style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;line-height:1.9;font-weight:400;text-align:justify;margin-bottom:3mm;color:#111;text-indent:1cm">
+      <p style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.8pt;line-height:1.58;font-weight:400;text-align:justify;margin-bottom:2mm;color:#111;text-indent:1cm">
         शालेय रेकॉर्ड प्रमाणे सदर विद्यार्थ्याची जात – <b style="font-weight:700">${casteStr||'___'}</b> असून जन्म दिनांक – <b style="font-weight:700">${dob||'___'}</b> (<b style="font-weight:700">${dobWords||'___'}</b>) अशी आहे. शालेय रेकॉर्ड प्रमाणे ${tya} जन्मस्थळ – <b style="font-weight:700">${bhumi||'___'}</b>.
       </p>
 
-      <p style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;line-height:1.9;font-weight:400;text-align:justify;margin-bottom:3mm;color:#111;text-indent:1cm">
+      <p style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.8pt;line-height:1.58;font-weight:400;text-align:justify;margin-bottom:2mm;color:#111;text-indent:1cm">
         सदर विद्यार्थ्याची शाळेत शिकत असतांना ${tya} वर्तवणूक चांगली आहे. सदरचा दाखला हा शाळेच्या संबंधित रजिष्टर वरून व अर्जदाराने केलेल्या अर्जावरून दिला आहे.
       </p>
 
-      ${purpose ? `<div style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;font-weight:400;background:#f9f6f1;padding:2mm 3mm;margin:2mm 0;color:#333">उद्देश : <b style="font-weight:700">${purpose}</b></div>` : ''}
-      ${remarks ? `<div style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;font-weight:400;background:#f9f6f1;padding:2mm 3mm;margin:2mm 0;color:#333">शेरा : <b style="font-weight:700">${remarks}</b></div>` : ''}
+      ${purpose ? `<div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.2pt;font-weight:400;background:#f9f6f1;padding:1.5mm 2.5mm;margin:1.5mm 0;color:#333">उद्देश : <b style="font-weight:700">${purpose}</b></div>` : ''}
+      ${remarks ? `<div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.2pt;font-weight:400;background:#f9f6f1;padding:1.5mm 2.5mm;margin:1.5mm 0;color:#333">शेरा : <b style="font-weight:700">${remarks}</b></div>` : ''}
 
       <div class="cert-footer-line" style="margin-top:5mm">
         <div>
@@ -5135,10 +5135,10 @@ function showATCert() {
       <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:7.5pt;color:#555;margin-bottom:1mm">
         पाचोरा तालुका सहकारी शिक्षण संस्था संचलित,
       </div>
-      <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">
+      <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">
         श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा
       </div>
-      <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:10pt;font-weight:900;color:#111;line-height:1.2">
+      <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:10pt;font-weight:900;color:#111;line-height:1.2">
         <span><b>UDISE - 27031201718</b></span>
       </div>
       <hr class="cert-divider" style="margin:2mm 0">
@@ -5155,22 +5155,22 @@ function showATCert() {
       </div>
 
       <div style="text-align:center;margin:3mm 0">
-        <div style="font-family:'Noto Serif Devanagari',serif;font-size:12pt;font-weight:700;color:#111">
+        <div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:12pt;font-weight:700;color:#111">
           उपस्थिती दाखला
         </div>
       </div>
 
-      <p style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;line-height:1.9;font-weight:400;text-align:justify;margin-bottom:3mm;color:#111;text-indent:1cm">
+      <p style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.8pt;line-height:1.58;font-weight:400;text-align:justify;margin-bottom:2mm;color:#111;text-indent:1cm">
         ${title} <b style="font-weight:700">${fullName}</b> यांना सदर उपस्थिती दाखला देण्यात येतो की, आमच्या शाळेतील विद्यार्थी नामे <b style="font-weight:700">${fullName}</b> ${ti} विद्यार्थी शैक्षणिक वर्ष सन - <b style="font-weight:700">${acYear||'___'}</b> मध्ये इयत्ता - <b style="font-weight:700">${iyatta}</b> तुकडी - <b style="font-weight:700">${tukdi||'_'}</b> मध्ये शिकत आहे.
       </p>
 
-      <p style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;line-height:1.9;font-weight:400;text-align:justify;margin-bottom:3mm;color:#111;text-indent:1cm">
+      <p style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.8pt;line-height:1.58;font-weight:400;text-align:justify;margin-bottom:2mm;color:#111;text-indent:1cm">
         ${fromDate && toDate ? `कालावधी <b style="font-weight:700">${fromDate}</b> ते <b style="font-weight:700">${toDate}</b> मध्ये ` : ''}${totalDays ? `एकूण कामकाजाचे दिवस <b style="font-weight:700">${totalDays}</b> पैकी ` : ''}${presentDays ? `${tya} उपस्थित दिवस <b style="font-weight:700">${presentDays}</b> होते.` : ''}${pct ? ` तरी ${tyas} उपस्थिती ही एकूण <b style="font-weight:700">${pct}</b> होती.` : ''}
         सदर दाखला हा पालकांच्या विनंती नुसार देण्यात आला आहे.
       </p>
 
-      ${purpose ? `<div style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;font-weight:400;background:#f9f6f1;padding:2mm 3mm;margin:2mm 0;color:#333">उद्देश : <b style="font-weight:700">${purpose}</b></div>` : ''}
-      ${remarks ? `<div style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;font-weight:400;background:#f9f6f1;padding:2mm 3mm;margin:2mm 0;color:#333">शेरा : <b style="font-weight:700">${remarks}</b></div>` : ''}
+      ${purpose ? `<div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.2pt;font-weight:400;background:#f9f6f1;padding:1.5mm 2.5mm;margin:1.5mm 0;color:#333">उद्देश : <b style="font-weight:700">${purpose}</b></div>` : ''}
+      ${remarks ? `<div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.2pt;font-weight:400;background:#f9f6f1;padding:1.5mm 2.5mm;margin:1.5mm 0;color:#333">शेरा : <b style="font-weight:700">${remarks}</b></div>` : ''}
 
       <div class="cert-footer-line" style="margin-top:5mm">
         <div>
@@ -5548,7 +5548,7 @@ function exportLCWordFromCertificate(filename) {
     }
     var css = Array.prototype.map.call(document.querySelectorAll('style'), function(s){ return s.textContent || ''; }).join('\n');
     var html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>' +
-      '@page{size:A4;margin:0} body{margin:0;background:#fff;} ' + css +
+      '@page{size:A4;margin:0.75cm} body{margin:0;background:#fff;} ' + css +
       '</style></head><body>' + certPage.outerHTML + '</body></html>';
     var blob = window.htmlDocx.asBlob(html, {
       orientation: 'portrait',
@@ -6085,11 +6085,11 @@ function buildBatchCertHTML(d, type) {
       <div class="cert-qr-box" style="position:absolute;top:7mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>
       <div class="cert-outer-border">
         <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:7.5pt;color:#555;margin-bottom:1mm">पाचोरा तालुका सहकारी शिक्षण संस्था संचलित,</div>
-        <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</div>
+        <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</div>
         <hr class="cert-divider" style="margin:2mm 0">
         <div style="font-size:8.5pt;font-family:'Noto Sans Devanagari',sans-serif;margin:1.5mm 0 2mm">रजि. क्र. <b>${regNo}</b></div>
-        <div style="text-align:center;margin:3mm 0"><div style="font-family:'Noto Serif Devanagari',serif;font-size:12pt;font-weight:700;color:#111">उपस्थिती दाखला</div></div>
-        <p style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;line-height:1.9;text-align:justify;margin-bottom:3mm;color:#111;text-indent:1cm">
+        <div style="text-align:center;margin:3mm 0"><div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:12pt;font-weight:700;color:#111">उपस्थिती दाखला</div></div>
+        <p style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.8pt;line-height:1.58;font-weight:400;text-align:justify;margin-bottom:2mm;color:#111;text-indent:1cm">
           ${title} <b>${d.firstName||''}</b> ${ti} विद्यार्थी इयत्ता - <b>${iyatta}</b> तुकडी - <b>${tukdi||'_'}</b> मध्ये शिकत आहे. जन्म तारीख: <b>${dob||'___'}</b>.
           (⚠️ Batch-generated draft — अधिकृत serial साठी Attendance page वरून वैयक्तिक Save & Issue करा.)
         </p>
@@ -6102,11 +6102,11 @@ function buildBatchCertHTML(d, type) {
     <div class="cert-qr-box" style="position:absolute;top:7mm;right:9mm;width:22mm;text-align:center;z-index:6"></div>
     <div class="cert-outer-border">
       <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:7.5pt;color:#555;margin-bottom:1mm">पाचोरा तालुका सहकारी शिक्षण संस्था संचलित,</div>
-      <div style="text-align:center;font-family:'Noto Serif Devanagari',serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</div>
+      <div style="text-align:center;font-family:'Noto Sans Devanagari',sans-serif;font-size:16pt;font-weight:900;color:#111;line-height:1.2">श्री.गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</div>
       <hr class="cert-divider" style="margin:2mm 0">
       <div style="font-size:8.5pt;font-family:'Noto Sans Devanagari',sans-serif;margin:1.5mm 0 2mm">रजि. क्र. <b>${regNo}</b></div>
-      <div style="text-align:center;margin:3mm 0"><div style="font-family:'Noto Serif Devanagari',serif;font-size:12pt;font-weight:700;color:#111">दाखला (बोनाफाईड सर्टिफिकेट)</div></div>
-      <p style="font-family:'Kokila','Noto Serif Devanagari',serif;font-size:11pt;line-height:1.9;text-align:justify;margin-bottom:3mm;color:#111;text-indent:1cm">
+      <div style="text-align:center;margin:3mm 0"><div style="font-family:'Noto Sans Devanagari',sans-serif;font-size:12pt;font-weight:700;color:#111">दाखला (बोनाफाईड सर्टिफिकेट)</div></div>
+      <p style="font-family:'Noto Sans Devanagari',sans-serif;font-size:9.8pt;line-height:1.58;font-weight:400;text-align:justify;margin-bottom:2mm;color:#111;text-indent:1cm">
         ${title} <b>${d.firstName||''}</b> यांना दाखला देण्यात येतो की, सदर विद्यार्थी ${ti} आमच्या विद्यालयात इयत्ता- <b>${iyatta}</b> तुकडी – <b>${tukdi||'_'}</b> मध्ये शिकत आहे. जन्म तारीख: <b>${dob||'___'}</b>.
         (⚠️ Batch-generated draft — अधिकृत serial साठी Bonafide page वरून वैयक्तिक Save & Issue करा.)
       </p>
@@ -8250,7 +8250,7 @@ function statsExportFeeComparisonPdf() {
     '<td style="'+tdS+'">₹'+fmtIN(t.expected||0)+'</td><td style="'+tdS+'">₹'+fmtIN(t.openingDue||0)+'</td><td style="'+tdS+'">₹'+fmtIN(t.collected||0)+'</td><td style="'+tdS+'">₹'+fmtIN(t.pending||0)+'</td><td style="'+tdS+'">'+(t.pct||0)+'%</td></tr>';
 
   var div1 = document.createElement('div');
-  div1.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:10mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111';
+  div1.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111';
   div1.innerHTML = '<div style="text-align:center;margin-bottom:4mm"><div style="font-size:16pt;font-weight:800;color:#1a2a4a">श्री. गो. से. हायस्कूल, पाचोरा</div>' +
     '<div style="font-size:11.5pt;font-weight:700;margin-top:1mm">वर्ग-तुकडी निहाय फी वसुली व थकबाकी तुलना अहवाल ('+escRpHtml(r.acYear||'')+')</div>' +
     '<div style="font-size:8.5pt;color:#444;margin-top:1mm">दिनांक: '+todayDate()+' | प्रति विद्यार्थी फी: ₹'+(r.totalFeePerStudent||0)+' | एकूण जमा: ₹'+fmtIN(t.collected||0)+' ('+(t.pct||0)+'%) | एकूण बाकी: ₹'+fmtIN(t.pending||0)+'</div></div>' +
@@ -8270,7 +8270,7 @@ function statsExportFeeComparisonPdf() {
         '<td style="'+tdS+';font-weight:700;color:#0b6b3a">₹'+fmtIN(x.amount)+'</td><td style="'+tdS+'">₹'+fmtIN(x.cumPaid)+'</td><td style="'+tdS+'">₹'+fmtIN(x.pending)+'</td><td style="'+tdS+'">'+escRpHtml(x.updatedBy)+'</td></tr>';
     }).join('');
     var dReg = document.createElement('div');
-    dReg.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:10mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111';
+    dReg.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111';
     dReg.innerHTML = '<div style="text-align:center;margin-bottom:3mm"><div style="font-size:14pt;font-weight:800;color:#1a2a4a">तारखेनुसार फी वसुली रजिस्टर ('+escRpHtml(r.acYear||'')+')</div>' +
       '<div style="font-size:8.5pt;color:#444">एकूण वसुली (फिल्टर केलेली): ₹'+fmtIN(r.registerTotal||0)+' | नोंदी: '+(r.registerCount||0)+'</div></div>' +
       '<table style="width:100%;border-collapse:collapse"><thead><tr>' +
@@ -10376,8 +10376,8 @@ function rpExportPDF() {
       }).join('');
 
       var pageDiv = document.createElement('div');
-      pageDiv.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:12mm;box-sizing:border-box;background:#fff;'
-        + 'font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111;position:relative';
+      pageDiv.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:0.75cm;box-sizing:border-box;background:#fff;'
+        + 'font-family:"Noto Sans Devanagari",sans-serif;color:#111;position:relative';
       pageDiv.innerHTML =
         '<div style="text-align:center;margin-bottom:4mm">'
           + '<div style="font-size:16pt;font-weight:800;color:#1a2a4a">श्री. गो. से. हायस्कूल, पाचोरा</div>'
@@ -10432,8 +10432,8 @@ function rpExportPDF() {
       Promise.all([
         document.fonts.load('400 12pt "Noto Sans Devanagari"'),
         document.fonts.load('700 16pt "Noto Sans Devanagari"'),
-        document.fonts.load('400 12pt "Mukta"'),
-        document.fonts.load('700 16pt "Mukta"'),
+        document.fonts.load('400 12pt "Noto Sans Devanagari"'),
+        document.fonts.load('700 16pt "Noto Sans Devanagari"'),
         document.fonts.ready
       ]).then(go).catch(go);
     } else {
@@ -10580,7 +10580,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.02)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.05)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | रिकामा Col AF: <b>' + (r.blankEngCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'
@@ -11728,7 +11728,7 @@ function saExportPendingPdf() {
         '</td><td style="'+tdS+'">₹'+x.paid+'</td><td style="'+tdS+'">'+(x.opening?'₹'+x.opening:'—')+'</td><td style="'+tdS+';font-weight:700">₹'+x.pending+'</td><td style="'+tdS+'">'+escRpHtml(x.mobile)+'</td></tr>';
     }).join('');
     var div = document.createElement('div');
-    div.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:12mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111';
+    div.style.cssText = 'width:'+pdfW+'mm;min-height:'+pdfH+'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111';
     div.innerHTML = '<div style="text-align:center;margin-bottom:4mm"><div style="font-size:16pt;font-weight:800;color:#1a2a4a">श्री. गो. से. हायस्कूल, पाचोरा</div>' +
       '<div style="font-size:11pt;font-weight:700;margin-top:1mm">फी थकबाकी यादी (सर्वाधिक थकबाकी प्रथम) — एकूण फी ₹'+saPendingData.totalFee+'</div>' +
       '<div style="font-size:8pt;color:#555;margin-top:1mm">दिनांक: '+todayDate()+' | थकबाकीदार: '+saPendingData.summary.pendingCount+' | एकूण थकबाकी: ₹'+saPendingData.summary.pendingTotal+' | पान '+(p+1)+'/'+nPages+'</div></div>' +
@@ -11986,7 +11986,7 @@ function exportTablePdf(opts) {
       return '<tr>' + row.map(function(c) { return '<td style="' + tdS + '">' + escRpHtml(c == null ? '' : String(c)) + '</td>'; }).join('') + '</tr>';
     }).join('');
     var div = document.createElement('div');
-    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:12mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111';
+    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111';
     div.innerHTML = '<div style="text-align:center;margin-bottom:4mm"><div style="font-size:16pt;font-weight:800;color:#1a2a4a">श्री. गो. से. हायस्कूल, पाचोरा</div>' +
       '<div style="font-size:11pt;font-weight:700;margin-top:1mm">' + escRpHtml(opts.title) + '</div>' +
       '<div style="font-size:8pt;color:#555;margin-top:1mm">' + escRpHtml(opts.subtitle || '') + ' | पान ' + (p + 1) + '/' + nPages + '</div></div>' +
@@ -13912,7 +13912,7 @@ function hsPdf() {
   var pages = [];
   function newPage(first) {
     var page = document.createElement('div');
-    page.style.cssText = 'width:' + pdfW + 'mm;min-height:297mm;padding:12mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111;position:relative';
+    page.style.cssText = 'width:' + pdfW + 'mm;min-height:297mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111;position:relative';
     var inner = document.createElement('div'); page.appendChild(inner);
     if (first) inner.innerHTML = '<div style="text-align:center;margin-bottom:4mm"><div style="font-size:16pt;font-weight:800;color:#1a2a4a">श्री. गो. से. हायस्कूल, पाचोरा</div>' +
       '<div style="font-size:11pt;font-weight:700;margin-top:1mm">विद्यार्थी — सर्व वर्षांचा इतिहास सारांश</div>' +
@@ -14197,7 +14197,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.00');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.05');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -14713,7 +14713,7 @@ function dsPdf() {
   if (btn) { btn.disabled = true; btn.textContent = '⏳ PDF...'; }
   var container = document.createElement('div'); container.style.cssText = 'position:fixed;left:-99999px;top:0;';
   var page = document.createElement('div');
-  page.style.cssText = 'width:210mm;min-height:297mm;padding:12mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111';
+  page.style.cssText = 'width:210mm;min-height:297mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111';
   page.innerHTML = dsPdfHtml(r); container.appendChild(page); document.body.appendChild(container);
   function done(err) {
     if (container.parentNode) container.parentNode.removeChild(container);
@@ -18558,7 +18558,7 @@ function musterExportPdf(prefix) {
         '<td style="padding:1mm;border:0.25mm solid #cbd5e1;text-align:center;font-weight:700;font-size:7pt">' + (row.pct == null ? '—' : row.pct + '%') + '</td></tr>';
     }).join('');
     var div = document.createElement('div');
-    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:9mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111;display:flex;flex-direction:column;justify-content:space-between';
+    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111;display:flex;flex-direction:column;justify-content:space-between';
     div.innerHTML = '<div>' +
       '<div style="text-align:center;margin-bottom:3mm">' +
       '<div style="font-size:14pt;font-weight:800;color:#1a2a4a">श्री. गोविंदराम सेक्सरिया हायस्कूल, पाचोरा — मासिक हजेरी रजिस्टर (Muster)</div>' +
@@ -18746,7 +18746,7 @@ function exportCategorySummaryPdf(opts) {
         rowsHtml + totalRow + '</tbody></table>';
     }
     var div = document.createElement('div');
-    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:10mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111;display:flex;flex-direction:column;justify-content:space-between';
+    div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111;display:flex;flex-direction:column;justify-content:space-between';
     div.innerHTML = '<div>' +
       '<div style="text-align:center;margin-bottom:4mm">' +
       '<div style="font-size:14.5pt;font-weight:800;color:#1a2a4a">श्री. गोविंदराम सेक्सरिया हायस्कूल, पाचोरा — ' + escRpHtml(opts.title) + '</div>' +
@@ -20494,7 +20494,7 @@ function rp10ExportPdf() {
     for (var i = 0; i < res.ptmCards.length; i += per) {
       var slice = res.ptmCards.slice(i, i + per);
       var pd = document.createElement('div');
-      pd.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:10mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111';
+      pd.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111';
       pd.innerHTML = slice.map(function(c) {
         return '<div style="border:0.6mm solid #1a2a4a;border-radius:3mm;padding:6mm;margin-bottom:6mm">'
           + '<div style="text-align:center;border-bottom:0.4mm solid #d4902a;padding-bottom:2mm;margin-bottom:3mm">'
@@ -20529,7 +20529,7 @@ function rp10ExportPdf() {
     for (var j = 0; j < res.rows.length; j += RPP) chunks.push(res.rows.slice(j, j + RPP));
     chunks.forEach(function(ch, ci) {
       var div = document.createElement('div');
-      div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:10mm;box-sizing:border-box;background:#fff;font-family:"Kokila","Noto Sans Devanagari","Mukta",sans-serif;color:#111';
+      div.style.cssText = 'width:' + pdfW + 'mm;min-height:' + pdfH + 'mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Sans Devanagari",sans-serif;color:#111';
       var sigHtml = (res.signatureFooter && ci === chunks.length - 1)
         ? '<div style="margin-top:8mm;display:flex;justify-content:space-between;font-size:9.5pt;font-weight:700"><span>वर्गशिक्षक स्वाक्षरी</span><span>पालक स्वाक्षरी (नोटीस प्राप्त)</span><span>मुख्याध्यापक स्वाक्षरी</span></div>'
         : '';

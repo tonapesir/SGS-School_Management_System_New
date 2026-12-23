@@ -164,9 +164,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.02";   // V30.02: Hide quick search (Ctrl+K) & pin page buttons on all pages + V30.01/V30.00 upgrades
+var SERVER_VERSION = "V30.05";   // V30.05: Reg No Change Request/Approval role update (Certificate User -> Master/Super, matching LC workflow) + all V30.00–V30.04 updates
 var SCHEMA_VERSION = 5;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash"];
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval"];
 var VERSION_REGISTRY_HEADERS = ["Component", "Version", "Server Version", "Schema Version", "Match Status", "Updated At"];
 var HEALTH_AUDIT_HEADERS = ["Timestamp", "Source", "Score", "Grade", "CellPct", "PropsTotalBytes", "BlankCellsSaved", "PhotosMigrated", "DuplicateRegCount", "BlankRowsCount", "SchemaIssues", "Summary"];
 
@@ -1033,6 +1033,9 @@ function doGetCore_(e) {
   if (p.action === "getStaffQuickDash") {
     return doGetStaffQuickDash(p, cb);
   }
+  if (p.action === "getRegNoChangeRequests") {
+    return doGetRegNoChangeRequests(p, cb);
+  }
   if (p.action === "promoteStudents" || p.action === "undoPromotion" ||
       p.action === "runBackup" || p.action === "setBackupSchedule" ||
       p.action === "archivePassedOut" || p.action === "restorePassedOut" ||
@@ -1052,7 +1055,8 @@ function doGetCore_(e) {
       p.action === "fixSheetSchema" || p.action === "autofillFullNameEng" ||
       p.action === "restoreDeletedRecord" || p.action === "archiveOrphanDrivePhotos" ||
       p.action === "trimOldLogs90d" || p.action === "cleanStudentPhones" ||
-      p.action === "updateStudentEngName") {
+      p.action === "updateStudentEngName" ||
+      p.action === "requestRegNoChange" || p.action === "reviewRegNoChange") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -1249,6 +1253,10 @@ function handleAction(d, cb) {
       result = doSaveStudentContact(d);
     } else if (action === "updateClassDivision") {
       result = doUpdateClassDivision(d);
+    } else if (action === "requestRegNoChange") {
+      result = doRequestRegNoChange(d);
+    } else if (action === "reviewRegNoChange") {
+      result = doReviewRegNoChange(d);
     } else if (action === "saveTotalFee") {
       result = doSaveTotalFee(d);
     } else if (action === "saveClassFees") {
@@ -1365,7 +1373,8 @@ function handleAction(d, cb) {
         (action === "autofillFullNameEng" && !(result && result.extra && result.extra.dryRun)) ||
         (action === "restoreDeletedRecord" && String(d.type || "Students") === "Students") ||
         (action === "cleanStudentPhones" && String(d.dryRun || "0") !== "1" && String(d.dryRun || "") !== "true") ||
-        (action === "scanRepairSheetHealth" && (String(d.fix || "") === "1" || String(d.fix || "") === "true"))) {
+        (action === "scanRepairSheetHealth" && (String(d.fix || "") === "1" || String(d.fix || "") === "true")) ||
+        action === "reviewRegNoChange") {
       invalidateRosterCache_();
     }
     if (action === "fixSheetSchema" || action === "setAutoWarmTrigger" || action === "setWeeklyHealthTrigger" ||
@@ -1378,7 +1387,7 @@ function handleAction(d, cb) {
         action === "save_at" || action === "upsert_at" ||
         action === "saveClassFees" || action === "saveFeeConcession" || action === "adjustFeeEntry" ||
         action === "setStudentStatus" || action === "saveHoliday" || action === "deleteHoliday" ||
-        action === "voidCertificate") {
+        action === "voidCertificate" || action === "reviewRegNoChange") {
       invalidateDashCache_();
     }
     logAudit(d.auditUser || d.requesterUser, d.auditRole || d.requesterRole, action, result.serial || d.regNo || d.stxt1 || result.ref || "");
@@ -15058,7 +15067,7 @@ function doCheckClassFreshness(p, cb) {
   }
 }
 
-// ===== V30.00: DEO Smart Duplicate Alert (नवीन प्रवेशावेळी) =====
+// ===== V30.03: DEO Smart Duplicate Alert (नवीन प्रवेशावेळी — Students sheet च्या अचूक कॉलम्सनुसार) =====
 function doCheckStudentDuplicate(p, cb) {
   try {
     var rl = normRole_(p.requesterRole);
@@ -15078,13 +15087,15 @@ function doCheckStudentDuplicate(p, cb) {
     var matches = [];
     for (var i = 0; i < rows.length && matches.length < 10; i++) {
       var r = rows[i];
+      // Exact Students schema (matches Code.gs:5392-5400):
+      // r[2]=regNo, r[5]=aadhar(F), r[6]=iyatta(G), r[7]=tukdi(H), r[8]=pen(I), r[10]=fullName(K), r[16]=dob(Q)
       var reg = String(r[2] || "").trim();
       if (!reg || (excludeReg && reg.toLowerCase() === excludeReg)) continue;
       var nm = String(r[10] || "").trim();
       var nmL = nm.toLowerCase().replace(/\s+/g, " ");
-      var dob = dsParseDay_(r[14]) || String(r[14] || "").trim();
-      var aad = String(r[12] || "").replace(/\D/g, "");
-      var pen = String(r[5] || "").trim().toLowerCase();
+      var dob = dsParseDay_(r[16]) || fmt(r[16]) || String(r[16] || "").trim();
+      var aad = String(r[5] || "").replace(/\D/g, "");
+      var pen = String(r[8] || "").trim().toLowerCase();
       var reasons = [];
       if (qAad.length >= 10 && aad && qAad === aad) reasons.push("आधार क्र. जुळतो");
       if (qPen.length >= 6 && pen && qPen === pen) reasons.push("PEN क्र. जुळतो");
@@ -15100,7 +15111,7 @@ function doCheckStudentDuplicate(p, cb) {
           iyatta: String(r[6] || "").trim(),
           tukdi: String(r[7] || "").trim(),
           dob: dob,
-          pen: String(r[5] || "").trim(),
+          pen: String(r[8] || "").trim(),
           reason: reasons.join(" • ")
         });
       }
@@ -15111,77 +15122,92 @@ function doCheckStudentDuplicate(p, cb) {
   }
 }
 
-// ===== V30.00: Super/Master Live Class Attendance Ticker =====
+// ===== V30.03: Super/Master Live Class Attendance Ticker (AttMarks + readAttendanceDateRows_ + getRosterCached_) =====
 function doGetLiveAttTicker(p, cb) {
   try {
     var rl = normRole_(p.requesterRole);
     if (p._authed && rl !== "super" && rl !== "master" && rl !== "cert") {
       return wrap(cb, {status:"error", code:"forbidden", message:"अधिकार फक्त Super / Master / Cert ला आहे."});
     }
-    var date = dsParseDay_(p.date || "") || todayStr();
+    var date = ISO_DATE_RE.test(String(p.date || "").trim()) ? String(p.date).trim() : (dsParseDay_(p.date || "") || todayStr());
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var shStu = ss.getSheetByName("Students");
+
+    // 1. Active class totals from cached roster (automatically excludes LEFT students)
     var classTotals = {};
-    if (shStu && shStu.getLastRow() >= 2) {
-      var sRows = shStu.getRange(2, 1, shStu.getLastRow() - 1, 9).getValues();
-      for (var i = 0; i < sRows.length; i++) {
-        var iy = String(sRows[i][6] || "").trim();
-        var tk = String(sRows[i][7] || "").trim();
-        if (!iy) continue;
-        var st = String(sRows[i][8] || "").trim().toUpperCase();
-        if (st === "LEFT") continue;
-        var k = iy + "|" + tk;
-        classTotals[k] = (classTotals[k] || 0) + 1;
-      }
+    var roster = getRosterCached_("", "", false).data || [];
+    for (var i = 0; i < roster.length; i++) {
+      var st = roster[i];
+      var iy = String(st.iyatta || "").trim();
+      var tk = String(st.tukdi || "").trim();
+      if (!iy) continue;
+      var k = iy + "|" + tk;
+      classTotals[k] = (classTotals[k] || 0) + 1;
     }
+
+    // 2. Teacher map using exact USER_HEADERS: [Username, Password, Role, Label, AssignedClass("8th|अ"), Mobile No.]
     var teacherMap = {};
     var shU = ss.getSheetByName("Users");
     if (shU && shU.getLastRow() >= 2) {
-      var uRows = shU.getRange(2, 1, shU.getLastRow() - 1, Math.min(shU.getLastColumn(), 10)).getValues();
+      var ucols = Math.min(6, shU.getMaxColumns());
+      var uRows = shU.getRange(2, 1, shU.getLastRow() - 1, ucols).getValues();
       for (var u = 0; u < uRows.length; u++) {
         if (normRole_(uRows[u][2]) !== "teacher") continue;
-        var uk = String(uRows[u][4] || "").trim() + "|" + String(uRows[u][5] || "").trim();
+        var assigned = String(uRows[u][4] || "").split("|");
+        if (!assigned[0] || !assigned[0].trim()) continue;
+        var uk = assigned[0].trim() + "|" + String(assigned[1] || "").trim();
         teacherMap[uk] = {
           name: String(uRows[u][3] || uRows[u][0] || "").trim(),
-          mobile: String(uRows[u][6] || "").replace(/\D/g, "")
+          mobile: ucols >= 6 ? phoneDigits_(uRows[u][5]) : ""
         };
       }
     }
+
+    // 3. Marked classes from AttMarks (includes 0-absent saves) + actual absent counts from readAttendanceDateRows_
     var markedMap = {};
-    var shA = ss.getSheetByName("Attendance");
-    if (shA && shA.getLastRow() >= 2) {
-      var aLast = shA.getLastRow();
-      var aTake = Math.min(aLast - 1, 1500);
-      var aRows = shA.getRange(aLast - aTake + 1, 1, aTake, Math.min(shA.getLastColumn(), 9)).getValues();
-      for (var j = 0; j < aRows.length; j++) {
-        var ad = dsParseDay_(aRows[j][0]) || String(aRows[j][0] || "").trim();
-        if (ad !== date) continue;
-        var ak = String(aRows[j][1] || "").trim() + "|" + String(aRows[j][2] || "").trim();
-        var absCnt = 0;
-        var raw = String(aRows[j][3] || "");
-        try { var arr = JSON.parse(raw); if (Array.isArray(arr)) absCnt = arr.length; } catch (e) {}
-        if (aRows[j][4] !== undefined && String(aRows[j][4]).trim() !== "" && !isNaN(parseInt(aRows[j][4], 10))) {
-          absCnt = parseInt(aRows[j][4], 10);
-        }
-        markedMap[ak] = {
-          absent: absCnt,
-          markedBy: String(aRows[j][5] || "").trim(),
-          savedAt: String(aRows[j][6] || "").trim().slice(-8)
+    var marks = attMarksRowsForDate_(date);
+    if (marks && marks.length) {
+      for (var m = 0; m < marks.length; m++) {
+        var mr = marks[m];
+        var mkKey = String(mr[1] || "").trim() + "|" + String(mr[2] || "").trim();
+        markedMap[mkKey] = {
+          absent: 0,
+          markedBy: String(mr[6] || "").trim(),
+          savedAt: String(mr[7] || "").split(",").pop().trim()
         };
       }
     }
-    var items = Object.keys(classTotals).sort().map(function(k) {
+    var absCountByClass = {};
+    var attRows = readAttendanceDateRows_(date) || [];
+    for (var j = 0; j < attRows.length; j++) {
+      var ar = attRows[j];
+      if (fmt(ar[1]) !== date) continue;
+      var ak = String(ar[2] || "").trim() + "|" + String(ar[3] || "").trim();
+      absCountByClass[ak] = (absCountByClass[ak] || 0) + 1;
+      if (!markedMap[ak]) {
+        markedMap[ak] = { absent: 0, markedBy: String(ar[8] || "").trim(), savedAt: "" };
+      }
+    }
+    Object.keys(absCountByClass).forEach(function(ak) {
+      if (markedMap[ak]) markedMap[ak].absent = absCountByClass[ak];
+    });
+
+    var allKeys = Object.keys(classTotals).sort(function(a, b) {
+      var ap = a.split("|"), bp = b.split("|");
+      return classSortKey_(ap[0]) - classSortKey_(bp[0]) || (ap[1] < bp[1] ? -1 : (ap[1] > bp[1] ? 1 : 0));
+    });
+    var items = allKeys.map(function(k) {
       var cp = k.split("|");
       var tot = classTotals[k] || 0;
       var mk = markedMap[k] || null;
       var tm = teacherMap[k] || { name: "", mobile: "" };
+      var absCnt = mk ? mk.absent : 0;
       return {
         iyatta: cp[0],
         tukdi: cp[1] || "",
         total: tot,
         marked: !!mk,
-        absent: mk ? mk.absent : 0,
-        present: mk ? Math.max(0, tot - mk.absent) : 0,
+        absent: absCnt,
+        present: mk ? Math.max(0, tot - absCnt) : 0,
         markedBy: mk ? mk.markedBy : "",
         savedAt: mk ? mk.savedAt : "",
         teacherName: tm.name,
@@ -15195,41 +15221,49 @@ function doGetLiveAttTicker(p, cb) {
   }
 }
 
-// ===== V30.00: Staff Leave & Salary Quick Dashboard =====
+// ===== V30.03: Staff Leave & Salary Quick Dashboard (StaffLeave + SALARY_SHEET_ID) =====
 function doGetStaffQuickDash(p, cb) {
   try {
-    var user = String(p.requesterUser || p.username || "").trim().toLowerCase();
-    if (!user) return wrap(cb, {status:"error", message:"वापरकर्ता आवश्यक."});
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var role = normRole_(p.requesterRole);
+    if (p._authed && VALID_ROLES.indexOf(role) === -1) {
+      return wrap(cb, {status:"error", code:"forbidden", message:"अवैध भूमिका."});
+    }
+    var selfId = resolveLeaveSelfIdentity_(p);
+    var selfSidU = salStr_(selfId.shalarthId).toUpperCase();
+    var selfMob10 = last10Digits_(selfId.mobile);
+
     var approved = 0, pending = 0, rejected = 0, totalDays = 0, lastDecision = "";
-    var shL = ss.getSheetByName("Staff_Leaves");
+    var shL = getStaffLeaveSheet_(false);
     if (shL && shL.getLastRow() >= 2) {
-      var lRows = shL.getRange(2, 1, shL.getLastRow() - 1, Math.min(shL.getLastColumn(), 12)).getValues();
+      var lRows = shL.getRange(2, 1, shL.getLastRow() - 1, STAFF_LEAVE_HEADERS.length).getValues();
       for (var i = lRows.length - 1; i >= 0; i--) {
-        var r = lRows[i];
-        if (String(r[1] || "").trim().toLowerCase() !== user && String(r[0] || "").trim().toLowerCase() !== user) continue;
-        var st = String(r[7] || r[8] || "Pending").trim();
-        var stL = st.toLowerCase();
-        var days = parseFloat(r[5] || r[4] || "1") || 1;
-        if (/approved|मंजूर/.test(stL)) { approved++; totalDays += days; }
+        if (!salStr_(lRows[i][0])) continue;
+        var rec = leaveRowToObj_(lRows[i], i + 2);
+        var rSidU = salStr_(rec.shalarthId).toUpperCase();
+        var rMob10 = last10Digits_(rec.mobile);
+        var matchSid = selfSidU && rSidU === selfSidU;
+        var matchMob = selfMob10 && rMob10 && rMob10 === selfMob10;
+        if (!matchSid && !matchMob) continue;
+        var stL = salStr_(rec.status).toLowerCase();
+        if (/approved|मंजूर/.test(stL)) { approved++; totalDays += (rec.days || 0); }
         else if (/reject|नाकार/.test(stL)) { rejected++; }
         else { pending++; }
-        if (!lastDecision) lastDecision = st + (r[3] ? (" (" + String(r[3]).slice(0, 10) + ")") : "");
-      }
-    }
-    var lastSalaryLabel = "";
-    var shSal = ss.getSheetByName("Salary_Records") || ss.getSheetByName("Salary");
-    if (shSal && shSal.getLastRow() >= 2) {
-      var sRows = shSal.getRange(2, 1, shSal.getLastRow() - 1, Math.min(shSal.getLastColumn(), 8)).getValues();
-      for (var j = sRows.length - 1; j >= 0; j--) {
-        var sr = sRows[j];
-        var rowTxt = sr.slice(0, 3).join(" ").toLowerCase();
-        if (rowTxt.indexOf(user) !== -1) {
-          lastSalaryLabel = [sr[1], sr[2]].filter(Boolean).join(" ").trim() || "उपलब्ध";
-          break;
+        if (!lastDecision) {
+          var stLabel = /approved|मंजूर/.test(stL) ? "मंजूर" : (/reject|नाकार/.test(stL) ? "नाकारले" : "प्रलंबित");
+          lastDecision = stLabel + (rec.fromDate ? (" (" + rec.fromDate + ")") : "");
         }
       }
     }
+
+    var lastSalaryLabel = "";
+    try {
+      var salSs = SpreadsheetApp.openById(SALARY_SHEET_ID);
+      var months = readSalaryMonths_(salSs);
+      if (months && months.length) {
+        lastSalaryLabel = months[0].label || months[0].tabName || "";
+      }
+    } catch (eSal) {}
+
     return wrap(cb, {
       status: "ok",
       approvedCount: approved,
@@ -15241,5 +15275,327 @@ function doGetStaffQuickDash(p, cb) {
     });
   } catch (err) {
     return wrap(cb, {status:"error", message: err.toString()});
+  }
+}
+
+// ===== V30.05: Maintenance — Register Number Change Request & Approval (Certificate User -> Master / Super) =====
+var REGNO_REQ_SHEET = "RegNo_Change_Requests";
+var REGNO_REQ_HEADERS = [
+  "RequestId", "RequestedAt", "RequestedBy", "RequestedByName",
+  "OldRegNo", "NewRegNo", "StudentId", "FullName", "FullNameEng",
+  "Iyatta", "Tukdi", "MotherName", "DOB", "Gender", "Aadhar", "PEN", "Contact",
+  "Reason", "Status", "ReviewedBy", "ReviewedAt", "ReviewRemark", "CascadeSummary"
+];
+
+function getRegNoReqSheet_(createIfMissing) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(REGNO_REQ_SHEET);
+  if (!sh && createIfMissing) {
+    sh = getOrCreateSheet(REGNO_REQ_SHEET, REGNO_REQ_HEADERS);
+  }
+  return sh;
+}
+
+function regNoReqRowToObj_(r, rowNum) {
+  return {
+    rowIndex: rowNum || 0,
+    requestId: String(r[0] || "").trim(),
+    requestedAt: String(r[1] || "").trim(),
+    requestedBy: String(r[2] || "").trim(),
+    requestedByName: String(r[3] || "").trim(),
+    oldRegNo: String(r[4] || "").trim(),
+    newRegNo: String(r[5] || "").trim(),
+    studentId: String(r[6] || "").trim(),
+    fullName: String(r[7] || "").trim(),
+    fullNameEng: String(r[8] || "").trim(),
+    iyatta: String(r[9] || "").trim(),
+    tukdi: String(r[10] || "").trim(),
+    motherName: String(r[11] || "").trim(),
+    dob: String(r[12] || "").trim(),
+    gender: String(r[13] || "").trim(),
+    aadhar: String(r[14] || "").trim(),
+    pen: String(r[15] || "").trim(),
+    contact: String(r[16] || "").trim(),
+    reason: String(r[17] || "").trim(),
+    status: String(r[18] || "PENDING").trim().toUpperCase(),
+    reviewedBy: String(r[19] || "").trim(),
+    reviewedAt: String(r[20] || "").trim(),
+    reviewRemark: String(r[21] || "").trim(),
+    cascadeSummary: String(r[22] || "").trim()
+  };
+}
+
+function findRegNoRowCi_(sh, col1Based, target) {
+  if (!sh || sh.getLastRow() < 2) return 0;
+  var t = String(target || "").trim().toLowerCase();
+  if (!t) return 0;
+  var vals = sh.getRange(2, col1Based, sh.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim().toLowerCase() === t) return i + 2;
+  }
+  return 0;
+}
+
+function doGetRegNoChangeRequests(p, cb) {
+  try {
+    var role = normRole_(p.requesterRole);
+    if (role !== "cert" && role !== "master" && role !== "super") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"ही सुविधा फक्त Certificate User, Master आणि Super Master यांच्यासाठी आहे."});
+    }
+    var sh = getRegNoReqSheet_(false);
+    var items = [];
+    if (sh && sh.getLastRow() >= 2) {
+      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, REGNO_REQ_HEADERS.length).getValues();
+      for (var i = rows.length - 1; i >= 0; i--) {
+        if (!String(rows[i][0] || "").trim()) continue;
+        items.push(regNoReqRowToObj_(rows[i], i + 2));
+      }
+    }
+    var pendingCount = items.filter(function(x) { return x.status === "PENDING"; }).length;
+    return wrap(cb, {status:"ok", items: items, pendingCount: pendingCount});
+  } catch (err) {
+    return wrap(cb, {status:"error", message: err.toString()});
+  }
+}
+
+function doRequestRegNoChange(d) {
+  var role = normRole_(d.requesterRole);
+  if (role !== "cert") {
+    return {status:"error", code:"forbidden", message:"रजिस्टर क्रमांक बदलाची विनंती फक्त Certificate User (लिपिक) टाकू शकतो."};
+  }
+  var oldReg = String(d.oldRegNo || "").trim();
+  var confirmReg = String(d.confirmRegNo || "").trim();
+  var newReg = String(d.newRegNo || "").trim();
+  var reason = String(d.reason || "").trim();
+
+  if (!oldReg) return {status:"error", message:"कृपया सध्याचा रजिस्टर क्रमांक नोंदवा."};
+  if (!confirmReg) return {status:"error", message:"पुष्टीसाठी सध्याचा रजिस्टर क्रमांक पुन्हा नोंदवा."};
+  if (oldReg.toLowerCase() !== confirmReg.toLowerCase()) {
+    return {status:"error", message:"दोन्ही वेळा नोंदवलेला सध्याचा रजिस्टर क्रमांक जुळत नाही."};
+  }
+  if (!newReg) return {status:"error", message:"कृपया नवीन रजिस्टर क्रमांक नोंदवा."};
+  if (newReg.toLowerCase() === oldReg.toLowerCase()) {
+    return {status:"error", message:"नवीन रजिस्टर क्रमांक हा सध्याच्या क्रमांकापेक्षा वेगळा असावा."};
+  }
+
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 20000); locked = true;
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var shStu = ss.getSheetByName("Students");
+    if (!shStu || shStu.getLastRow() < 2) {
+      return {status:"error", message:"Students sheet सापडली नाही."};
+    }
+    var oldRowNum = findRegNoRowCi_(shStu, 3, oldReg);
+    if (!oldRowNum) {
+      return {status:"error", message:"रजिस्टर क्रमांक '" + oldReg + "' चा विद्यार्थी सापडला नाही."};
+    }
+    var dupRowNum = findRegNoRowCi_(shStu, 3, newReg);
+    if (dupRowNum) {
+      return {status:"error", message:"नवीन रजिस्टर क्रमांक '" + newReg + "' आधीच दुसऱ्या विद्यार्थ्याकडे आहे."};
+    }
+
+    var shReq = getRegNoReqSheet_(true);
+    if (shReq.getLastRow() >= 2) {
+      var existRows = shReq.getRange(2, 1, shReq.getLastRow() - 1, REGNO_REQ_HEADERS.length).getValues();
+      for (var i = 0; i < existRows.length; i++) {
+        if (String(existRows[i][18] || "").trim().toUpperCase() === "PENDING" &&
+            String(existRows[i][4] || "").trim().toLowerCase() === oldReg.toLowerCase()) {
+          return {status:"error", message:"रजिस्टर क्र. '" + oldReg + "' साठी एक विनंती आधीच प्रलंबित (PENDING) आहे."};
+        }
+      }
+    }
+
+    var maxCol = Math.min(Math.max(shStu.getLastColumn(), 28), 32);
+    var sr = shStu.getRange(oldRowNum, 1, 1, maxCol).getValues()[0];
+    var reqId = "RNC-" + Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyyMMddHHmmss") + "-" + Math.floor(Math.random() * 900 + 100);
+    var reqUser = String(d.requesterUser || "cert").trim();
+    var reqName = resolveUserDisplayName_(reqUser);
+    var ts = istTimestamp_();
+    var dobFmt = dsParseDay_(sr[16]) || fmt(sr[16]) || String(sr[16] || "").trim();
+    var newRow = [
+      reqId, ts, reqUser, reqName,
+      String(sr[2] || oldReg).trim(), newReg,
+      String(sr[3] || "").trim(),
+      String(sr[10] || "").trim(),
+      sr.length > 31 ? String(sr[31] || "").trim() : "",
+      String(sr[6] || "").trim(),
+      String(sr[7] || "").trim(),
+      String(sr[11] || "").trim(),
+      dobFmt,
+      String(sr[12] || "").trim(),
+      String(sr[5] || "").trim(),
+      String(sr[8] || "").trim(),
+      String(sr[24] || sr[27] || "").trim(),
+      reason, "PENDING", "", "", "", ""
+    ];
+    shReq.appendRow(newRow);
+    return {
+      rowIndex: shReq.getLastRow(),
+      mode: "requested",
+      ref: reqId,
+      message: "रजिस्टर क्र. बदल विनंती (" + oldReg + " → " + newReg + ") Master / Super Master मंजुरीसाठी पाठवली आहे.",
+      extra: { request: regNoReqRowToObj_(newRow, shReq.getLastRow()) }
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+}
+
+function cascadeRegNoUpdate_(ss, oldReg, newReg) {
+  var oldL = String(oldReg || "").trim().toLowerCase();
+  var headerRegex = /^(reg\s*no\.?|regno|register\s*no\.?|stxt1|रजि\.?\s*क्र\.?|रजिस्टर\s*क्र\.?)$/i;
+  var fixedTargets = {
+    "Attendance": 1, "Fees": 1, "FeePayments": 1, "EarlyLeave": 1,
+    "Scholarship": 1, "Diary": 1, "LC": 1, "Bonafide": 1,
+    "Attendance_Cert": 1, "LC_Requests": 1, "Student_Status": 1,
+    "Absence_Followups": 1, "Transport": 1
+  };
+  var sheets = ss.getSheets();
+  var summary = [];
+  for (var s = 0; s < sheets.length; s++) {
+    var sh = sheets[s];
+    var nm = sh.getName();
+    var isTarget = !!fixedTargets[nm] || nm.indexOf("Att_") === 0 || nm.indexOf("Fees_") === 0 || nm.indexOf("EL_") === 0;
+    if (!isTarget || sh.getLastRow() < 2 || sh.getLastColumn() < 1) continue;
+    var lastCol = sh.getLastColumn();
+    var hdrs = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+    var regCols = [];
+    for (var c = 0; c < hdrs.length; c++) {
+      var h = String(hdrs[c] || "").trim();
+      if (headerRegex.test(h)) regCols.push(c + 1);
+    }
+    var sheetChanged = 0;
+    for (var rc = 0; rc < regCols.length; rc++) {
+      var colIdx = regCols[rc];
+      var rng = sh.getRange(2, colIdx, sh.getLastRow() - 1, 1);
+      var vals = rng.getValues();
+      var dirty = false;
+      for (var r = 0; r < vals.length; r++) {
+        if (String(vals[r][0] || "").trim().toLowerCase() === oldL) {
+          vals[r][0] = newReg;
+          dirty = true;
+          sheetChanged++;
+        }
+      }
+      if (dirty) rng.setValues(vals);
+    }
+    if (nm === "LC_Requests" && lastCol >= 1) {
+      var pjCol = -1;
+      for (var pc = 0; pc < hdrs.length; pc++) {
+        if (/payloadjson/i.test(String(hdrs[pc] || "").trim())) { pjCol = pc + 1; break; }
+      }
+      if (pjCol > 0) {
+        var pjRng = sh.getRange(2, pjCol, sh.getLastRow() - 1, 1);
+        var pjVals = pjRng.getValues();
+        var pjDirty = false;
+        for (var pr = 0; pr < pjVals.length; pr++) {
+          var raw = String(pjVals[pr][0] || "");
+          if (!raw) continue;
+          try {
+            var obj = JSON.parse(raw);
+            var mod = false;
+            if (obj.stxt1 && String(obj.stxt1).trim().toLowerCase() === oldL) { obj.stxt1 = newReg; mod = true; }
+            if (obj.regNo && String(obj.regNo).trim().toLowerCase() === oldL) { obj.regNo = newReg; mod = true; }
+            if (mod) { pjVals[pr][0] = JSON.stringify(obj); pjDirty = true; }
+          } catch (ePj) {}
+        }
+        if (pjDirty) pjRng.setValues(pjVals);
+      }
+    }
+    if (sheetChanged > 0) summary.push(nm + ":" + sheetChanged);
+  }
+  return summary.join(", ");
+}
+
+function doReviewRegNoChange(d) {
+  var role = normRole_(d.requesterRole);
+  if (role !== "master" && role !== "super") {
+    return {status:"error", code:"forbidden", message:"रजिस्टर क्रमांक बदलास मान्यता (Approve/Reject) फक्त Master किंवा Super Master देऊ शकतो."};
+  }
+  var reqId = String(d.requestId || "").trim();
+  var decision = String(d.decision || "").trim().toUpperCase();
+  var remark = String(d.remark || "").trim();
+  if (decision === "APPROVE") decision = "APPROVED";
+  if (decision === "REJECT") decision = "REJECTED";
+  if (!reqId || (decision !== "APPROVED" && decision !== "REJECTED")) {
+    return {status:"error", message:"वैध RequestId व निर्णय (APPROVED / REJECTED) आवश्यक आहे."};
+  }
+
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 25000); locked = true;
+    var shReq = getRegNoReqSheet_(false);
+    if (!shReq || shReq.getLastRow() < 2) {
+      return {status:"error", message:"रजिस्टर क्रमांक बदल विनंती सापडली नाही."};
+    }
+    var reqRowNum = findRowByKey(shReq, 1, reqId);
+    if (!reqRowNum) return {status:"error", message:"विनंती सापडली नाही (" + reqId + ")."};
+    var row = shReq.getRange(reqRowNum, 1, 1, REGNO_REQ_HEADERS.length).getValues()[0];
+    var curStatus = String(row[18] || "").trim().toUpperCase();
+    if (curStatus !== "PENDING") {
+      return {status:"error", message:"ही विनंती आधीच प्रक्रिया झालेली आहे (" + curStatus + ")."};
+    }
+
+    var revUser = String(d.requesterUser || role).trim();
+    var revName = resolveUserDisplayName_(revUser);
+    var revTs = istTimestamp_();
+    var oldReg = String(row[4] || "").trim();
+    var newReg = String(row[5] || "").trim();
+
+    if (decision === "REJECTED") {
+      shReq.getRange(reqRowNum, 19, 1, 5).setValues([["REJECTED", revName, revTs, remark, ""]]);
+      row[18] = "REJECTED"; row[19] = revName; row[20] = revTs; row[21] = remark; row[22] = "";
+      return {
+        rowIndex: reqRowNum,
+        mode: "rejected",
+        ref: reqId,
+        message: "विनंती (" + oldReg + " → " + newReg + ") नाकारण्यात आली.",
+        extra: { request: regNoReqRowToObj_(row, reqRowNum) }
+      };
+    }
+
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var shStu = ss.getSheetByName("Students");
+    if (!shStu || shStu.getLastRow() < 2) {
+      return {status:"error", message:"Students sheet सापडली नाही."};
+    }
+    var oldStuRow = findRegNoRowCi_(shStu, 3, oldReg);
+    if (!oldStuRow) {
+      return {status:"error", message:"जुना रजिस्टर क्र. '" + oldReg + "' Students sheet मध्ये सापडला नाही."};
+    }
+    var dupStuRow = findRegNoRowCi_(shStu, 3, newReg);
+    if (dupStuRow) {
+      return {status:"error", message:"नवीन रजिस्टर क्र. '" + newReg + "' आधीच वापरलेला आहे."};
+    }
+
+    shStu.getRange(oldStuRow, 3).setValue(newReg);
+    var cascadeSummary = "";
+    try { cascadeSummary = cascadeRegNoUpdate_(ss, oldReg, newReg); } catch (eCas) { cascadeSummary = "cascadeErr:" + eCas.message; }
+    try { recordStudentDelta_([oldReg, newReg]); } catch (eDlt) {}
+    try { markStudentsBulkChange_(); } catch (eBlk) {}
+    try { invalidateRosterCache_(); } catch (eRc) {}
+    try { invalidateDashCache_(); } catch (eDc) {}
+    try {
+      auditApply_(d, "changeRegNo", [{reg: newReg, field: "Reg No", old: oldReg, nw: newReg}]);
+    } catch (eAud) {}
+
+    shReq.getRange(reqRowNum, 19, 1, 5).setValues([["APPROVED", revName, revTs, remark, cascadeSummary]]);
+    row[18] = "APPROVED"; row[19] = revName; row[20] = revTs; row[21] = remark; row[22] = cascadeSummary;
+
+    return {
+      rowIndex: reqRowNum,
+      mode: "approved",
+      ref: reqId,
+      message: "मंजूर! रजिस्टर क्र. " + oldReg + " → " + newReg + " बदलला गेला" + (cascadeSummary ? " (" + cascadeSummary + ")" : ".") ,
+      auditChanges: [{reg: newReg, field: "Reg No", old: oldReg, nw: newReg}],
+      extra: { request: regNoReqRowToObj_(row, reqRowNum), cascadeSummary: cascadeSummary }
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) lock.releaseLock();
   }
 }

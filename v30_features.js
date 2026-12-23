@@ -1,5 +1,5 @@
 /* =====================================================================
- * SGS School Management System — V30.00 Modular Feature Suite (All 18)
+ * SGS School Management System — V30.05 Modular Feature Suite (All 18 + Reg No Change Approval: Cert -> Master/Super)
  * Compatible with existing script.js & Code.gs (zero breaking changes).
  * ===================================================================== */
 (function () {
@@ -68,13 +68,13 @@
     } catch (e) {}
   }
 
-  // ===== #16 Senior Teacher Comfort Mode (लहान / मध्यम / मोठे) =====
+  // ===== #16 Senior Teacher Comfort Mode (लहान / मध्यम / मोठे — Maintenance Card) =====
   window.v30SetFontMode = function (mode) {
     var m = (mode === 'sm' || mode === 'lg') ? mode : 'md';
     document.body.classList.remove('v30-font-sm', 'v30-font-md', 'v30-font-lg');
     document.body.classList.add('v30-font-' + m);
     try { localStorage.setItem(V30_FONT_KEY, m); } catch (e) {}
-    document.querySelectorAll('#v30_quickBar .v30-pill[data-fm]').forEach(function (b) {
+    document.querySelectorAll('.v30-pill[data-fm]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-fm') === m);
     });
   };
@@ -83,6 +83,24 @@
     var saved = 'md';
     try { saved = localStorage.getItem(V30_FONT_KEY) || 'md'; } catch (e) {}
     window.v30SetFontMode(saved);
+  }
+
+  function v30MountMaintFontCard_() {
+    var pg = document.getElementById('pg-maintenance');
+    if (!pg || document.getElementById('v30_maintFontCard')) return;
+    var c = document.createElement('div');
+    c.id = 'v30_maintFontCard';
+    c.className = 'v30-card';
+    c.innerHTML =
+      '<div class="v30-card-title"><span>🔠 अक्षर आकार व बटण सोय मोड</span></div>' +
+      '<div class="v30-font-pills">' +
+        '<span style="font-size:12.5px;opacity:.9;margin-right:4px">अक्षर:</span>' +
+        '<button type="button" class="v30-pill" data-fm="sm" onclick="v30SetFontMode(\'sm\')">लहान</button>' +
+        '<button type="button" class="v30-pill" data-fm="md" onclick="v30SetFontMode(\'md\')">मध्यम</button>' +
+        '<button type="button" class="v30-pill" data-fm="lg" onclick="v30SetFontMode(\'lg\')">मोठे</button>' +
+      '</div>';
+    pg.insertBefore(c, pg.firstChild);
+    v30InitFontMode_();
   }
 
   // ===== #18 Favorite Pinned Shortcuts per User =====
@@ -105,40 +123,36 @@
     var bar = document.getElementById('v30_favBar');
     if (!bar) return;
     var favs = v30GetFavs_();
-    var activePg = (typeof cerrPage === 'function') ? cerrPage() : '';
     var html = favs.map(function (pg) {
       var m = V30_PAGE_META[pg] || { ic: '📌', lbl: pg };
       return '<button type="button" class="v30-fav-chip" onclick="if(typeof showPage===\'function\')showPage(\'' + pg + '\')">' + m.ic + ' ' + esc_(m.lbl) + '</button>';
     }).join('');
-    if (activePg && V30_PAGE_META[activePg]) {
-      var pinned = favs.indexOf(activePg) !== -1;
-      html += '<button type="button" class="v30-fav-pin" onclick="v30ToggleFavPage(\'' + activePg + '\')">'
-        + (pinned ? '★ पिन केले (काढा)' : '☆ हे पान पिन करा') + '</button>';
-    }
+    // V30.02: Pin button hidden on all pages
     bar.innerHTML = html;
+    bar.style.display = html ? '' : 'none';
   }
 
-  // ===== Top Quick Bar (#15 Ctrl+K + #16 Font Scale + #18 Favorites) =====
-  function v30MountQuickBar_() {
-    if (document.getElementById('v30_quickBar') || !window.currentUser) return;
-    var host = document.querySelector('.main') || document.querySelector('.content') || document.body;
-    if (!host) return;
-    var wrap = document.createElement('div');
-    wrap.id = 'v30_quickBarWrap';
-    wrap.innerHTML =
-      '<div id="v30_quickBar">' +
-        '<button type="button" class="btn btn-blue btn-sm" onclick="if(typeof openQuickCommandModal_===\'function\')openQuickCommandModal_()">🔍 जलद शोधा (Ctrl+K)</button>' +
-        '<div class="v30-font-pills">' +
-          '<span style="font-size:11.5px;opacity:.85">अक्षर:</span>' +
-          '<button type="button" class="v30-pill" data-fm="sm" onclick="v30SetFontMode(\'sm\')">लहान</button>' +
-          '<button type="button" class="v30-pill" data-fm="md" onclick="v30SetFontMode(\'md\')">मध्यम</button>' +
-          '<button type="button" class="v30-pill" data-fm="lg" onclick="v30SetFontMode(\'lg\')">मोठे</button>' +
-        '</div>' +
-      '</div>' +
-      '<div id="v30_favBar"></div>';
-    host.insertBefore(wrap, host.firstChild);
-    v30InitFontMode_();
+  // ===== Top Quick Bar (V30.02: Quick Search button hidden on all pages; Ctrl+K shortcut still works) =====
+  window.v30SyncPageVisibility_ = function () {
+    var qbar = document.getElementById('v30_quickBar');
+    if (qbar) qbar.remove();
     v30RenderFavBar_();
+  };
+
+  function v30MountQuickBar_() {
+    if (!window.currentUser) return;
+    var oldQ = document.getElementById('v30_quickBar');
+    if (oldQ) oldQ.remove();
+    if (!document.getElementById('v30_favBar')) {
+      var host = document.querySelector('.main') || document.querySelector('.content') || document.body;
+      if (!host) return;
+      var wrap = document.createElement('div');
+      wrap.id = 'v30_quickBarWrap';
+      wrap.innerHTML = '<div id="v30_favBar"></div>';
+      host.insertBefore(wrap, host.firstChild);
+    }
+    v30InitFontMode_();
+    window.v30SyncPageVisibility_();
   }
 
   // ===== #12 Slow Network Progress & Retry Bar =====
@@ -509,13 +523,20 @@
   function v30MountChangeLogCard_() {
     var rl = currentRole_();
     if (rl !== 'deo' && rl !== 'master' && rl !== 'super') return;
-    var pg = (rl === 'deo') ? document.getElementById('pg-student') : document.getElementById('pg-dashboard');
-    if (!pg || document.getElementById('v30_changeLogCard')) return;
+    // Moved to Maintenance for Master/Super; kept in Student page for DEO (V30.01)
+    var pg = (rl === 'deo') ? document.getElementById('pg-student') : document.getElementById('pg-maintenance');
+    if (!pg) return;
+    var existing = document.getElementById('v30_changeLogCard');
+    if (existing) {
+      if (existing.parentNode !== pg) pg.appendChild(existing);
+      return;
+    }
     var c = document.createElement('div');
     c.id = 'v30_changeLogCard';
     c.className = 'v30-card';
+    c.style.marginTop = '16px';
     c.innerHTML =
-      '<div class="v30-card-title"><span>📝 दुरुस्ती / बदल इतिहास फिल्टर (V30)</span>' +
+      '<div class="v30-card-title"><span>📝 दुरुस्ती / बदल इतिहास फिल्टर (V30.05)</span>' +
       '<button type="button" class="btn btn-blue btn-sm" onclick="v30LoadChangeLog(\'all\')">🔄 लोड करा</button></div>' +
       '<div class="v30-chip-row">' +
         '<button type="button" class="v30-chip active" data-cat="all" onclick="v30LoadChangeLog(\'all\')">सर्व</button>' +
@@ -627,15 +648,22 @@
     var rl = currentRole_();
     if (rl !== 'super' && rl !== 'master' && rl !== 'cert') return;
     var pg = document.getElementById('pg-dashboard');
-    if (!pg || document.getElementById('v30_liveTickerCard')) return;
+    if (!pg) return;
+    var existing = document.getElementById('v30_liveTickerCard');
+    if (existing) {
+      // Keep Live Att Ticker at bottom of Dashboard (V30.01)
+      if (pg.lastElementChild !== existing) pg.appendChild(existing);
+      return;
+    }
     var c = document.createElement('div');
     c.id = 'v30_liveTickerCard';
     c.className = 'v30-card';
+    c.style.marginTop = '16px';
     c.innerHTML =
       '<div class="v30-card-title"><span>📡 आजची वर्गनिहाय हजेरी पूर्णता स्थिती (Live Ticker)</span>' +
       '<button type="button" class="btn btn-blue btn-sm" onclick="v30LoadLiveAttTicker()">🔄 ताजे करा</button></div>' +
       '<div id="v30_liveTickerBody" style="font-size:12.5px">⏳ लोड होत आहे...</div>';
-    pg.insertBefore(c, pg.children[1] || pg.firstChild);
+    pg.appendChild(c);
     window.v30LoadLiveAttTicker();
   }
 
@@ -652,11 +680,236 @@
     try { localStorage.removeItem('sgs_rp_cache_v1'); } catch (e) {}
   };
 
+  // ===== V30.05: Maintenance — Reg No Change Request (Certificate User) & Approval (Master / Super) =====
+  var _v30RncStudent = null;
+  function v30RncFindStudent_(reg, cb) {
+    var q = String(reg || '').trim();
+    if (!q) { cb(null); return; }
+    var ql = q.toLowerCase();
+    var arr = (typeof studentCache !== 'undefined' && studentCache && Array.isArray(studentCache.data))
+      ? studentCache.data
+      : ((window.studentCache && Array.isArray(window.studentCache.data)) ? window.studentCache.data : []);
+    for (var i = 0; i < arr.length; i++) {
+      var s = arr[i];
+      if (String(s.regNo || s.stxt1 || '').trim().toLowerCase() === ql) { cb(s); return; }
+    }
+    if (typeof fetchRequest === 'function') {
+      fetchRequest({ action: 'search', q: q }, function (r) {
+        var list = (r && r.status === 'ok' && Array.isArray(r.data)) ? r.data : [];
+        for (var j = 0; j < list.length; j++) {
+          if (String(list[j].regNo || list[j].stxt1 || '').trim().toLowerCase() === ql) { cb(list[j]); return; }
+        }
+        cb(null);
+      });
+      return;
+    }
+    cb(null);
+  }
+  window.v30RncLookupStudent = function () {
+    var inp = document.getElementById('v30_rncOldReg');
+    var box = document.getElementById('v30_rncStudentBox');
+    var form = document.getElementById('v30_rncConfirmWrap');
+    var msg = document.getElementById('v30_rncMsg');
+    if (!inp || !box) return;
+    if (msg) msg.innerHTML = '';
+    var reg = String(inp.value || '').trim();
+    if (!reg) {
+      box.innerHTML = '<div style="color:#fcd34d;font-size:12px">⚠️ कृपया आधी सध्याचा रजिस्टर क्रमांक टाका.</div>';
+      if (form) form.style.display = 'none';
+      _v30RncStudent = null;
+      return;
+    }
+    box.innerHTML = '<div style="opacity:.8;font-size:12px">⏳ विद्यार्थी माहिती शोधत आहे...</div>';
+    v30RncFindStudent_(reg, function (st) {
+      _v30RncStudent = st;
+      if (!st) {
+        box.innerHTML = '<div style="color:#fca5a5;font-size:12.5px">❌ रजिस्टर क्र. <b>' + esc_(reg) + '</b> चा विद्यार्थी सापडला नाही.</div>';
+        if (form) form.style.display = 'none';
+        return;
+      }
+      var nm = st.fullName || st.firstName || '—';
+      var eng = st.fullNameEng || '—';
+      var cls = (st.iyatta || '') + ' ' + (st.tukdi || '');
+      box.innerHTML =
+        '<div style="background:rgba(15,23,42,.55);border:1px solid rgba(251,191,36,.45);border-radius:10px;padding:10px;font-size:12.5px;line-height:1.6">' +
+          '<div style="color:#fde68a;font-weight:700;margin-bottom:4px">👤 विद्यार्थ्याची संपूर्ण माहिती (तपासा)</div>' +
+          '<div>रजिस्टर क्र.: <b>' + esc_(st.regNo || st.stxt1 || reg) + '</b> &nbsp;|&nbsp; विद्यार्थी ID: <b>' + esc_(st.studentId || '—') + '</b></div>' +
+          '<div>नाव (मराठी): <b>' + esc_(nm) + '</b></div>' +
+          '<div>नाव (इंग्रजी): <b>' + esc_(eng) + '</b></div>' +
+          '<div>वर्ग/तुकडी: <b>' + esc_(cls.trim() || '—') + '</b> &nbsp;|&nbsp; लिंग: <b>' + esc_(st.gender || '—') + '</b></div>' +
+          '<div>आईचे नाव: <b>' + esc_(st.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदिनांक: <b>' + esc_(st.dob || '—') + '</b></div>' +
+          '<div>आधार क्र.: <b>' + esc_(st.aadhar || '—') + '</b> &nbsp;|&nbsp; PEN: <b>' + esc_(st.pen || '—') + '</b></div>' +
+          '<div>संपर्क: <b>' + esc_(st.contact || st.whatsappMobile || '—') + '</b> &nbsp;|&nbsp; स्थिती: <b>' + esc_(st.status || 'ACTIVE') + '</b></div>' +
+        '</div>';
+      if (form) form.style.display = 'block';
+    });
+  };
+  window.v30RncSubmitRequest = function () {
+    var msg = document.getElementById('v30_rncMsg');
+    if (!_v30RncStudent) {
+      if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ आधी "माहिती पहा" दाबून विद्यार्थी तपासा.</span>';
+      return;
+    }
+    var oldReg = String(_v30RncStudent.regNo || _v30RncStudent.stxt1 || '').trim();
+    var confirmReg = String((document.getElementById('v30_rncConfirmReg') || {}).value || '').trim();
+    var newReg = String((document.getElementById('v30_rncNewReg') || {}).value || '').trim();
+    var reason = String((document.getElementById('v30_rncReason') || {}).value || '').trim();
+    if (!confirmReg || confirmReg.toLowerCase() !== oldReg.toLowerCase()) {
+      if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ पुष्टीसाठी सध्याचा रजिस्टर क्रमांक (<b>' + esc_(oldReg) + '</b>) जसाच्या तसा पुन्हा टाका.</span>';
+      return;
+    }
+    if (!newReg) {
+      if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ नवीन रजिस्टर क्रमांक टाका.</span>';
+      return;
+    }
+    if (newReg.toLowerCase() === oldReg.toLowerCase()) {
+      if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ नवीन क्रमांक सध्याच्या क्रमांकापेक्षा वेगळा असावा.</span>';
+      return;
+    }
+    if (msg) msg.innerHTML = '<span style="color:#93c5fd">⏳ विनंती पाठवत आहे...</span>';
+    fetchRequest({
+      action: 'requestRegNoChange',
+      oldRegNo: oldReg,
+      confirmRegNo: confirmReg,
+      newRegNo: newReg,
+      reason: reason
+    }, function (r) {
+      if (r && r.status === 'ok') {
+        if (msg) msg.innerHTML = '<span style="color:#86efac">✅ ' + esc_(r.message || 'विनंती Master / Super Master कडे पाठवली आहे.') + '</span>';
+        ['v30_rncOldReg', 'v30_rncConfirmReg', 'v30_rncNewReg', 'v30_rncReason'].forEach(function (id) {
+          var el = document.getElementById(id); if (el) el.value = '';
+        });
+        _v30RncStudent = null;
+        var form = document.getElementById('v30_rncConfirmWrap'); if (form) form.style.display = 'none';
+        var box = document.getElementById('v30_rncStudentBox'); if (box) box.innerHTML = '';
+        window.v30LoadRegNoChangeRequests();
+      } else {
+        if (msg) msg.innerHTML = '<span style="color:#fca5a5">❌ ' + esc_((r && r.message) || 'विनंती अयशस्वी.') + '</span>';
+      }
+    });
+  };
+  window.v30RncReview = function (reqId, decision) {
+    var rmkEl = document.getElementById('v30_rnc_rmk_' + reqId);
+    var remark = rmkEl ? String(rmkEl.value || '').trim() : '';
+    var label = decision === 'APPROVED' ? 'मंजूर (Approve)' : 'नाकारायची (Reject)';
+    if (!confirm('तुम्हाला ही रजिस्टर क्रमांक बदल विनंती ' + label + ' करायची आहे का?')) return;
+    fetchRequest({
+      action: 'reviewRegNoChange',
+      requestId: reqId,
+      decision: decision,
+      remark: remark
+    }, function (r) {
+      if (r && r.status === 'ok') {
+        alert('✅ ' + (r.message || 'प्रक्रिया पूर्ण!'));
+        if (decision === 'APPROVED' && typeof invalidateLocalStudentCache === 'function') {
+          try { invalidateLocalStudentCache(); } catch (eC) {}
+        }
+        window.v30LoadRegNoChangeRequests();
+      } else {
+        alert('❌ ' + ((r && r.message) || 'प्रक्रिया अयशस्वी.'));
+      }
+    });
+  };
+  window.v30LoadRegNoChangeRequests = function () {
+    var listEl = document.getElementById('v30_rncListBody');
+    if (!listEl || typeof fetchRequest !== 'function') return;
+    var rl = currentRole_();
+    if (rl !== 'cert' && rl !== 'master' && rl !== 'super') return;
+    listEl.innerHTML = '<div style="opacity:.8;font-size:12px">⏳ विनंत्या लोड होत आहेत...</div>';
+    fetchRequest({ action: 'getRegNoChangeRequests' }, function (r) {
+      if (!r || r.status !== 'ok') {
+        listEl.innerHTML = '<div style="color:#fca5a5;font-size:12px">❌ ' + esc_((r && r.message) || 'लोड करताना त्रुटी.') + '</div>';
+        return;
+      }
+      var items = Array.isArray(r.items) ? r.items : [];
+      if (!items.length) {
+        listEl.innerHTML = '<div style="opacity:.75;font-size:12px">सध्या कोणतीही रजिस्टर क्रमांक बदल विनंती नाही.</div>';
+        return;
+      }
+      listEl.innerHTML = items.map(function (it) {
+        var stColor = it.status === 'APPROVED' ? '#86efac' : (it.status === 'REJECTED' ? '#fca5a5' : '#fde68a');
+        var stLbl = it.status === 'APPROVED' ? '✅ मंजूर' : (it.status === 'REJECTED' ? '❌ नाकारले' : '⏳ प्रलंबित');
+        var actionHtml = '';
+        if ((rl === 'master' || rl === 'super') && it.status === 'PENDING') {
+          actionHtml =
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">' +
+              '<input id="v30_rnc_rmk_' + esc_(it.requestId) + '" placeholder="शेरा (पर्यायी)" style="flex:1;min-width:140px;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.7);color:#fff;font-size:12px">' +
+              '<button type="button" class="btn btn-green btn-sm" onclick="v30RncReview(\'' + esc_(it.requestId) + '\',\'APPROVED\')">✅ मंजूर करा</button>' +
+              '<button type="button" class="btn btn-red btn-sm" onclick="v30RncReview(\'' + esc_(it.requestId) + '\',\'REJECTED\')">❌ नाकारा</button>' +
+            '</div>';
+        }
+        return '<div style="padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(15,23,42,.45);margin-bottom:8px;font-size:12.5px">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+            '<span><b>' + esc_(it.oldRegNo) + '</b> → <b style="color:#86efac">' + esc_(it.newRegNo) + '</b> &nbsp;|&nbsp; ' + esc_(it.fullName) + ' (' + esc_(it.iyatta + ' ' + it.tukdi) + ')</span>' +
+            '<span style="color:' + stColor + ';font-weight:700">' + stLbl + '</span>' +
+          '</div>' +
+          '<div style="opacity:.85;font-size:11.5px;margin-top:4px">' +
+            'आई: <b>' + esc_(it.motherName || '—') + '</b> • जन्मदि.: <b>' + esc_(it.dob || '—') + '</b> • ID: <b>' + esc_(it.studentId || '—') + '</b> • आधार: <b>' + esc_(it.aadhar || '—') + '</b> • PEN: <b>' + esc_(it.pen || '—') + '</b>' +
+          '</div>' +
+          (it.reason ? ('<div style="font-size:11.5px;margin-top:3px">कारण: ' + esc_(it.reason) + '</div>') : '') +
+          '<div style="opacity:.7;font-size:11px;margin-top:3px">विनंती: ' + esc_(it.requestedByName || it.requestedBy) + ' (' + esc_(it.requestedAt) + ')' +
+            (it.reviewedBy ? (' | निर्णय: ' + esc_(it.reviewedBy) + ' (' + esc_(it.reviewedAt) + ')' + (it.reviewRemark ? (' — ' + esc_(it.reviewRemark)) : '')) : '') +
+            (it.cascadeSummary ? (' | अपडेट: ' + esc_(it.cascadeSummary)) : '') +
+          '</div>' +
+          actionHtml +
+        '</div>';
+      }).join('');
+    });
+  };
+  function v30MountRegNoChangeCard_() {
+    var rl = currentRole_();
+    if (rl !== 'cert' && rl !== 'master' && rl !== 'super') {
+      var old = document.getElementById('v30_regNoChangeCard');
+      if (old) old.remove();
+      return;
+    }
+    var pg = document.getElementById('pg-maintenance');
+    if (!pg || document.getElementById('v30_regNoChangeCard')) return;
+    var c = document.createElement('div');
+    c.id = 'v30_regNoChangeCard';
+    c.className = 'v30-card';
+    c.style.marginTop = '14px';
+    var formHtml = '';
+    if (rl === 'cert') {
+      formHtml =
+        '<div style="margin-bottom:12px;padding:10px;border-radius:10px;background:rgba(30,58,138,.28);border:1px solid rgba(147,197,253,.35)">' +
+          '<div style="font-weight:700;font-size:13px;margin-bottom:6px">१) सध्याचा रजिस्टर क्रमांक टाकून विद्यार्थ्याची माहिती पहा (फक्त Certificate User)</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+            '<input id="v30_rncOldReg" placeholder="सध्याचा रजिस्टर क्र. (उदा. 1025)" style="flex:1;min-width:180px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(15,23,42,.75);color:#fff">' +
+            '<button type="button" class="btn btn-blue btn-sm" onclick="v30RncLookupStudent()">🔍 माहिती पहा</button>' +
+          '</div>' +
+          '<div id="v30_rncStudentBox" style="margin-top:8px"></div>' +
+          '<div id="v30_rncConfirmWrap" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.25)">' +
+            '<div style="font-weight:700;font-size:12.5px;color:#fde68a;margin-bottom:6px">२) पुष्टीसाठी सध्याचा रजिस्टर क्रमांक पुन्हा नोंदवा व नवीन क्रमांक टाका</div>' +
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:8px">' +
+              '<input id="v30_rncConfirmReg" placeholder="सध्याचा रजि. क्र. पुन्हा टाका" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(251,191,36,.5);background:rgba(15,23,42,.75);color:#fff">' +
+              '<input id="v30_rncNewReg" placeholder="नवीन रजिस्टर क्रमांक" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(134,239,172,.5);background:rgba(15,23,42,.75);color:#fff">' +
+            '</div>' +
+            '<input id="v30_rncReason" placeholder="बदलाचे कारण (पर्यायी)" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.75);color:#fff;margin-bottom:8px">' +
+            '<button type="button" class="btn btn-gold btn-sm" onclick="v30RncSubmitRequest()">📤 Master / Super Master ला मंजुरीसाठी विनंती पाठवा</button>' +
+          '</div>' +
+          '<div id="v30_rncMsg" style="margin-top:8px;font-size:12.5px"></div>' +
+        '</div>';
+    } else {
+      formHtml = '<div style="font-size:12.5px;color:#fde68a;margin-bottom:10px">ℹ️ रजिस्टर क्रमांक बदलाची विनंती फक्त <b>Certificate User (लिपिक)</b> टाकू शकतो. येथे <b>Master</b> किंवा <b>Super Master</b> तिला मंजूर (Approve) किंवा नाकारू (Reject) शकतात.</div>';
+    }
+    c.innerHTML =
+      '<div class="v30-card-title"><span>🔢 रजिस्टर क्रमांक बदल विनंती व मंजुरी (Certificate → Master / Super)</span>' +
+        '<button type="button" class="btn btn-blue btn-sm" onclick="v30LoadRegNoChangeRequests()">🔄 ताजे करा</button>' +
+      '</div>' +
+      formHtml +
+      '<div style="font-weight:700;font-size:12.5px;margin-bottom:6px">📋 विनंती यादी</div>' +
+      '<div id="v30_rncListBody" style="max-height:360px;overflow-y:auto">लोड करण्यासाठी "ताजे करा" दाबा.</div>';
+    pg.appendChild(c);
+    window.v30LoadRegNoChangeRequests();
+  }
+
   // ===== Boot & Observe Page Transitions =====
   function v30ApplyHooks_() {
     if (!window.currentUser) return;
     v30MountQuickBar_();
-    v30RenderFavBar_();
+    v30MountMaintFontCard_();
+    window.v30SyncPageVisibility_();
     v30MountWaTplCard_();
     v30MountBdayBtn_();
     v30RenderCallReminderCard_();
@@ -664,6 +917,7 @@
     v30LoadAndTagYesterdayAbsent_();
     v30MountDupCheck_();
     v30MountChangeLogCard_();
+    v30MountRegNoChangeCard_();
     v30MountPeonGateMode_();
     v30MountStaffDashCard_();
     v30MountLiveTicker_();

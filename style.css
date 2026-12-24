@@ -464,71 +464,80 @@
   .cert-actions{display:flex;gap:8px;padding:8px 16px;background:#f0f0f0;border-bottom:1px solid #ddd;flex-wrap:wrap}
   .cert-actions button{padding:6px 16px;border:none;border-radius:4px;font-weight:700;cursor:pointer;font-size:13px}
 
-  #certContent{padding:8px 12px;font-family:'Noto Sans Devanagari',sans-serif;overflow-x:auto}
-  #certContent,#certContent *{color:#000!important;font-family:'Noto Sans Devanagari',sans-serif!important}
+  #certContent{padding:8px 12px;font-family:'Noto Serif Devanagari',serif;overflow-x:auto}
+  #certContent,#certContent *{color:#000!important;font-family:'Noto Serif Devanagari',serif!important}
   #certContent .lbl,#certContent .cert-para,#certContent .cert-info-table td,#certContent .cert-sub-title,#certContent .cert-meta-row,#certContent .cert-udise-row,#certContent .cert-remark-box,#certContent .cert-footer-line,#certContent .cert-sig-line{font-weight:400!important}
   #certContent b,#certContent strong,#certContent .val,#certContent .cbox,#certContent .cert-title-box,#certContent .cert-school-name-main{font-weight:700!important}
 
-  .cert-page{margin:0 auto;background:#fff;box-sizing:border-box;position:relative;font-family:'Noto Sans Devanagari',sans-serif}
+  .cert-page{margin:0 auto;background:#fff;box-sizing:border-box;position:relative;font-family:'Noto Serif Devanagari',serif}
   .cert-page.a4{width:210mm;min-height:297mm;padding:0.75cm;border:1.5px solid #000}
   .cert-page.a4 .cert-outer-border{border:1px solid #000;padding:4mm;height:100%;box-sizing:border-box}
   .cert-page.a4-noborder{width:210mm;min-height:297mm;padding:0.75cm;border:none}
   .cert-page.a4-noborder .cert-outer-border{border:none;padding:0;height:100%;box-sizing:border-box}
 
+  /* Flex header row keeps QR strictly above the horizontal divider line and clear of Date/Serial */
+  .cert-hdr-flex{display:flex;align-items:center;justify-content:space-between;gap:2mm;width:100%;box-sizing:border-box;margin-bottom:1mm}
+  .cert-hdr-spacer{width:20mm;flex:0 0 20mm}
+  .cert-hdr-center{flex:1;min-width:0;text-align:center}
+  .cert-hdr-qr{width:20mm;flex:0 0 20mm;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .cert-qr-box{position:relative!important;top:auto!important;right:auto!important;width:20mm;text-align:center;line-height:1;flex:0 0 auto;z-index:2}
+  .cert-qr-box img,.cert-qr-box canvas{display:block;margin:0 auto;width:16.5mm!important;height:16.5mm!important;image-rendering:pixelated}
+  .cert-qr-cap{font-size:5.2pt;color:#444;margin-top:0.5mm;line-height:1.05;white-space:nowrap;font-family:'Noto Serif Devanagari',serif}
+
   .cert-photo-box{width:24mm;height:30mm;border:1px solid #333;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 auto}
   .cert-photo-box img{width:100%;height:100%;object-fit:cover;display:block}
-  .cert-photo-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:8pt;color:#666;font-family:'Noto Sans Devanagari',sans-serif}
+  .cert-photo-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:8pt;color:#666;font-family:'Noto Serif Devanagari',serif}
 
-  .cert-school-name-mr{font-family:'Noto Sans Devanagari',sans-serif;font-size:8pt;text-align:center;color:#555;font-weight:400;line-height:1.3}
-  .cert-school-name-main{font-family:'Noto Sans Devanagari',sans-serif;font-size:14.5pt;text-align:center;color:#1a2a4a;font-weight:700;line-height:1.2;margin:1.5mm 0}
-  .cert-info-table{width:100%;border-collapse:collapse;font-size:7.5pt;margin-bottom:2mm}
-  .cert-info-table td{padding:1mm 2mm;color:#222;font-family:'Noto Sans Devanagari',sans-serif;font-weight:400}
-  .cert-title-box{text-align:center;border:1.5px solid #1a2a4a;display:inline-block;padding:1mm 5mm;font-size:10.5pt;font-weight:700;color:#1a2a4a;font-family:'Noto Sans Devanagari',sans-serif;margin:1.5mm auto}
-  .cert-sub-title{text-align:center;font-size:8.5pt;font-weight:400;color:#333;font-family:'Noto Sans Devanagari',sans-serif;margin:1mm 0 2mm}
-  .cert-field-table{width:100%;border-collapse:collapse;font-size:8.5pt;font-family:'Noto Sans Devanagari',sans-serif}
+  .cert-school-name-mr{font-family:'Noto Serif Devanagari',serif;font-size:8.5pt;text-align:center;color:#555;font-weight:400;line-height:1.3}
+  .cert-school-name-main{font-family:'Noto Serif Devanagari',serif;font-size:15pt;text-align:center;color:#1a2a4a;font-weight:700;line-height:1.2;margin:1mm 0}
+  .cert-info-table{width:100%;border-collapse:collapse;font-size:7.8pt;margin-bottom:2mm}
+  .cert-info-table td{padding:1mm 2mm;color:#222;font-family:'Noto Serif Devanagari',serif;font-weight:400}
+  .cert-title-box{text-align:center;border:1.5px solid #1a2a4a;display:inline-block;padding:1mm 5mm;font-size:11pt;font-weight:700;color:#1a2a4a;font-family:'Noto Serif Devanagari',serif;margin:1.5mm auto}
+  .cert-sub-title{text-align:center;font-size:9pt;font-weight:400;color:#333;font-family:'Noto Serif Devanagari',serif;margin:1mm 0 2mm}
+  .cert-field-table{width:100%;border-collapse:collapse;font-size:8.8pt;font-family:'Noto Serif Devanagari',serif}
   .cert-field-table tr{vertical-align:top}
   .cert-field-table td.lbl{color:#333;width:58mm;padding:1.1mm 2mm;font-weight:400;border-bottom:0.5px solid #ddd}
   .cert-field-table td.val{color:#000;padding:1.1mm 2mm;font-weight:700;border-bottom:0.5px solid #ddd}
   .cert-field-table td.sep{width:5mm;color:#555;text-align:center;padding:1.1mm 0;border-bottom:0.5px solid #ddd}
   .cert-box-grid{display:flex;gap:2mm;margin:1.5mm 0}
-  .cert-box-grid .cbox{border:1px solid #222;min-width:6.8mm;min-height:6.8mm;text-align:center;font-size:8.8pt;font-weight:700;display:flex;align-items:center;justify-content:center;font-family:'Noto Sans Devanagari',sans-serif}
+  .cert-box-grid .cbox{border:1px solid #222;min-width:6.8mm;min-height:6.8mm;text-align:center;font-size:8.8pt;font-weight:700;display:flex;align-items:center;justify-content:center;font-family:'Noto Serif Devanagari',serif}
   .date-boxes .cbox{min-width:5.5mm}
   .date-boxes .cbox.dash{min-width:3.5mm;border-color:transparent}
-  .cert-divider{border:none;border-top:1px solid #000;margin:2.5mm 0}
-  .cert-footer-line{display:flex;justify-content:space-between;margin-top:8mm;font-size:8pt;font-family:'Noto Sans Devanagari',sans-serif;font-weight:400}
-  .cert-sig-line{border-top:1px solid #000;width:55mm;text-align:center;padding-top:1mm;font-size:7.5pt;font-weight:400}
-  .cert-remark-box{background:#f9f6f1;padding:1.8mm 2.8mm;font-size:8pt;font-family:'Noto Sans Devanagari',sans-serif;color:#333;margin:1.5mm 0;font-weight:400}
+  .cert-divider{border:none;border-top:1px solid #000;margin:2mm 0;clear:both}
+  .cert-footer-line{display:flex;justify-content:space-between;align-items:flex-end;margin-top:8mm;font-size:9.2pt;font-family:'Noto Serif Devanagari',serif;font-weight:400}
+  .cert-sig-line{border-top:1px solid #000;width:55mm;text-align:center;padding-top:1mm;font-size:8.5pt;font-weight:400}
+  .cert-remark-box{background:#f9f6f1;padding:1.8mm 2.8mm;font-size:9.5pt;font-family:'Noto Serif Devanagari',serif;color:#333;margin:1.5mm 0;font-weight:400}
 
-  .cert-para{font-family:'Noto Sans Devanagari',sans-serif;font-size:9.5pt;line-height:1.65;color:#111;text-align:justify;margin-bottom:2.5mm;font-weight:400}
+  .cert-para{font-family:'Noto Serif Devanagari',serif;font-size:10.8pt;line-height:1.65;color:#111;text-align:justify;margin-bottom:2.5mm;font-weight:400}
   .cert-para b,.cert-para strong{color:#000;font-weight:700}
-  .cert-meta-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5mm;font-size:8pt;font-family:'Noto Sans Devanagari',sans-serif;font-weight:400}
-  .cert-udise-row{display:flex;justify-content:space-between;padding-bottom:1.2mm;margin-bottom:2mm;font-size:7.5pt;font-family:'Noto Sans Devanagari',sans-serif;font-weight:400}
-  .cert-page.a4-noborder .cert-para{font-size:10.5pt!important;line-height:1.65;margin-bottom:2.5mm;font-weight:400}
-  .cert-page.a4-noborder .cert-udise-row{font-size:7.5pt;margin-bottom:2mm;border-bottom:none}
-  .cert-page.a4-noborder .cert-remark-box{font-size:8pt;padding:1.5mm 2.5mm;margin:1.5mm 0;border:none;background:#f9f6f1}
-  .cert-page.a4-noborder .cert-footer-line{margin-top:14mm!important;font-size:8pt}
-  .cert-page.a4-noborder [style*="font-size:14pt"]{font-size:12.5pt!important}
-  .cert-page.a4-noborder [style*="font-size:12pt"]{font-size:10.5pt!important}
+  .cert-meta-row{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:1.5mm;font-size:9.6pt;font-family:'Noto Serif Devanagari',serif;font-weight:400}
+  .cert-udise-row{display:flex;justify-content:space-between;padding-bottom:1.2mm;margin-bottom:2mm;font-size:8pt;font-family:'Noto Serif Devanagari',serif;font-weight:400}
+  .cert-page.a4-noborder .cert-para{font-size:11.2pt!important;line-height:1.68;margin-bottom:2.5mm;font-weight:400}
+  .cert-page.a4-noborder .cert-udise-row{font-size:8pt;margin-bottom:2mm;border-bottom:none}
+  .cert-page.a4-noborder .cert-remark-box{font-size:9.8pt;padding:1.5mm 2.5mm;margin:1.5mm 0;border:none;background:#f9f6f1}
+  .cert-page.a4-noborder .cert-footer-line{margin-top:12mm!important;font-size:9.5pt}
+  .cert-page.a4-noborder [style*="font-size:14pt"]{font-size:14pt!important}
+  .cert-page.a4-noborder [style*="font-size:12pt"]{font-size:13pt!important}
 
   .cert-draft-watermark{display:none;position:absolute;inset:0;align-items:center;justify-content:center;pointer-events:none;z-index:5;overflow:hidden}
-  .cert-draft-watermark span{font-size:70pt;font-weight:900;color:rgba(200,20,20,.18);transform:rotate(-32deg);letter-spacing:8px;font-family:'Noto Sans Devanagari',sans-serif;white-space:nowrap}
+  .cert-draft-watermark span{font-size:70pt;font-weight:900;color:rgba(200,20,20,.18);transform:rotate(-32deg);letter-spacing:8px;font-family:'Noto Serif Devanagari',serif;white-space:nowrap}
   @media screen{.cert-draft-watermark{display:flex}}
 
-  .cert-page.cert-compact p{margin-bottom:1.2mm!important}
+  .cert-page.cert-compact p{margin-bottom:1.5mm!important}
   .cert-page.cert-compact .cert-footer-line{margin-top:8mm!important}
-  .cert-page.cert-compact div[style*="background:#f9f6f1"]{margin:1mm 0!important}
+  .cert-page.cert-compact div[style*="background:#f9f6f1"]{margin:1.2mm 0!important}
   /* 2-per-A4 Bonafide & Attendance setup inside 0.75cm (7.5mm) margins -> 195mm x 282mm printable area */
   .cert-sheet2{width:210mm;height:297mm;padding:0.75cm;margin:0 auto 6mm;background:#fff;position:relative;overflow:hidden;box-sizing:border-box;page-break-after:always;break-after:page}
   .cert-sheet2:last-child{page-break-after:auto;break-after:auto;margin-bottom:0}
-  .cert-half{height:139mm;overflow:hidden;position:relative;box-sizing:border-box;padding:2mm 1mm}
+  .cert-half{height:139mm;overflow:hidden;position:relative;box-sizing:border-box;padding:1.5mm 1mm}
   .cert-cutline{height:0;border-top:1px dashed #9a9a9a;margin:1mm 0}
-  .cert-sheet2 .cert-page.a4-noborder{min-height:0!important;height:auto!important;width:100%!important;padding:3mm 4mm 2mm 4mm!important;page:auto!important}
-  .cert-half .cert-page p,.cert-half .cert-page .cert-para{font-size:var(--cp,9.2pt)!important;line-height:var(--cl,1.52)!important;margin-bottom:1.5mm!important;font-weight:400!important}
+  .cert-sheet2 .cert-page.a4-noborder{min-height:0!important;height:auto!important;width:100%!important;padding:2.5mm 3mm 1.5mm 3mm!important;page:auto!important}
+  .cert-half .cert-page p,.cert-half .cert-page .cert-para{font-size:var(--cp,10.8pt)!important;line-height:var(--cl,1.58)!important;margin-bottom:1.6mm!important;font-weight:400!important}
   .cert-half .cert-page b,.cert-half .cert-page strong{font-weight:700!important}
-  .cert-half .cert-page div[style*="background:#f9f6f1"]{font-size:var(--cp,8.6pt)!important;padding:1.2mm 2mm!important;margin:1mm 0!important}
-  .cert-half .cert-page .cert-footer-line{margin-top:7mm!important;font-size:7.6pt!important}
-  .cert-half .cert-page .cert-school-name-main{font-size:12pt!important;margin:0.8mm 0!important}
-  .cert-half .cert-page .cert-title-box{font-size:9.5pt!important;padding:0.8mm 4mm!important;margin:1mm auto!important}
+  .cert-half .cert-page div[style*="background:#f9f6f1"]{font-size:var(--cp,9.8pt)!important;padding:1.2mm 2.2mm!important;margin:1mm 0!important}
+  .cert-half .cert-page .cert-footer-line{margin-top:6mm!important;font-size:9pt!important}
+  .cert-half .cert-page .cert-school-name-main{font-size:13.5pt!important;margin:0.8mm 0!important}
+  .cert-half .cert-page .cert-title-box{font-size:10.5pt!important;padding:0.8mm 4mm!important;margin:1mm auto!important}
 
   @media screen and (max-width:600px){
     #certContent{transform-origin:top left}
@@ -750,7 +759,7 @@
   body.role-deo .dcard[data-page="archive"],body.role-teacher .dcard[data-page="archive"],body.role-peon .dcard[data-page="archive"],body.role-staff .dcard[data-page="archive"]{display:none!important}
 }
 
-/* ==================== 8. PRINT MEDIA & PAGE SIZES (A4, 0.75cm margins, Noto Sans Devanagari) ==================== */
+/* ==================== 8. PRINT MEDIA & PAGE SIZES (A4, 0.75cm margins, Noto Serif Devanagari) ==================== */
 @page cert-a4{size:A4 portrait;margin:0.75cm}
 @page cert-land{size:A4 landscape;margin:0.75cm}
 @page cert-a5{size:A4 portrait;margin:0.75cm}
@@ -759,7 +768,7 @@
 
 @layer print {
   @media print{
-    html,body{width:auto;height:auto;font-family:'Noto Sans Devanagari',sans-serif!important}
+    html,body{width:auto;height:auto;font-family:'Noto Serif Devanagari',serif!important}
     body > *:not(#certModal){display:none!important}
     #certModal{position:static!important;background:white!important;overflow:visible!important}
     #certModal .modal-overlay{position:static!important;background:none!important;padding:0!important}
@@ -767,7 +776,7 @@
     #certModal:not([data-page-size="a4-land"]) .modal-box{width:100%!important}
     #certModal[data-page-size="a4-land"] .modal-box{width:100%!important}
     .modal-hdr,.cert-close,.cert-actions{display:none!important}
-    #certContent{padding:0!important;font-family:'Noto Sans Devanagari',sans-serif!important}
+    #certContent{padding:0!important;font-family:'Noto Serif Devanagari',serif!important}
     .cert-page.a4{page:cert-a4;width:100%!important;min-height:0!important;padding:0!important}
     .cert-page.a4-land{page:cert-land;width:100%!important;min-height:0!important;padding:0!important}
     .cert-page.a5{page:cert-a5;width:100%!important;min-height:0!important;padding:0!important}
@@ -777,7 +786,7 @@
     #certModal[data-twoup="1"] .modal-box{width:100%!important;max-width:none!important}
     .cert-sheet2{margin:0!important;padding:0!important;width:100%!important;height:281mm!important}
     .cert-half{height:139mm!important}
-    .cert-sheet2 .cert-page.a4-noborder{padding:2.5mm 4mm 1.5mm 4mm!important;width:100%!important;page:auto!important}
+    .cert-sheet2 .cert-page.a4-noborder{padding:2.5mm 3mm 1.5mm 3mm!important;width:100%!important;page:auto!important}
     @page{size:A4;margin:0.75cm}
   }
 }
@@ -800,7 +809,7 @@
 
 /* ID Cards 8-per-A4 Grid */
 .idcards-a4-sheet{width:210mm;min-height:297mm;background:#fff;padding:0.75cm;box-sizing:border-box;display:grid;grid-template-columns:repeat(2,1fr);grid-auto-rows:64mm;gap:5mm;page-break-after:always}
-.id-card-tile{border:1.6px solid #162b4d;border-radius:6px;overflow:hidden;background:#ffffff;color:#111;display:flex;flex-direction:column;font-family:'Noto Sans Devanagari',sans-serif;page-break-inside:avoid}
+.id-card-tile{border:1.6px solid #162b4d;border-radius:6px;overflow:hidden;background:#ffffff;color:#111;display:flex;flex-direction:column;font-family:'Noto Serif Devanagari',serif;page-break-inside:avoid}
 .id-card-hdr{background:linear-gradient(90deg,#102344,#1d3d73);color:#ffd97d;padding:2.2mm 3mm;text-align:center;font-weight:700;font-size:8pt;line-height:1.2;border-bottom:1.5px solid #d4902a}
 .id-card-hdr small{display:block;color:#f5ebd6;font-size:6.2pt;font-weight:500}
 .id-card-body{display:flex;gap:2.5mm;padding:2.2mm 2.8mm;flex:1;align-items:center}
@@ -812,7 +821,7 @@
 .id-card-foot{background:#f5f0e6;border-top:1px solid #d9c8a8;padding:1.2mm 3mm;display:flex;justify-content:space-between;font-size:6.2pt;color:#3a2b10;font-weight:600}
 
 /* Fee Receipt Paper */
-.fee-receipt-paper{background:#fff;color:#14213d;border:2px solid #14213d;border-radius:8px;padding:16px;font-family:'Noto Sans Devanagari','Mukta',sans-serif}
+.fee-receipt-paper{background:#fff;color:#14213d;border:2px solid #14213d;border-radius:8px;padding:16px;font-family:'Noto Serif Devanagari',serif}
 .fr-hdr{text-align:center;border-bottom:2px solid #d4902a;padding-bottom:8px;margin-bottom:10px}
 .fr-hdr h2{margin:0;font-size:16px;color:#102344}
 .fr-hdr p{margin:2px 0 0;font-size:11.5px;color:#555}

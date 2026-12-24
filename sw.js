@@ -1,5 +1,5 @@
-// SGS School Management System — Offline PWA App Shell + Photo Cache + Background Sync (V30.05)
-const CACHE_NAME = 'sgs-school-shell-v30.05';
+// SGS School Management System — Offline PWA App Shell + Photo Cache + Background Sync (V30.08)
+const CACHE_NAME = 'sgs-school-shell-v30.08';
 const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
 const BG_SYNC_TAG = 'sgs-offline-sync';
 const IDB_NAME = 'sgs_school_db_v1';
@@ -276,7 +276,7 @@ self.addEventListener('activate', function (event) {
     }).then(function () {
       return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
         list.forEach(function (cl) {
-          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.05' }); } catch (eM) {}
+          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.08' }); } catch (eM) {}
         });
       });
     })

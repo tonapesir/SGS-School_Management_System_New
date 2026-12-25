@@ -1,6 +1,7 @@
-// SGS School Management System — Offline PWA App Shell + Photo Cache + Background Sync (V30.08)
-const CACHE_NAME = 'sgs-school-shell-v30.08';
+// SGS School Management System — Offline PWA App Shell + Photo Cache + CDN/Font Cache + Background Sync (V30.09)
+const CACHE_NAME = 'sgs-school-shell-v30.09';
 const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
+const CDN_CACHE_NAME = 'sgs-cdn-libs-v1';
 const BG_SYNC_TAG = 'sgs-offline-sync';
 const IDB_NAME = 'sgs_school_db_v1';
 const IDB_STORE = 'kv';
@@ -11,10 +12,11 @@ const BG_SYNC_META_KEY = 'bg_sync_meta_v1';
 const CORE_SHELL_URLS = [
   './',
   './index.html',
-  './script.js?v=30.03',
-  './style.css?v=30.03',
-  './v30_features.js?v=30.03',
-  './v30_features.css?v=30.03',
+  './script.js?v=30.09',
+  './style.css?v=30.09',
+  './v30_features.js?v=30.09',
+  './v30_features.css?v=30.09',
+  './sheet_maint_v3007.js?v=30.09',
   './manifest.json'
 ];
 const OPTIONAL_SHELL_URLS = [
@@ -276,7 +278,7 @@ self.addEventListener('activate', function (event) {
     }).then(function () {
       return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
         list.forEach(function (cl) {
-          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.08' }); } catch (eM) {}
+          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.09' }); } catch (eM) {}
         });
       });
     })
@@ -322,12 +324,52 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  // Cache-First for immutable CDN libraries & Google Fonts (cuts repeat load latency dramatically)
+  if (url.hostname === 'cdnjs.cloudflare.com' ||
+      url.hostname === 'cdn.jsdelivr.net' ||
+      url.hostname === 'fonts.googleapis.com' ||
+      url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(
+      caches.open(CDN_CACHE_NAME).then(function (cache) {
+        return cache.match(req).then(function (cached) {
+          if (cached) return cached;
+          return fetch(req).then(function (netResp) {
+            if (netResp && (netResp.ok || netResp.type === 'opaque')) {
+              cache.put(req, netResp.clone()).catch(function () {});
+            }
+            return netResp;
+          });
+        });
+      })
+    );
+    return;
+  }
+
   // Never intercept Google Apps Script API, Firebase, or other cross-origin dynamic endpoints
   if (url.origin !== self.location.origin) {
     return;
   }
 
-  // Same-origin App Shell: Network-First with cache: 'no-cache' revalidation so updates apply immediately, falling back to cache offline
+  // Versioned static app assets (?v=30.XX) are immutable per release -> Cache-First for instant repeat loads
+  var isVersionedAsset = /\.(js|css)$/i.test(url.pathname) && url.search.indexOf('v=') !== -1;
+  if (isVersionedAsset) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(function (cache) {
+        return cache.match(req).then(function (cached) {
+          if (cached) return cached;
+          return fetch(req.url, { cache: 'default', credentials: 'same-origin' }).then(function (networkResp) {
+            if (networkResp && networkResp.ok && networkResp.type === 'basic') {
+              cache.put(req, networkResp.clone()).catch(function () {});
+            }
+            return networkResp;
+          });
+        });
+      })
+    );
+    return;
+  }
+
+  // HTML / unversioned navigation: Network-First so new versions always show immediately, with offline fallback
   event.respondWith(
     fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (networkResp) {
       if (networkResp && networkResp.ok && networkResp.type === 'basic') {

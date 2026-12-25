@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzFM6Ga6bQKwsdS56fl6cotywncGLNLTH9YgehuVdicLKqeDlkoBqQ3dlAwaQzZTY0Ogw/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwWjBhWletzPCXMlkruAO5l0ufB8tghmouv6RRdC75aXJDkbN95qj-XvFxyse4Qao9i/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.08');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.08'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.08'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.08'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09'}, handleLoginResp);
     }
   }
 
@@ -1621,7 +1621,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V30.08';
+var APP_VERSION = 'V30.09';
 var REQUIRED_SCHEMA_VERSION = 5;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -4516,7 +4516,7 @@ function exportCertAsPDF(customFilename) {
   var today = new Date().toISOString().slice(0,10);
   var filename = customFilename || (document.getElementById('certModalTitle').textContent||'Cert').replace(/[^\u0900-\u097F\w]/g,'_').substring(0,10) + '_' + today + '.pdf';
 
-  var scale = 3;
+  var scale = 2.2;
 
   html2canvas(certPage, {
     scale: scale,
@@ -4581,7 +4581,7 @@ function exportSheetsAsPDF(sheets, customFilename, btn, status) {
   function next() {
     if (idx >= list.length) { try { doc.save(filename); } catch (e) { alert('❌ PDF export error: ' + e.message); } reset(); return; }
     btn.textContent = '⏳ ' + (idx + 1) + '/' + list.length;
-    html2canvas(list[idx], { scale: 2.5, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false,
+    html2canvas(list[idx], { scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false,
       onclone: function(cd) { var cp = cd.querySelectorAll('.cert-page'); for (var i = 0; i < cp.length; i++) cp[i].style.fontFamily = "'Noto Serif Devanagari',serif"; }
     }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, hh = pdfW / asp;
@@ -8325,7 +8325,7 @@ function statsExportFeeComparisonPdf() {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 2.2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
@@ -10443,7 +10443,7 @@ function rpExportPDF() {
   }
   function renderNext() {
     if (idx >= pageDivs.length) { finishExport(null); return; }
-    html2canvas(pageDivs[idx], { scale: 2.5, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false })
+    html2canvas(pageDivs[idx], { scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false })
       .then(function(canvas) {
         var cw = canvas.width, ch = canvas.height;
         var pageAspect = pdfW / pdfH, imgAspect = cw / ch;
@@ -10616,7 +10616,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.08)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.09)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | रिकामा Col AF: <b>' + (r.blankEngCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'
@@ -11782,7 +11782,7 @@ function saExportPendingPdf() {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 2.5, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
@@ -12039,7 +12039,7 @@ function exportTablePdf(opts) {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 2.5, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
@@ -13972,7 +13972,7 @@ function hsPdf() {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx].page, {scale: 2.5, useCORS: true, backgroundColor: '#ffffff', logging: false}).then(function(canvas) {
+    html2canvas(pages[idx].page, {scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false}).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4', compress: true});
@@ -14233,7 +14233,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.08');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.09');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -14758,7 +14758,7 @@ function dsPdf() {
   }
   var go = function() {
     requestAnimationFrame(function() { requestAnimationFrame(function() {
-      html2canvas(page, {scale: 2.5, useCORS: true, backgroundColor: '#ffffff', logging: false}).then(function(canvas) {
+      html2canvas(page, {scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false}).then(function(canvas) {
         var pdfW = 210, pdfH = 297, asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp; if (h > pdfH) { h = pdfH; w = pdfH * asp; }
         var doc = new window.jspdf.jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4', compress: true});
         doc.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', (pdfW - w) / 2, 0, w, h);
@@ -18621,7 +18621,7 @@ function musterExportPdf(prefix) {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 2.2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
       else doc.addPage('a4', 'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pdfW, pdfH);
@@ -18805,7 +18805,7 @@ function exportCategorySummaryPdf(opts) {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 2.2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
       else doc.addPage('a4', 'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pdfW, pdfH);
@@ -20597,7 +20597,7 @@ function rp10ExportPdf() {
   }
   function next() {
     if (pIdx >= pageDivs.length) { done(null); return; }
-    html2canvas(pageDivs[pIdx], { scale: 2.2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false })
+    html2canvas(pageDivs[pIdx], { scale: 1.85, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false })
       .then(function(canvas) {
         var cw = canvas.width, ch = canvas.height;
         var pa = pdfW / pdfH, ia = cw / ch;

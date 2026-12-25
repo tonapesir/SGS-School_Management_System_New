@@ -21,8 +21,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<link rel="stylesheet" href="style.css?v=30.09">
-<link rel="stylesheet" href="v30_features.css?v=30.09">
+<link rel="stylesheet" href="style.css?v=30.10">
+<link rel="stylesheet" href="v30_features.css?v=30.10">
 
 </head>
 <body class="auth-locked">
@@ -71,7 +71,6 @@
   <button class="navbtn" data-page="bonafide" onclick="showPage('bonafide',this)">📄 बोनाफाईड</button>
   <button class="navbtn" data-page="attendance" onclick="showPage('attendance',this)">✅ उपस्थिती प्रमाणपत्र</button>
   <button class="navbtn" data-page="salarycert" onclick="showPage('salarycert',this)">💼 पगार दाखला</button>
-  <button class="navbtn" data-page="staffleave" onclick="showPage('staffleave',this)">🏖️ रजा नोंदवही</button>
   <button class="navbtn" data-page="search" onclick="showPage('search',this)">🔍 विद्यार्थी शोधा</button>
   <button class="navbtn" data-page="history" onclick="showPage('history',this)">📁 History / Export</button>
   <button class="navbtn" data-page="profile" onclick="showPage('profile',this)">🪪 Profile</button>
@@ -296,7 +295,7 @@
     <div id="dashVersionBar" class="dash-version-bar" onclick="onDashVersionBarClick()" role="button" tabindex="0" title="आवृत्ती, Schema व हेल्थ स्थिती पहा">
       <div class="dvb-top-row">
         <div class="dvb-ver-stack">
-          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V30.09</b></span>
+          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V30.10</b></span>
           <span>⚙️ सर्व्हर: <b id="dvb_srvVer">तपासत आहे...</b></span>
         </div>
         <span id="dvb_matchBadge" class="dvb-badge">⏳ तपासत आहे</span>
@@ -336,10 +335,6 @@
     </div>
     <div class="card-body">
       <div class="digest-grid">
-        <button type="button" class="digest-tile" onclick="dashOpenLeaves()">
-          <span class="digest-emoji">🏖️</span>
-          <span class="digest-meta"><span class="digest-lbl">प्रलंबित रजा अर्ज</span><span class="digest-val" id="digest_leaves">— अर्ज</span></span>
-        </button>
         <button type="button" class="digest-tile" onclick="dashScrollTo('dashAttPendingCard')">
           <span class="digest-emoji">⏳</span>
           <span class="digest-meta"><span class="digest-lbl">बाकी हजेरी</span><span class="digest-val" id="digest_att">— वर्ग</span></span>
@@ -435,11 +430,6 @@
           <div class="icon">💼</div>
           <h3>पगार दाखला</h3>
           <p>शालार्थ मासिक Certificate, वार्षिक विवरणपत्र व Form 16</p>
-        </div>
-        <div class="dcard" data-page="staffleave" onclick="showPage('staffleave',this)">
-          <div class="icon">🏖️</div>
-          <h3>रजा नोंदवही</h3>
-          <p>CL / EL / ML रजा अर्ज, शिल्लक व मंजुरी नोंदवही</p>
         </div>
         <div class="dcard" data-page="search" onclick="showPage('search',this)">
           <div class="icon">🔍</div>
@@ -1257,115 +1247,6 @@
   </div>
 </div>
 
-<!-- ==================== STAFF LEAVE REGISTER PAGE ==================== -->
-<div id="pg-staffleave" class="page">
-  <div class="card" style="margin-bottom:16px">
-    <div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
-      <div>
-        <h2>🏖️ कर्मचारी रजा नोंदवही (Staff Leave Register)</h2>
-        <p id="sl_subtitle">CL / EL / ML रजा अर्ज, शिल्लक व प्रशासकीय मंजुरी</p>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <div class="sl-type-bar" id="sl_yearBar"></div>
-        <button type="button" class="btn btn-blue btn-sm" id="sl_refreshBtn" onclick="slInit(true)">🔄 रीफ्रेश करा</button>
-      </div>
-    </div>
-    <div class="card-body">
-      <div id="sl_status" class="status"></div>
-      <div id="sl_kpiGrid" class="sal-kpi-grid" style="margin-top:8px"></div>
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom:16px">
-    <div class="card-header"><div><h2>📝 नवीन रजा अर्ज नोंदवा</h2></div></div>
-    <div class="card-body">
-      <div class="frow" style="gap:10px;flex-wrap:wrap;margin-bottom:10px">
-        <div class="fg" id="sl_applyEmpWrap" style="display:none;flex:1.4;min-width:220px">
-          <label for="sl_applyEmp">कर्मचारी निवडा (Admin मोड)</label>
-          <select id="sl_applyEmp" style="width:100%" onchange="slUpdateBalancePreview()"></select>
-        </div>
-        <div class="fg" style="flex:1;min-width:220px">
-          <label>रजेचा प्रकार</label>
-          <div class="sl-type-bar" id="sl_typeBar">
-            <button type="button" class="sal-chip active" data-lt="CL" onclick="slSetType('CL')">CL (नैमित्तिक)</button>
-            <button type="button" class="sal-chip" data-lt="EL" onclick="slSetType('EL')">EL (अर्जित)</button>
-            <button type="button" class="sal-chip" data-lt="ML" onclick="slSetType('ML')">ML (वैद्यकीय)</button>
-            <button type="button" class="sal-chip" data-lt="HPL" onclick="slSetType('HPL')">HPL</button>
-            <button type="button" class="sal-chip" data-lt="DUTY" onclick="slSetType('DUTY')">On Duty</button>
-            <button type="button" class="sal-chip" data-lt="LWP" onclick="slSetType('LWP')">LWP</button>
-          </div>
-          <input type="hidden" id="sl_type" value="CL">
-        </div>
-      </div>
-
-      <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
-        <div class="fg w150">
-          <label for="sl_from">पासून दिनांक</label>
-          <input type="date" id="sl_from" onchange="slCalcDays()">
-        </div>
-        <div class="fg w150">
-          <label for="sl_to">पर्यंत दिनांक</label>
-          <input type="date" id="sl_to" onchange="slCalcDays()">
-        </div>
-        <div class="fg w120">
-          <label for="sl_days">एकूण दिवस</label>
-          <input type="number" step="0.5" min="0.5" max="365" id="sl_days" value="1" oninput="slUpdateBalancePreview()">
-        </div>
-        <div class="fg" style="flex:0 0 auto">
-          <button type="button" class="btn btn-gray btn-sm" onclick="slSetHalfDay()">½ अर्धा दिवस (0.5)</button>
-        </div>
-        <div class="fg" style="flex:1.6;min-width:220px">
-          <label for="sl_reason">रजेचे कारण</label>
-          <input id="sl_reason" placeholder="उदा. कौटुंबिक कामानिमित्त / वैद्यकीय कारण">
-        </div>
-        <div class="fg" style="flex:0 0 auto">
-          <button type="button" class="btn btn-gold" id="sl_applyBtn" onclick="slApply()">📤 रजा अर्ज पाठवा</button>
-        </div>
-      </div>
-      <div id="sl_balancePreview" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;font-size:12.5px;font-weight:700"></div>
-    </div>
-  </div>
-
-  <div class="card" id="sl_empBalancesCard" style="display:none;margin-bottom:16px">
-    <div class="card-header" style="justify-content:space-between;flex-wrap:wrap">
-      <div>
-        <h2>👥 शिक्षक रजा शिल्लक तक्ता (CL / EL / ML Auto Balance)</h2>
-        <p id="sl_empBalancesSubtitle">वार्षिक कोटा: CL 12 | EL 15 | ML 20 | HPL 20</p>
-      </div>
-      <button type="button" class="btn btn-gold btn-sm" onclick="slExportBalancePdf()">📥 शिल्लक PDF (A4)</button>
-    </div>
-    <div class="card-body">
-      <div id="sl_empBalancesBody" style="overflow-x:auto"></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-header" style="justify-content:space-between;flex-wrap:wrap">
-      <div><h2>📋 रजा नोंदवही यादी <span id="sl_countLbl">(0)</span></h2></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" class="btn btn-gold btn-sm" onclick="slExportPdf()">📥 PDF (A4)</button>
-        <button type="button" class="btn btn-green btn-sm" onclick="slExportCsv()">📊 CSV</button>
-      </div>
-    </div>
-    <div class="card-body">
-      <div class="frow" style="gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-        <div class="fg" id="sl_filterEmpWrap" style="display:none;min-width:220px;flex:1">
-          <select id="sl_filterEmp" onchange="slSetFilterEmp(this.value)" style="width:100%">
-            <option value="ALL">— सर्व कर्मचारी —</option>
-          </select>
-        </div>
-        <div class="sl-type-bar" id="sl_statusFilterBar">
-          <button type="button" class="sal-chip active" data-st="all" onclick="slSetFilterStatus('all')">सर्व</button>
-          <button type="button" class="sal-chip" data-st="pending" onclick="slSetFilterStatus('pending')">⏳ प्रलंबित</button>
-          <button type="button" class="sal-chip" data-st="approved" onclick="slSetFilterStatus('approved')">✅ मंजूर</button>
-          <button type="button" class="sal-chip" data-st="rejected" onclick="slSetFilterStatus('rejected')">❌ नामंजूर</button>
-        </div>
-      </div>
-      <div id="sl_listBody">⏳ लोड होत आहे...</div>
-    </div>
-  </div>
-</div>
-
 <!-- ==================== SCRIPTS ==================== -->
 <!-- ==================== HISTORY / EXPORT PAGE (V19.8) ==================== -->
 <!-- ==================== STUDENT PROFILE PAGE (V19.13) ==================== -->
@@ -1997,7 +1878,6 @@
     <li><b>मेंटेनन्स</b> टॅब: रजिस्टर नंबर शोधून फक्त <b>तुकडी</b> बदलता येते.</li>
     <li><b>🪪 Profile</b>: विद्यार्थ्याची संपूर्ण माहिती. <b>🎓 शिष्यवृत्ती</b> व <b>📑 रिपोर्ट</b> पानेही मेनूत आहेत.</li>
     <li><b>💼 पगार दाखला व Form 16:</b> फक्त स्वतःचे मासिक Salary Certificate, मार्च–फेब्रुवारी वार्षिक विवरणपत्र आणि Form 16 (Old vs New Tax तुलना) PDF डाउनलोड/प्रिंट करा.</li>
-    <li><b>🏖️ रजा नोंदवही:</b> तुमची CL/EL/ML रजा शिल्लक पहा व नवीन रजा अर्ज पाठवा.</li>
   </ul>
 </section>
 
@@ -2093,7 +1973,6 @@
   <p>तुमची पाने: <b>💼 पगार दाखला</b>, <b>👥 Users (Password बदला)</b> आणि <b>❓ मदत</b>.</p>
   <ul>
     <li><b>💼 माझा पगार दाखला, वार्षिक विवरणपत्र व Form 16:</b> तुमच्या लॉगिन मोबाईल नंबरनुसार स्वतःचे मासिक <b>Salary Certificate</b>, <b>मार्च–फेब्रुवारी वार्षिक विवरणपत्र</b> आणि <b>Form 16 / आयकर गणना</b> पहा व PDF प्रिंट करा.</li>
-    <li><b>🏖️ रजा नोंदवही:</b> स्वतःचा रजा अर्ज (CL/EL/ML/Duty) नोंदवा व मंजुरीची स्थिती पहा.</li>
     <li><b>🔐 माझा Password बदला:</b> प्रथम लॉगिन केल्यानंतर (सुरुवातीचा Password: <code>Pass@1234</code>) मेनूमधील <b>👥 Users</b> मध्ये जाऊन तुमचा स्वतःचा किमान ८ अक्षरी वैयक्तिक Password सेट करा.</li>
   </ul>
 </section>
@@ -4499,7 +4378,6 @@ function getPhotoUrlByRegNo(regNo) {
           <option value="Students">विद्यार्थी (Students)</option>
           <option value="Scholarship">शिष्यवृत्ती (Scholarship)</option>
           <option value="EarlyLeave">घरी जाणारे (EarlyLeave)</option>
-          <option value="StaffLeave">रजा नोंदवही (StaffLeave)</option>
           <option value="Transport">प्रवास (Transport)</option>
         </select>
         <button type="button" class="btn btn-blue btn-sm" onclick="saLoadRecycleBin()">🔄 ताजे करा</button>
@@ -4590,8 +4468,8 @@ function getPhotoUrlByRegNo(regNo) {
 </div>
 
 <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="मुख्य नेव्हिगेशन"></nav>
-<script defer src="script.js?v=30.09"></script>
-<script defer src="v30_features.js?v=30.09"></script>
-<script defer src="sheet_maint_v3007.js?v=30.09"></script>
+<script defer src="script.js?v=30.10"></script>
+<script defer src="v30_features.js?v=30.10"></script>
+<script defer src="sheet_maint_v3007.js?v=30.10"></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwWjBhWletzPCXMlkruAO5l0ufB8tghmouv6RRdC75aXJDkbN95qj-XvFxyse4Qao9i/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwe2Van_2cE7ygJ5r9QgmXYfBM67yn--2it7wR19r-cOmtB1BySgc21V2D2WruMX7aLcg/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -321,13 +321,13 @@ function handleAuthExpired() {
   setTimeout(function() { _authExpiredHandled = false; }, 2000);
 }
 var USER_ALLOWED_PAGES = {
-  master: ['dashboard','student','lc','bonafide','attendance','salarycert','staffleave','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
-  deo:    ['student','salarycert','staffleave','search','history','users','profile','teacherlist','help'],
-  cert:   ['dashboard','student','lc','bonafide','attendance','salarycert','staffleave','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
-  super:  ['dashboard','student','lc','bonafide','attendance','salarycert','staffleave','search','history','users','profile','stats','maintenance','classinfo','report','superadmin','attanalytics','earlyleave','scholarship','teacherlist','archive','dataqc','help'],
-  teacher:['teacher','salarycert','staffleave','profile','report','earlyleave','scholarship','users','help'],
-  peon:   ['search','profile','earlyleave','salarycert','staffleave','teacherlist','users','help'],   // शिपाई: विद्यार्थी शोध, प्रोफाइल, घरी जाणाऱ्यांची मार्क-आउट यादी, स्वतःचा पगार दाखला व रजा नोंदवही
-  staff:  ['salarycert','staffleave','users','help']   // इतर कर्मचारी: स्वतःचा पगार दाखला, रजा नोंदवही व पासवर्ड बदल
+  master: ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
+  deo:    ['student','salarycert','search','history','users','profile','teacherlist','help'],
+  cert:   ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
+  super:  ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','superadmin','attanalytics','earlyleave','scholarship','teacherlist','archive','dataqc','help'],
+  teacher:['teacher','salarycert','profile','report','earlyleave','scholarship','users','help'],
+  peon:   ['search','profile','earlyleave','salarycert','teacherlist','users','help'],   // शिपाई: विद्यार्थी शोध, प्रोफाइल, घरी जाणाऱ्यांची मार्क-आउट यादी व स्वतःचा पगार दाखला
+  staff:  ['salarycert','users','help']   // इतर कर्मचारी: स्वतःचा पगार दाखला व पासवर्ड बदल
 };
 var CERT_EDITABLE_FIELDS = {
   bf: ['bf_regNo','bf_stxt2','bf_stxt57','bf_stxt3','bf_stxt3_sel','bf_stxt6'],
@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.09'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10'}, handleLoginResp);
     }
   }
 
@@ -1621,7 +1621,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V30.09';
+var APP_VERSION = 'V30.10';
 var REQUIRED_SCHEMA_VERSION = 5;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -2104,7 +2104,7 @@ var PENDING_IDB_KEY = 'pending_queue_v1';
 var PHOTO_QUEUE_KEY = 'sgs_pending_photos_v1';
 var PHOTO_QUEUE_IDB_KEY = 'pending_photos_v1';
 var PENDING_PHOTO_PREFIX = 'queued-photo://';
-var QUEUEABLE_ACTIONS = ['saveAttendance','saveFees','saveDiary','saveTransport','saveStudentContact','saveNotice','saveEarlyLeave','markEarlyLeaveOut','saveScholarship','applyStaffLeave'];
+var QUEUEABLE_ACTIONS = ['saveAttendance','saveFees','saveDiary','saveTransport','saveStudentContact','saveNotice','saveEarlyLeave','markEarlyLeaveOut','saveScholarship'];
 var _pendingFlushing = false;
 var _photoFlushing = false;
 var _pendingQueueMem = null;
@@ -2605,7 +2605,6 @@ function pvLabel(d) {
     case 'saveEarlyLeave': return 'घरी जाणारे — ' + cls + ' — ' + pvFmtDate(d.date);
     case 'markEarlyLeaveOut': return 'घरी गेला/नाही — ' + (d.regNo || '');
     case 'saveScholarship': return 'शिष्यवृत्ती — ' + (d.regNo || '');
-    case 'applyStaffLeave': return 'रजा अर्ज (' + (d.leaveType || 'CL') + ') — ' + (d.empName || d.shalarthId || d.requesterUser || '') + ' (' + (d.days || 1) + ' दि.)';
     default: return String(d.action || 'अज्ञात नोंद');
   }
 }
@@ -2771,10 +2770,6 @@ function initPendingQueue() {
             syncStudentsDelta(true);
           }
         }
-        try {
-          var activePg = document.querySelector('.page.active');
-          if (activePg && activePg.id === 'pg-staffleave' && typeof slLoad === 'function') slLoad();
-        } catch (e) {}
       }
     }, 800);
   });
@@ -4469,11 +4464,11 @@ function renderCertQR(qrData) {
   Array.prototype.forEach.call(boxes, function(box) {
     box.innerHTML = '';
     if (!qrData || !qrData.serial) {
-      box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Poppins\',sans-serif">Save नंतर QR उपलब्ध</div>';
+      box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Noto Serif Devanagari\',serif">Save नंतर QR उपलब्ध</div>';
       return;
     }
     if (typeof QRCode === 'undefined') {
-      box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Poppins\',sans-serif">QR ऑफलाइन</div>';
+      box.innerHTML = '<div style="font-size:6.5pt;color:#999;font-family:\'Noto Serif Devanagari\',serif">QR ऑफलाइन</div>';
       return;
     }
     var qrEl = buildCertQrElement_(qrData, 62);
@@ -4517,7 +4512,7 @@ function exportCertAsPDF(customFilename) {
   var filename = customFilename || (document.getElementById('certModalTitle').textContent||'Cert').replace(/[^\u0900-\u097F\w]/g,'_').substring(0,10) + '_' + today + '.pdf';
 
   var scale = 2.2;
-
+  sgsLoadPdfFonts_(function() {
   html2canvas(certPage, {
     scale: scale,
     useCORS: true,
@@ -4528,9 +4523,7 @@ function exportCertAsPDF(customFilename) {
     windowHeight: certPage.scrollHeight,
     onclone: function(clonedDoc) {
       var clonedPage = clonedDoc.querySelector('.cert-page');
-      if (clonedPage) {
-        clonedPage.style.fontFamily = "'Noto Serif Devanagari',serif";
-      }
+      sgsForcePdfSerifOnClone_(clonedDoc, clonedPage);
     }
   }).then(function(canvas) {
     try {
@@ -4569,6 +4562,33 @@ function exportCertAsPDF(customFilename) {
     btn.textContent = '📥 PDF Download';
     status.style.display = 'none';
   });
+  });
+}
+
+var SGS_PDF_FONT_SAMPLE_ = 'श्रीगोविंदराम सेक्सरिया हायस्कूल, पाचोरा ०१२३४५६७८९ ABC';
+function sgsLoadPdfFonts_(cb) {
+  var go = function() { requestAnimationFrame(function() { requestAnimationFrame(cb); }); };
+  if (document.fonts && document.fonts.load && document.fonts.ready) {
+    Promise.all([
+      document.fonts.load('400 12pt "Noto Serif Devanagari"', SGS_PDF_FONT_SAMPLE_),
+      document.fonts.load('600 12pt "Noto Serif Devanagari"', SGS_PDF_FONT_SAMPLE_),
+      document.fonts.load('700 12pt "Noto Serif Devanagari"', SGS_PDF_FONT_SAMPLE_),
+      document.fonts.ready
+    ]).then(go).catch(go);
+  } else {
+    go();
+  }
+}
+function sgsForcePdfSerifOnClone_(clonedDoc, targetEl) {
+  try {
+    if (clonedDoc && clonedDoc.head && !clonedDoc.getElementById('sgs_pdf_serif_lock')) {
+      var st = clonedDoc.createElement('style');
+      st.id = 'sgs_pdf_serif_lock';
+      st.textContent = 'html,body,body *{font-family:"Noto Serif Devanagari",serif!important;}';
+      clonedDoc.head.appendChild(st);
+    }
+    if (targetEl && targetEl.style) targetEl.style.fontFamily = "'Noto Serif Devanagari',serif";
+  } catch (ePdfF) {}
 }
 
 function exportSheetsAsPDF(sheets, customFilename, btn, status) {
@@ -4582,7 +4602,7 @@ function exportSheetsAsPDF(sheets, customFilename, btn, status) {
     if (idx >= list.length) { try { doc.save(filename); } catch (e) { alert('❌ PDF export error: ' + e.message); } reset(); return; }
     btn.textContent = '⏳ ' + (idx + 1) + '/' + list.length;
     html2canvas(list[idx], { scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false,
-      onclone: function(cd) { var cp = cd.querySelectorAll('.cert-page'); for (var i = 0; i < cp.length; i++) cp[i].style.fontFamily = "'Noto Serif Devanagari',serif"; }
+      onclone: function(cd) { sgsForcePdfSerifOnClone_(cd, null); var cp = cd.querySelectorAll('.cert-page'); for (var i = 0; i < cp.length; i++) cp[i].style.fontFamily = "'Noto Serif Devanagari',serif"; }
     }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, hh = pdfW / asp;
       if (hh > pdfH) { hh = pdfH; w = pdfH * asp; }
@@ -4592,7 +4612,7 @@ function exportSheetsAsPDF(sheets, customFilename, btn, status) {
       idx++; next();
     }).catch(function(err) { alert('❌ Capture error: ' + err.message); reset(); });
   }
-  next();
+  sgsLoadPdfFonts_(next);
 }
 
 // ===== V19.37: A4 च्या एका पानावर २ प्रमाणपत्रे (Bonafide / Attendance) =====
@@ -5272,7 +5292,7 @@ function showATCert() {
   renderCertQR(qrDataAT);
 }
 
-// PDF helpers
+// PDF helpers (Times serif fallback for raw jsPDF)
 function pdfDoc(){
   return new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
 }
@@ -5280,7 +5300,7 @@ function pdfHdr(doc,title){
   doc.setFillColor(26,42,74); doc.rect(0,0,210,297,'F');
   doc.setFillColor(34,50,98); doc.rect(0,0,210,34,'F');
   doc.setDrawColor(212,144,42); doc.setLineWidth(0.8); doc.line(0,34,210,34);
-  doc.setTextColor(212,144,42); doc.setFontSize(13); doc.setFont('helvetica','bold');
+  doc.setTextColor(212,144,42); doc.setFontSize(13); doc.setFont('times','bold');
   doc.text('Shri. Govindrao Sakseria High School, Pachora',105,13,{align:'center'});
   doc.setFontSize(8.5); doc.setTextColor(220,200,170); doc.text(title,105,21,{align:'center'});
   doc.setFontSize(7.5); doc.setTextColor(180,160,130);
@@ -5289,14 +5309,14 @@ function pdfHdr(doc,title){
 function pdfF(doc,lbl,val,x,y,w){
   doc.setFillColor(253,240,230); doc.setDrawColor(180,140,100); doc.setLineWidth(0.25);
   doc.roundedRect(x,y,w,9,1,1,'FD');
-  doc.setTextColor(120,80,40); doc.setFontSize(5.5); doc.setFont('helvetica','normal');
+  doc.setTextColor(120,80,40); doc.setFontSize(5.5); doc.setFont('times','normal');
   doc.text(lbl,x+2,y+3.5);
-  doc.setTextColor(30,10,5); doc.setFontSize(7.5); doc.setFont('helvetica','bold');
+  doc.setTextColor(30,10,5); doc.setFontSize(7.5); doc.setFont('times','bold');
   doc.text(String(val||''),x+2,y+7.5,{maxWidth:w-4});
 }
 function pdfSec(doc,title,y){
   doc.setDrawColor(212,144,42); doc.setLineWidth(0.35); doc.line(10,y,200,y);
-  doc.setTextColor(212,144,42); doc.setFontSize(7); doc.setFont('helvetica','bold');
+  doc.setTextColor(212,144,42); doc.setFontSize(7); doc.setFont('times','bold');
   doc.text(title,10,y-0.8); return y+4;
 }
 function pdfFoot(doc){
@@ -5308,29 +5328,50 @@ function pdfFoot(doc){
 function exportStudentPDF(){
   if(!requireMaster('s')) return;
   var d=collectStudent();
-  var doc=pdfDoc(); pdfHdr(doc,'Student Information Sheet');
-  var y=38;
-  y=pdfSec(doc,'IDENTIFICATION',y);
-  pdfF(doc,'Student ID',d.studentId,10,y,60); pdfF(doc,'Reg No',d.regNo,73,y,40);
-  pdfF(doc,'Aadhar',d.aadhar,116,y,55); pdfF(doc,'Gender',d.gender,174,y,26); y+=12;
-  pdfF(doc,'PEN',d.pen,10,y,60); pdfF(doc,'Class',d.iyatta,73,y,30);
-  pdfF(doc,'Div',d.tukdi,106,y,25); pdfF(doc,'Roll No',d.rollNo,134,y,35);
-  pdfF(doc,'Year',d.acYear,172,y,28); y+=14;
-  y=pdfSec(doc,'NAME',y);
-  pdfF(doc,'Full Name',d.firstName,10,y,190); y+=12;
-  pdfF(doc,'Mother Name',d.motherName,10,y,65); pdfF(doc,'Religion',d.religion,78,y,40);
-  pdfF(doc,'Caste',d.caste,121,y,40); pdfF(doc,'Sub-caste',d.subcaste,164,y,36); y+=14;
-  y=pdfSec(doc,'BIRTH DETAILS',y);
-  pdfF(doc,'DOB',fmtDate(d.dob),10,y,50); pdfF(doc,'Nationality',d.nationality,63,y,45);
-  pdfF(doc,'Mother Tongue',d.motherTongue,111,y,45); y+=12;
-  pdfF(doc,'DOB in Words',d.dobWords,10,y,190); y+=12;
-  pdfF(doc,'Birth Place',d.birthVillage,10,y,190); y+=12;
-  y=pdfSec(doc,'ADMISSION',y);
-  pdfF(doc,'Adm Date',fmtDate(d.admissionDate),10,y,60); pdfF(doc,'Adm Class',d.admissionClass,73,y,45);
-  pdfF(doc,'Prev School',d.prevSchool,121,y,89); y+=12;
-  pdfF(doc,'Contact',d.contact,10,y,50); pdfF(doc,'Address',d.address,63,y,137);
-  pdfFoot(doc);
-  doc.save((d.firstName||'Student').replace(/\s+/g,'_')+'_Info.pdf');
+  var esc=function(v){ return String(v===null||v===undefined?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
+  var cell=function(lbl,val,span){ return '<div style="grid-column:span '+(span||1)+';border:0.3mm solid #b48c64;border-radius:1.5mm;padding:1.8mm 2.6mm;background:#fdf6ee"><div style="font-size:7.2pt;color:#6b4423;font-weight:400">'+esc(lbl)+'</div><div style="font-size:9.8pt;color:#111;font-weight:700;margin-top:0.4mm;word-break:break-word">'+esc(val||'—')+'</div></div>'; };
+  var sec=function(t){ return '<div style="grid-column:1/-1;font-size:9.5pt;font-weight:700;color:#1a2a4a;border-bottom:0.45mm solid #d4902a;padding-bottom:0.8mm;margin-top:3mm">'+esc(t)+'</div>'; };
+  var container=document.createElement('div'); container.style.cssText='position:fixed;left:-99999px;top:0;';
+  var page=document.createElement('div');
+  page.style.cssText='width:210mm;min-height:297mm;padding:0.75cm;box-sizing:border-box;background:#fff;font-family:"Noto Serif Devanagari",serif;color:#111';
+  page.innerHTML='<style>*{font-family:"Noto Serif Devanagari",serif!important;box-sizing:border-box}</style>'+
+    '<div style="background:#1a2a4a;color:#f5d599;padding:4mm 5mm;border-bottom:1mm solid #d4902a;text-align:center;border-radius:2mm 2mm 0 0">'+
+      '<div style="font-size:15pt;font-weight:700">श्री. गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</div>'+
+      '<div style="font-size:10pt;color:#fff;margin-top:1mm">विद्यार्थी माहिती पत्रक (Student Information Sheet)</div>'+
+      '<div style="font-size:8pt;color:#e2d5bd;margin-top:0.8mm">दिनांक: '+esc(todayDate())+'</div>'+
+    '</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:2.2mm;margin-top:3.5mm">'+
+      sec('ओळख तपशील (IDENTIFICATION)')+
+      cell('विद्यार्थी ID',d.studentId,1)+cell('रजिस्टर क्र.',d.regNo,1)+cell('आधार क्र.',d.aadhar,1)+cell('लिंग',d.gender,1)+
+      cell('PEN क्र.',d.pen,1)+cell('इयत्ता',d.iyatta,1)+cell('तुकडी',d.tukdi,1)+cell('हजेरी क्र. / वर्ष',(d.rollNo||'—')+' / '+(d.acYear||'—'),1)+
+      sec('विद्यार्थी नाव व सामाजिक माहिती (NAME & SOCIAL)')+
+      cell('पूर्ण नाव (मराठी)',d.firstName,4)+
+      cell('पूर्ण नाव (इंग्रजी)',d.fullNameEng,4)+
+      cell('आईचे नाव',d.motherName,1)+cell('धर्म',d.religion,1)+cell('जात',d.caste,1)+cell('पोटजात',d.subcaste,1)+
+      sec('जन्म तपशील (BIRTH DETAILS)')+
+      cell('जन्मदिनांक',fmtDate(d.dob),1)+cell('राष्ट्रीयत्व',d.nationality,1)+cell('मातृभाषा',d.motherTongue,2)+
+      cell('जन्मदिनांक अक्षरी',d.dobWords,4)+
+      cell('जन्मस्थळ',d.birthVillage,4)+
+      sec('प्रवेश व संपर्क माहिती (ADMISSION & CONTACT)')+
+      cell('प्रवेश दिनांक',fmtDate(d.admissionDate),1)+cell('प्रवेश वर्ग',d.admissionClass,1)+cell('मागील शाळा',d.prevSchool,2)+
+      cell('संपर्क क्र.',d.contact,1)+cell('पत्ता',d.address,3)+
+    '</div>'+
+    '<div style="margin-top:8mm;border-top:0.35mm solid #d4902a;padding-top:2mm;text-align:center;font-size:7.5pt;color:#555">Shri. Govindrao Sakseria High School, Pachora | Software Development by Tonape sir (SGS Highschool, Pachora)</div>';
+  container.appendChild(page); document.body.appendChild(container);
+  var fname=(d.firstName||'Student').replace(/[^\u0900-\u097F\w]+/g,'_')+'_Info.pdf';
+  sgsLoadPdfFonts_(function(){
+    html2canvas(page,{scale:2,useCORS:true,allowTaint:true,backgroundColor:'#ffffff',logging:false,onclone:function(cd){sgsForcePdfSerifOnClone_(cd,null);}}).then(function(canvas){
+      var pdfW=210,pdfH=297,asp=canvas.width/canvas.height,w=pdfW,h=pdfW/asp;
+      if(h>pdfH){h=pdfH;w=pdfH*asp;}
+      var doc=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
+      doc.addImage(canvas.toDataURL('image/jpeg',0.95),'JPEG',(pdfW-w)/2,0,w,h);
+      doc.save(fname);
+      if(container.parentNode) container.parentNode.removeChild(container);
+    }).catch(function(err){
+      if(container.parentNode) container.parentNode.removeChild(container);
+      alert('❌ PDF त्रुटी: '+(err&&err.message?err.message:err));
+    });
+  });
 }
 
 function exportLCPDF() {
@@ -6741,38 +6782,6 @@ function dashInitHeader() {
   try { pendingUpdateBadge(); } catch (e) {}
 }
 
-function dashLoadPendingLeavesDigest(done) {
-  var el = document.getElementById('digest_leaves');
-  var fin = (typeof done === 'function') ? done : function() {};
-  if (!el || !isMasterOrClerk()) { fin(); return; }
-  jsonpRequest({
-    action: 'getStaffLeaves',
-    shalarthId: 'ALL',
-    status: 'Pending',
-    requesterUser: currentUser.username,
-    requesterRole: currentUser.role
-  }, function(r) {
-    fin();
-    if (!r || r.status !== 'ok') return;
-    var cnt = (typeof r.schoolPendingCount === 'number') ? r.schoolPendingCount : (Array.isArray(r.records) ? r.records.length : 0);
-    el.textContent = cnt + ' अर्ज';
-    el.className = 'digest-val ' + (cnt > 0 ? 'is-warn' : 'is-ok');
-  });
-}
-
-function dashOpenLeaves() {
-  if (!canUsePage('staffleave')) return;
-  showPage('staffleave', document.querySelector('.navbtn[data-page="staffleave"]'));
-  setTimeout(function() {
-    try {
-      var stSel = document.getElementById('sl_filterStatus');
-      if (stSel) stSel.value = 'Pending';
-      if (typeof slState !== 'undefined') slState.filterStatus = 'Pending';
-      if (typeof slInit === 'function') slInit(true);
-    } catch (e) {}
-  }, 60);
-}
-
 function dashScrollTo(elId) {
   var el = document.getElementById(elId);
   if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -6789,7 +6798,6 @@ function dashRefreshAll() {
   loadDashboardStats();
   fetchMonthlyCertsData(true);
   if (isMasterOrClerk()) {
-    dashLoadPendingLeavesDigest();
     loadLcRequests('dash', true);
     mstLoadAttendancePending();
     dsLoad();
@@ -7036,7 +7044,8 @@ function shareProfileImage() {
   document.getElementById('shareCardTable').innerHTML = rowsHtml;
 
   function renderAndShare() {
-    html2canvas(document.getElementById('shareCard'), { backgroundColor: '#ffffff', scale: 2 }).then(function(canvas) {
+    sgsLoadPdfFonts_(function() {
+    html2canvas(document.getElementById('shareCard'), { backgroundColor: '#ffffff', scale: 2, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, cd.getElementById('shareCard')); } }).then(function(canvas) {
       var fileName = 'Profile_' + (d.regNo || d.firstName || 'student').toString().replace(/[^a-zA-Z0-9]/g,'_') + '.png';
       var waMsg = 'नमस्कार, ' + (d.firstName||'आपल्या पाल्याचे') + ' (इयत्ता ' + (d.iyatta||'') + '-' + (d.tukdi||'') + ') यांचे Profile — कृपया माहिती तपासा.';
       var num = (d.whatsappMobile || d.alternateMobile || d.contact || '').toString().replace(/[^0-9]/g,'');
@@ -7085,6 +7094,7 @@ function shareProfileImage() {
     }).catch(function(err) {
       btn.disabled = false; btn.textContent = '📤 विद्यार्थ्याचे Profile फोटो WhatsApp वर पाठवा';
       if (statusEl) statusEl.textContent = '❌ Image तयार करता आले नाही: ' + err;
+    });
     });
   }
 
@@ -7325,7 +7335,6 @@ showPage = function(name, btn) {
       loadDashboardStats(d);
     }, eager: true});
     if (isMasterOrClerk()) {
-      dashCards.push({el: 'digest_leaves', load: dashLoadPendingLeavesDigest, eager: true});
       dashCards.push({el: 'dashLcReqBody', load: function(d) { loadLcRequests('dash', false, d); }, eager: true});
       dashCards.push({el: 'mst_attPending', load: mstLoadAttendancePending, eager: true});
       dashCards.push({el: 'ds_body', load: function(d) {
@@ -7374,9 +7383,6 @@ showPage = function(name, btn) {
   }
   if (name === 'salarycert') {
     try { salInit(false); } catch (eSal) {}
-  }
-  if (name === 'staffleave') {
-    try { slInit(false); } catch (eSl) {}
   }
   if (name === 'teacher') {
     tchInit();
@@ -8325,7 +8331,7 @@ function statsExportFeeComparisonPdf() {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
@@ -8334,10 +8340,7 @@ function statsExportFeeComparisonPdf() {
       idx++; renderNext();
     }).catch(done);
   }
-  var go = function() { requestAnimationFrame(function(){ requestAnimationFrame(renderNext); }); };
-  if (document.fonts && document.fonts.ready) {
-    Promise.all([document.fonts.load('400 12pt "Noto Serif Devanagari"'), document.fonts.load('700 12pt "Noto Serif Devanagari"'), document.fonts.ready]).then(go).catch(go);
-  } else go();
+  sgsLoadPdfFonts_(renderNext);
 }
 
 function mstRenderStatsReport(r) {
@@ -10443,7 +10446,7 @@ function rpExportPDF() {
   }
   function renderNext() {
     if (idx >= pageDivs.length) { finishExport(null); return; }
-    html2canvas(pageDivs[idx], { scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false })
+    html2canvas(pageDivs[idx], { scale: 2, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } })
       .then(function(canvas) {
         var cw = canvas.width, ch = canvas.height;
         var pageAspect = pdfW / pdfH, imgAspect = cw / ch;
@@ -10459,24 +10462,7 @@ function rpExportPDF() {
       })
       .catch(function(err) { finishExport(err); });
   }
-  // ===== पहिल्या पानाचा फॉन्ट/आकार चुकीचा (मोठा/वेगळा) येण्याचे कारण: Devanagari वेब-फॉन्ट (Noto Sans/Mukta)
-  //       html2canvas च्या पहिल्या capture च्या आधी पूर्ण Load झालेला नसतो — दुसऱ्या पानापर्यंत तो Load होऊन
-  //       बरोबर दिसतो. त्यामुळे सर्व फॉन्ट पूर्ण Load झाल्याची खात्री करूनच capture सुरू करतो. =====
-  function startRenderingWhenFontsReady() {
-    function go() { requestAnimationFrame(function(){ requestAnimationFrame(renderNext); }); }
-    if (document.fonts && document.fonts.ready) {
-      Promise.all([
-        document.fonts.load('400 12pt "Noto Serif Devanagari"'),
-        document.fonts.load('700 16pt "Noto Serif Devanagari"'),
-        document.fonts.load('400 12pt "Noto Serif Devanagari"'),
-        document.fonts.load('700 16pt "Noto Serif Devanagari"'),
-        document.fonts.ready
-      ]).then(go).catch(go);
-    } else {
-      go();
-    }
-  }
-  startRenderingWhenFontsReady();
+  sgsLoadPdfFonts_(renderNext);
 }
 function showSaveError(msg){
   showSaveNotif('❌','Error!','','',msg||'Save झाले नाही.');
@@ -10616,7 +10602,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.09)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.10)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | रिकामा Col AF: <b>' + (r.blankEngCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'
@@ -10693,7 +10679,7 @@ function saLoadDiagnostics() {
 
 function saFixSheetSchema(fromModal) {
   var stEl = document.getElementById(fromModal ? 'schemaDiagStatus' : 'sa_diagStatus');
-  if (!confirm('सर्व मुख्य शीट्सच्या (Students, Users, LC, Bonafide, Attendance, StaffLeave) फक्त Row 1 हेडरची तपासणी करून रिकामा किंवा चुकलेला हेडर कॉलम दुरुस्त करायचा का?\n\n(विद्यार्थी किंवा इतर डेटा ओळींना कोणताही हात लावला जाणार नाही.)')) return;
+  if (!confirm('सर्व मुख्य शीट्सच्या (Students, Users, LC, Bonafide, Attendance) फक्त Row 1 हेडरची तपासणी करून रिकामा किंवा चुकलेला हेडर कॉलम दुरुस्त करायचा का?\n\n(विद्यार्थी किंवा इतर डेटा ओळींना कोणताही हात लावला जाणार नाही.)')) return;
   if (stEl) stEl.innerHTML = '<span style="color:#ffe082">⏳ Schema हेडर तपासणी व दुरुस्ती सुरू आहे...</span>';
   fetchPost({ action: 'fixSheetSchema' }, function(r) {
     if (r && r.status === 'ok') {
@@ -10793,7 +10779,8 @@ function saGenerateCombinedHealthPdf() {
     ? '<ul>' + srv.tips.map(function(t) { return '<li>' + escRpHtml(t) + '</li>'; }).join('') + '</ul>'
     : '<p>सर्व निर्देशांक उत्तम स्थितीत आहेत.</p>';
   var html = '<!doctype html><html lang="mr"><head><meta charset="utf-8"><title>SGS शीट आरोग्य व डेटा स्वच्छता रिपोर्ट</title>' +
-    '<style>body{font-family:sans-serif;padding:24px;color:#111;line-height:1.5}h1,h2{color:#0f2851;margin:8px 0}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left;font-size:13px}th{background:#f1f5f9}.box{border:1px solid #94a3b8;border-radius:8px;padding:12px;margin:10px 0;background:#f8fafc}</style></head><body>' +
+    '<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">' +
+    '<style>@page{size:A4;margin:0.75cm}body,body *{font-family:"Noto Serif Devanagari",serif!important}body{padding:0;margin:0;color:#111;line-height:1.5;font-size:10.5pt}h1,h2{color:#0f2851;margin:8px 0}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left;font-size:9.8pt}th{background:#f1f5f9}.box{border:1px solid #94a3b8;border-radius:8px;padding:12px;margin:10px 0;background:#f8fafc}</style></head><body>' +
     '<h1>🏫 श्री. गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</h1>' +
     '<h2>🩺 एकत्रित शीट आरोग्य + डेटा स्वच्छता रिपोर्ट (' + escRpHtml(APP_VERSION) + ')</h2>' +
     '<p><b>दिनांक:</b> ' + escRpHtml(d.nowStr) + ' | <b>सर्व्हर:</b> ' + escRpHtml(srv.serverVersion || _srvVer || '—') + ' | <b>आरोग्य गुण:</b> ' + (srv.score !== undefined ? (srv.score + '/100 (' + escRpHtml(srv.grade || '') + ')') : '—') + '</p>' +
@@ -10804,7 +10791,7 @@ function saGenerateCombinedHealthPdf() {
     'लोकल कॅशे: <b>' + li.studentCount + ' विद्यार्थी</b> | ऑफलाइन रांग: <b>' + qs.total + '</b> (>24h जुन्या: ' + qs.stale24h + ')</div>' +
     (breakdownRows ? '<table><thead><tr><th>विभाग</th><th>गुण</th><th>स्थिती</th></tr></thead><tbody>' + breakdownRows + '</tbody></table>' : '') +
     '<div class="box"><b>💡 सुचवलेल्या सुधारणा:</b>' + tipsHtml + '</div>' +
-    '<script>window.onload=function(){window.print();};</script></body></html>';
+    '<script>window.onload=function(){var go=function(){window.print();};if(document.fonts&&document.fonts.load){Promise.all([document.fonts.load(\'400 12pt "Noto Serif Devanagari"\',\'श्रीगोविंदराम\'),document.fonts.load(\'700 12pt "Noto Serif Devanagari"\',\'श्रीगोविंदराम\'),document.fonts.ready]).then(go).catch(go);}else{go();}};</script></body></html>';
   var w = window.open('', '_blank');
   if (w) { w.document.open(); w.document.write(html); w.document.close(); }
 }
@@ -11782,7 +11769,7 @@ function saExportPendingPdf() {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
@@ -11791,10 +11778,7 @@ function saExportPendingPdf() {
       idx++; renderNext();
     }).catch(done);
   }
-  var go = function() { requestAnimationFrame(function(){ requestAnimationFrame(renderNext); }); };
-  if (document.fonts && document.fonts.ready) {
-    Promise.all([document.fonts.load('400 12pt "Noto Serif Devanagari"'), document.fonts.load('700 12pt "Noto Serif Devanagari"'), document.fonts.ready]).then(go).catch(go);
-  } else go();
+  sgsLoadPdfFonts_(renderNext);
 }
 
 // ---------- वर्ग-बढती (Promotion) ----------
@@ -12039,7 +12023,7 @@ function exportTablePdf(opts) {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } }).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
@@ -12048,10 +12032,7 @@ function exportTablePdf(opts) {
       idx++; renderNext();
     }).catch(done);
   }
-  var go = function() { requestAnimationFrame(function() { requestAnimationFrame(renderNext); }); };
-  if (document.fonts && document.fonts.ready) {
-    Promise.all([document.fonts.load('400 12pt "Noto Serif Devanagari"'), document.fonts.load('700 12pt "Noto Serif Devanagari"'), document.fonts.ready]).then(go).catch(go);
-  } else go();
+  sgsLoadPdfFonts_(renderNext);
 }
 
 // =====================================================================
@@ -13972,7 +13953,7 @@ function hsPdf() {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx].page, {scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false}).then(function(canvas) {
+    html2canvas(pages[idx].page, {scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); }}).then(function(canvas) {
       var asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp;
       if (h > pdfH) { h = pdfH; w = pdfH * asp; }
       if (!doc) doc = new window.jspdf.jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4', compress: true});
@@ -13981,9 +13962,7 @@ function hsPdf() {
       idx++; renderNext();
     }).catch(done);
   }
-  var go = function() { requestAnimationFrame(function() { requestAnimationFrame(renderNext); }); };
-  if (document.fonts && document.fonts.ready) Promise.all([document.fonts.load('400 12pt "Noto Serif Devanagari"'), document.fonts.load('700 12pt "Noto Serif Devanagari"'), document.fonts.ready]).then(go).catch(go);
-  else go();
+  sgsLoadPdfFonts_(renderNext);
 }
 
 
@@ -14233,7 +14212,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.09');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.10');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -14756,17 +14735,14 @@ function dsPdf() {
     if (btn) { btn.disabled = false; btn.textContent = orig; }
     if (err) alert('❌ PDF त्रुटी: ' + err.message);
   }
-  var go = function() {
-    requestAnimationFrame(function() { requestAnimationFrame(function() {
-      html2canvas(page, {scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false}).then(function(canvas) {
-        var pdfW = 210, pdfH = 297, asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp; if (h > pdfH) { h = pdfH; w = pdfH * asp; }
-        var doc = new window.jspdf.jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4', compress: true});
-        doc.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', (pdfW - w) / 2, 0, w, h);
-        doc.save('Daily_Summary_' + r.date + '.pdf'); done(null);
-      }).catch(done);
-    }); });
-  };
-  if (document.fonts && document.fonts.ready) Promise.all([document.fonts.load('400 12pt "Noto Serif Devanagari"'), document.fonts.load('700 12pt "Noto Serif Devanagari"'), document.fonts.ready]).then(go).catch(go); else go();
+  sgsLoadPdfFonts_(function() {
+    html2canvas(page, {scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); }}).then(function(canvas) {
+      var pdfW = 210, pdfH = 297, asp = canvas.width / canvas.height, w = pdfW, h = pdfW / asp; if (h > pdfH) { h = pdfH; w = pdfH * asp; }
+      var doc = new window.jspdf.jsPDF({orientation: 'portrait', unit: 'mm', format: 'a4', compress: true});
+      doc.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', (pdfW - w) / 2, 0, w, h);
+      doc.save('Daily_Summary_' + r.date + '.pdf'); done(null);
+    }).catch(done);
+  });
 }
 // =====================================================================
 // ===== V19.64 (ब-१२) — ❓ मदत: भूमिकेनुसार वापरकर्ता-मार्गदर्शिका =====
@@ -16663,542 +16639,6 @@ function salDownloadArchivePdf(fileId, fileName, mode) {
 }
 
 // =====================================================================
-// ===== OPTION 1B — 🏖️ कर्मचारी रजा नोंदवही (Staff Leave Register) =====
-// =====================================================================
-var slState = {
-  loaded: false,
-  loading: false,
-  isAdmin: false,
-  selfEmployee: null,
-  employees: [],
-  records: [],
-  summary: null,
-  employeeBalances: [],
-  quotas: { CL: 12, EL: 15, ML: 20, HPL: 20 },
-  year: String(new Date().getFullYear()),
-  filterStatus: 'all',
-  filterSid: 'ALL',
-  leaveType: 'CL'
-};
-
-function slRenderYearBar() {
-  var bar = document.getElementById('sl_yearBar');
-  if (!bar) return;
-  var curYr = String(new Date().getFullYear());
-  var prevYr = String(new Date().getFullYear() - 1);
-  var opts = [
-    { key: curYr, label: curYr },
-    { key: prevYr, label: prevYr },
-    { key: 'ALL', label: 'सर्व वर्षे' }
-  ];
-  bar.innerHTML = opts.map(function(o) {
-    return '<button type="button" class="sal-chip' + (slState.year === o.key ? ' active' : '') +
-      '" data-yr="' + pmEsc(o.key) + '" onclick="slSetYear(\'' + pmEsc(o.key) + '\')">' + pmEsc(o.label) + '</button>';
-  }).join('');
-}
-
-function slSetYear(yr) {
-  slState.year = yr || String(new Date().getFullYear());
-  slRenderYearBar();
-  slLoad();
-}
-
-function slComputeSummaryFallback(records, quotas, year) {
-  var q = quotas || { CL: 12, EL: 15, ML: 20, HPL: 20 };
-  var clQ = Number(q.CL) || 12, elQ = Number(q.EL) || 15, mlQ = Number(q.ML) || 20, hplQ = Number(q.HPL) || 20;
-  var yr = year && year !== 'ALL' ? String(year).trim() : '';
-  var s = {
-    year: yr || 'ALL',
-    clQuota: clQ, elQuota: elQ, mlQuota: mlQ, hplQuota: hplQ,
-    clUsed: 0, clPending: 0, elUsed: 0, elPending: 0,
-    mlUsed: 0, mlPending: 0, hplUsed: 0, hplPending: 0,
-    dutyUsed: 0, lwpUsed: 0, pendingCount: 0, pendingDays: 0
-  };
-  (records || []).forEach(function(rec) {
-    var fd = String(rec.fromDate || '');
-    if (yr && fd && fd.slice(0, 4) !== yr) return;
-    var st = String(rec.status || 'Pending').trim().toLowerCase();
-    var lt = String(rec.leaveType || 'CL').trim().toUpperCase();
-    var d = parseFloat(rec.days) || 0;
-    if (st === 'pending') {
-      s.pendingCount++;
-      s.pendingDays += d;
-      if (lt === 'CL') s.clPending += d;
-      else if (lt === 'EL') s.elPending += d;
-      else if (lt === 'ML') s.mlPending += d;
-      else if (lt === 'HPL') s.hplPending += d;
-    } else if (st === 'approved') {
-      if (lt === 'CL') s.clUsed += d;
-      else if (lt === 'EL') s.elUsed += d;
-      else if (lt === 'ML') s.mlUsed += d;
-      else if (lt === 'HPL') s.hplUsed += d;
-      else if (lt === 'DUTY') s.dutyUsed += d;
-      else if (lt === 'LWP') s.lwpUsed += d;
-    }
-  });
-  s.clRemaining = Math.max(0, clQ - s.clUsed);
-  s.elRemaining = Math.max(0, elQ - s.elUsed);
-  s.mlRemaining = Math.max(0, mlQ - s.mlUsed);
-  s.hplRemaining = Math.max(0, hplQ - s.hplUsed);
-  return s;
-}
-
-function slSetStatus(msg, type) {
-  var el = document.getElementById('sl_status');
-  if (!el) return;
-  if (!msg) { el.style.display = 'none'; el.textContent = ''; el.className = 'status'; return; }
-  el.textContent = msg;
-  el.className = 'status ' + (type === 'err' ? 'err' : (type === 'ok' ? 'ok' : 'load'));
-  el.style.display = 'block';
-}
-
-function slSetType(lt) {
-  slState.leaveType = lt || 'CL';
-  var inp = document.getElementById('sl_type');
-  if (inp) inp.value = slState.leaveType;
-  document.querySelectorAll('#sl_typeBar .sal-chip').forEach(function(b) {
-    b.classList.toggle('active', b.getAttribute('data-lt') === slState.leaveType);
-  });
-  slUpdateBalancePreview();
-}
-
-function slCalcDays() {
-  var fEl = document.getElementById('sl_from');
-  var tEl = document.getElementById('sl_to');
-  var dEl = document.getElementById('sl_days');
-  if (!fEl || !tEl || !dEl) return;
-  var f = fEl.value, t = tEl.value;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(f) && /^\d{4}-\d{2}-\d{2}$/.test(t)) {
-    var d1 = new Date(f + 'T00:00:00'), d2 = new Date(t + 'T00:00:00');
-    if (d2 >= d1) {
-      var diff = Math.round((d2 - d1) / 86400000) + 1;
-      dEl.value = diff;
-    }
-  }
-  slUpdateBalancePreview();
-}
-
-function slSetHalfDay() {
-  var fEl = document.getElementById('sl_from');
-  var tEl = document.getElementById('sl_to');
-  var dEl = document.getElementById('sl_days');
-  if (fEl && tEl && fEl.value) tEl.value = fEl.value;
-  if (dEl) dEl.value = '0.5';
-  slUpdateBalancePreview();
-}
-
-function slUpdateBalancePreview() {
-  var box = document.getElementById('sl_balancePreview');
-  if (!box) return;
-  var lt = String(slState.leaveType || 'CL').toUpperCase();
-  if (['CL', 'EL', 'ML', 'HPL'].indexOf(lt) === -1) {
-    box.style.display = 'none';
-    return;
-  }
-  var days = parseFloat((document.getElementById('sl_days') || {}).value || '0') || 0;
-  var aSel = document.getElementById('sl_applyEmp');
-  var targetSid = (slState.isAdmin && aSel && aSel.value) ? aSel.value : '';
-  var s = null;
-  if (targetSid && slState.employeeBalances.length) {
-    s = slState.employeeBalances.filter(function(b) { return b.shalarthId === targetSid; })[0] || null;
-  }
-  if (!s) s = slState.summary || slComputeSummaryFallback(slState.records, slState.quotas, slState.year);
-  var quota = lt === 'CL' ? (s.clQuota || 12) : (lt === 'EL' ? (s.elQuota || 15) : (lt === 'ML' ? (s.mlQuota || 20) : (s.hplQuota || 20)));
-  var used = lt === 'CL' ? (s.clUsed || 0) : (lt === 'EL' ? (s.elUsed || 0) : (lt === 'ML' ? (s.mlUsed || 0) : (s.hplUsed || 0)));
-  var pending = lt === 'CL' ? (s.clPending || 0) : (lt === 'EL' ? (s.elPending || 0) : (lt === 'ML' ? (s.mlPending || 0) : (s.hplPending || 0)));
-  var rem = Math.max(0, quota - used);
-  var after = rem - pending - days;
-  box.style.display = 'block';
-  if (after < 0) {
-    box.style.background = '#4b1c1c';
-    box.style.border = '1px solid #ff6b6b';
-    box.style.color = '#ffb8b8';
-    box.textContent = '⚠️ ' + lt + ' शिल्लक अपुरी! सध्या शिल्लक: ' + rem + ' दि. (प्रलंबित: ' + pending + ') — या अर्जानंतर शिल्लक: ' + after + ' दि.';
-  } else {
-    box.style.background = '#133a25';
-    box.style.border = '1px solid #48c774';
-    box.style.color = '#b2f7cc';
-    box.textContent = '✅ ' + lt + ' शिल्लक अंदाज: सध्या ' + rem + ' दि. (कोटा: ' + quota + (pending > 0 ? ', प्रलंबित: ' + pending : '') + ') → अर्ज मंजूर झाल्यावर ' + after + ' दि. शिल्लक राहतील.';
-  }
-}
-
-function slSetFilterStatus(st) {
-  slState.filterStatus = st || 'all';
-  document.querySelectorAll('#sl_statusFilterBar .sal-chip').forEach(function(b) {
-    b.classList.toggle('active', b.getAttribute('data-st') === slState.filterStatus);
-  });
-  slLoad();
-}
-
-function slSetFilterEmp(sid) {
-  slState.filterSid = sid || 'ALL';
-  slLoad();
-}
-
-function slPopulateAdminEmployees() {
-  var applyWrap = document.getElementById('sl_applyEmpWrap');
-  var filterWrap = document.getElementById('sl_filterEmpWrap');
-  if (!slState.isAdmin) {
-    if (applyWrap) applyWrap.style.display = 'none';
-    if (filterWrap) filterWrap.style.display = 'none';
-    return;
-  }
-  if (applyWrap) applyWrap.style.display = '';
-  if (filterWrap) filterWrap.style.display = '';
-
-  var emps = slState.employees || [];
-  if (!emps.length && salState.employees && salState.employees.length) {
-    emps = salState.employees.slice();
-    slState.employees = emps;
-  }
-  var aSel = document.getElementById('sl_applyEmp');
-  var fSel = document.getElementById('sl_filterEmp');
-  if (aSel) {
-    var curA = aSel.value;
-    aSel.innerHTML = '<option value="">— स्वतःसाठी / कर्मचारी निवडा —</option>' + emps.map(function(e) {
-      return '<option value="' + pmEsc(e.shalarthId) + '">' + pmEsc((e.name || e.shalarthId) + ' (' + e.shalarthId + ')') + '</option>';
-    }).join('');
-    if (curA) aSel.value = curA;
-  }
-  if (fSel) {
-    fSel.innerHTML = '<option value="ALL">— सर्व कर्मचारी —</option>' + emps.map(function(e) {
-      return '<option value="' + pmEsc(e.shalarthId) + '">' + pmEsc((e.name || e.shalarthId) + ' (' + e.shalarthId + ')') + '</option>';
-    }).join('');
-    fSel.value = slState.filterSid || 'ALL';
-  }
-}
-
-function slInit(force) {
-  var fEl = document.getElementById('sl_from');
-  var tEl = document.getElementById('sl_to');
-  if (fEl && !fEl.value) fEl.value = salTodayIso();
-  if (tEl && !tEl.value) tEl.value = salTodayIso();
-  slRenderYearBar();
-  if (!currentUser) return;
-  if (currentUser.offline) {
-    slSetStatus('📴 ऑफलाइन सत्रात जुनी यादी लोड होत नाही — नवीन रजा अर्ज Offline Queue मध्ये ठेवता येतो.', 'err');
-    slUpdateBalancePreview();
-    return;
-  }
-  slState.isAdmin = (normRole(currentUser.role) === 'super' || normRole(currentUser.role) === 'master');
-  if (slState.isAdmin && !slState.employees.length) {
-    if (salState.employees && salState.employees.length) {
-      slState.employees = salState.employees.slice();
-    } else {
-      jsonpRequest({ action: 'getSalaryMeta', requesterUser: currentUser.username, requesterRole: currentUser.role }, function(mr) {
-        if (mr && mr.status === 'ok' && Array.isArray(mr.employees)) {
-          slState.employees = mr.employees.slice().sort(function(a, b) { return String(a.name || '').localeCompare(String(b.name || '')); });
-          slPopulateAdminEmployees();
-        }
-      });
-    }
-  }
-  if (!force && slState.loaded && !slState.loading) {
-    slRender();
-    return;
-  }
-  slLoad();
-}
-
-function slLoad() {
-  if (!currentUser || slState.loading) return;
-  slState.loading = true;
-  slSetStatus('⏳ रजा नोंदवही सर्व्हरवरून लोड होत आहे...', 'load');
-  jsonpRequest({
-    action: 'getStaffLeaves',
-    shalarthId: slState.isAdmin ? (slState.filterSid || 'ALL') : '',
-    status: slState.filterStatus || 'all',
-    year: slState.year || String(new Date().getFullYear()),
-    requesterUser: currentUser.username,
-    requesterRole: currentUser.role
-  }, function(r) {
-    slState.loading = false;
-    if (!r || r.status !== 'ok') {
-      slSetStatus('❌ ' + ((r && r.message) || 'रजा नोंदवही लोड झाली नाही.'), 'err');
-      return;
-    }
-    slState.loaded = true;
-    slState.isAdmin = !!r.isAdmin;
-    slState.selfEmployee = r.selfEmployee || null;
-    slState.records = Array.isArray(r.records) ? r.records : [];
-    slState.quotas = r.quotas || { CL: 12, EL: 15, ML: 20, HPL: 20 };
-    slState.summary = r.summary || slComputeSummaryFallback(slState.records, slState.quotas, slState.year);
-    slState.employeeBalances = Array.isArray(r.employeeBalances) ? r.employeeBalances : [];
-    slSetStatus('', '');
-    slPopulateAdminEmployees();
-    slRender();
-  });
-}
-
-function slRenderEmployeeBalances() {
-  var card = document.getElementById('sl_empBalancesCard');
-  var body = document.getElementById('sl_empBalancesBody');
-  var sub = document.getElementById('sl_empBalancesSubtitle');
-  if (!card || !body) return;
-  if (!slState.isAdmin || !slState.employeeBalances.length) {
-    card.style.display = 'none';
-    return;
-  }
-  card.style.display = '';
-  if (sub) {
-    var yrTxt = slState.year === 'ALL' ? 'सर्व वर्षे' : (slState.year + ' वर्ष');
-    sub.textContent = yrTxt + ' • कोटा: CL ' + (slState.quotas.CL || 12) + ' | EL ' + (slState.quotas.EL || 15) + ' | ML ' + (slState.quotas.ML || 20) + ' | HPL ' + (slState.quotas.HPL || 20);
-  }
-  body.innerHTML = '<table class="sal-f16-print-tbl" style="width:100%;font-size:12px">' +
-    '<thead><tr><th>कर्मचारी</th><th>Shalarth ID</th><th class="amt">CL शिल्लक/वापर</th><th class="amt">EL शिल्लक/वापर</th><th class="amt">ML शिल्लक/वापर</th><th class="amt">HPL शिल्लक</th><th class="amt">प्रलंबित</th></tr></thead>' +
-    '<tbody>' + slState.employeeBalances.map(function(b) {
-      return '<tr>' +
-        '<td><b>' + pmEsc(b.empName || b.shalarthId) + '</b><div style="font-size:10.5px;color:#b8c7dc">' + pmEsc(b.designation || '') + '</div></td>' +
-        '<td>' + pmEsc(b.shalarthId) + '</td>' +
-        '<td class="amt"><b style="color:#7ef7a0">' + pmEsc(b.clRemaining) + '</b> / ' + pmEsc(b.clUsed) + '</td>' +
-        '<td class="amt"><b style="color:#7ec8ff">' + pmEsc(b.elRemaining) + '</b> / ' + pmEsc(b.elUsed) + '</td>' +
-        '<td class="amt"><b style="color:#ffe082">' + pmEsc(b.mlRemaining) + '</b> / ' + pmEsc(b.mlUsed) + '</td>' +
-        '<td class="amt">' + pmEsc(b.hplRemaining) + ' / ' + pmEsc(b.hplUsed) + '</td>' +
-        '<td class="amt">' + (b.pendingCount > 0 ? '<span style="color:#ff9d9d">' + pmEsc(b.pendingCount + ' (' + b.pendingDays + ' दि.)') + '</span>' : '0') + '</td>' +
-      '</tr>';
-    }).join('') + '</tbody></table>';
-}
-
-function slExportBalancePdf() {
-  if (!slState.employeeBalances.length) { alert('⚠️ शिल्लक तक्ता उपलब्ध नाही.'); return; }
-  var yrTxt = slState.year === 'ALL' ? 'All Years' : slState.year;
-  var rowsHtml = slState.employeeBalances.map(function(b, idx) {
-    return '<tr>' +
-      '<td>' + (idx + 1) + '</td>' +
-      '<td>' + pmEsc(b.empName || b.shalarthId) + '</td>' +
-      '<td>' + pmEsc(b.shalarthId) + '</td>' +
-      '<td class="amt">' + pmEsc(b.clRemaining + ' / ' + b.clUsed) + '</td>' +
-      '<td class="amt">' + pmEsc(b.elRemaining + ' / ' + b.elUsed) + '</td>' +
-      '<td class="amt">' + pmEsc(b.mlRemaining + ' / ' + b.mlUsed) + '</td>' +
-      '<td class="amt">' + pmEsc(b.hplRemaining + ' / ' + b.hplUsed) + '</td>' +
-      '<td class="amt">' + pmEsc(b.pendingDays || 0) + '</td>' +
-    '</tr>';
-  }).join('');
-  var html = '<div class="cert-page a4"><div class="sal-doc-frame">' +
-    '<div class="sal-cert-heading" style="margin-top:0">STAFF LEAVE BALANCE SUMMARY (' + pmEsc(yrTxt) + ')</div>' +
-    '<div class="sal-cert-date">S.G.S. High School, Pachora &nbsp;|&nbsp; Quotas: CL ' + (slState.quotas.CL || 12) + ', EL ' + (slState.quotas.EL || 15) + ', ML ' + (slState.quotas.ML || 20) + ', HPL ' + (slState.quotas.HPL || 20) + '</div>' +
-    '<table class="sal-f16-print-tbl">' +
-      '<thead><tr><th>#</th><th>Employee</th><th>Shalarth ID</th><th class="amt">CL Rem/Used</th><th class="amt">EL Rem/Used</th><th class="amt">ML Rem/Used</th><th class="amt">HPL Rem/Used</th><th class="amt">Pending Days</th></tr></thead>' +
-      '<tbody>' + rowsHtml + '</tbody>' +
-    '</table>' +
-    '<div class="sal-cert-foot"><div>Total Staff: ' + slState.employeeBalances.length + '</div><div class="sal-cert-sig">Head Master<br>S.G.S. High School, Pachora</div></div>' +
-  '</div></div>';
-  openCert('👥 Staff Leave Balances', html, 'a4', 'LEAVE_BAL');
-  setTimeout(function() { exportCertAsPDF('Staff_Leave_Balances_' + yrTxt + '.pdf'); }, 220);
-}
-
-function slRender() {
-  var sub = document.getElementById('sl_subtitle');
-  var yrTxt = slState.year === 'ALL' ? 'सर्व वर्षे' : (slState.year + ' वर्ष');
-  if (sub && slState.selfEmployee) {
-    sub.textContent = yrTxt + ' • ' + (slState.isAdmin ? 'Admin सर्व कर्मचारी नियंत्रण • ' : 'फक्त स्वतःची रजा नोंदवही • ') +
-      (slState.selfEmployee.name || currentUser.username) + ' (' + (slState.selfEmployee.shalarthId || '') + ')';
-  }
-  var kpi = document.getElementById('sl_kpiGrid');
-  var s = slState.summary || slComputeSummaryFallback(slState.records, slState.quotas, slState.year);
-  var clQ = s.clQuota || 12, elQ = s.elQuota || 15, mlQ = s.mlQuota || 20, hplQ = s.hplQuota || 20;
-  var clRem = s.clRemaining !== undefined ? s.clRemaining : Math.max(0, clQ - (s.clUsed || 0));
-  var elRem = s.elRemaining !== undefined ? s.elRemaining : Math.max(0, elQ - (s.elUsed || 0));
-  var mlRem = s.mlRemaining !== undefined ? s.mlRemaining : Math.max(0, mlQ - (s.mlUsed || 0));
-  var hplRem = s.hplRemaining !== undefined ? s.hplRemaining : Math.max(0, hplQ - (s.hplUsed || 0));
-  if (kpi) {
-    kpi.innerHTML =
-      '<div class="sal-kpi earn"><span>CL शिल्लक (' + clQ + ' पैकी)</span><b>' + pmEsc(clRem + ' दि. (वापर: ' + (s.clUsed || 0) + ')') + '</b></div>' +
-      '<div class="sal-kpi earn"><span>EL शिल्लक (' + elQ + ' पैकी)</span><b>' + pmEsc(elRem + ' दि. (वापर: ' + (s.elUsed || 0) + ')') + '</b></div>' +
-      '<div class="sal-kpi"><span>ML शिल्लक (' + mlQ + ' पैकी)</span><b>' + pmEsc(mlRem + ' दि. (वापर: ' + (s.mlUsed || 0) + ')') + '</b></div>' +
-      '<div class="sal-kpi"><span>HPL (' + hplRem + '/' + hplQ + ') | Duty/LWP</span><b>' + pmEsc((s.dutyUsed || 0) + ' / ' + (s.lwpUsed || 0)) + '</b></div>' +
-      '<div class="sal-kpi ded"><span>प्रलंबित अर्ज</span><b>' + pmEsc((s.pendingCount || 0) + ' (' + (s.pendingDays || 0) + ' दि.)') + '</b></div>';
-  }
-
-  slUpdateBalancePreview();
-  slRenderEmployeeBalances();
-
-  var cntLbl = document.getElementById('sl_countLbl');
-  if (cntLbl) cntLbl.textContent = '(' + slState.records.length + ')';
-
-  var box = document.getElementById('sl_listBody');
-  if (!box) return;
-  if (!slState.records.length) {
-    box.innerHTML = '<div class="pm-note">निवडलेल्या फिल्टरनुसार कोणतीही रजा नोंद आढळली नाही.</div>';
-    return;
-  }
-
-  box.innerHTML = slState.records.map(function(rec) {
-    var st = String(rec.status || 'Pending');
-    var stLow = st.toLowerCase();
-    var badgeCls = stLow === 'approved' ? 'sl-badge-approved' : (stLow === 'rejected' ? 'sl-badge-rejected' : 'sl-badge-pending');
-    var stMarathi = stLow === 'approved' ? '✅ मंजूर' : (stLow === 'rejected' ? '❌ नामंजूर' : '⏳ प्रलंबित');
-    var idArg = pmEsc(JSON.stringify(rec.leaveId));
-    var adminBtns = '';
-    if (slState.isAdmin) {
-      adminBtns = '<div class="sl-item-actions">';
-      if (stLow !== 'approved') {
-        adminBtns += '<button type="button" class="btn btn-green btn-sm" onclick="slReview(' + idArg + ', \'Approved\')">✅ मंजूर</button>';
-      }
-      if (stLow !== 'rejected') {
-        adminBtns += '<button type="button" class="btn btn-orange btn-sm" onclick="slReview(' + idArg + ', \'Rejected\')">❌ नामंजूर</button>';
-      }
-      adminBtns += '<button type="button" class="btn btn-red btn-sm" onclick="slDelete(' + idArg + ')">🗑️ Delete</button></div>';
-    }
-    return '<div class="sl-item">' +
-      '<div class="sl-item-top">' +
-        '<div>' +
-          '<div class="sl-item-name"><span class="sl-type-pill">' + pmEsc(rec.leaveType || 'CL') + '</span>' + pmEsc(rec.empName || rec.shalarthId) + '</div>' +
-          '<div class="sl-item-meta">' + pmEsc((rec.designation || '') + (rec.shalarthId ? ' • ' + rec.shalarthId : '')) +
-            ' | कालावधी: <b>' + pmEsc(salFmtDisplayDate(rec.fromDate)) + '</b> ते <b>' + pmEsc(salFmtDisplayDate(rec.toDate)) + '</b> (<b>' + pmEsc(rec.days) + ' दिवस</b>)</div>' +
-        '</div>' +
-        '<span class="sl-badge ' + badgeCls + '">' + stMarathi + '</span>' +
-      '</div>' +
-      '<div class="sl-item-reason">कारण: ' + pmEsc(rec.reason || '—') +
-        (rec.approvedBy || rec.remarks ? '<div style="margin-top:4px;font-size:11.5px;color:#ffd580">निर्णय: ' + pmEsc(rec.approvedBy || '—') + (rec.remarks ? ' • शेरा: ' + pmEsc(rec.remarks) : '') + '</div>' : '') +
-      '</div>' +
-      adminBtns +
-    '</div>';
-  }).join('');
-}
-
-function slApply() {
-  if (!currentUser) return;
-  var fromDate = (document.getElementById('sl_from') || {}).value || '';
-  var toDate = (document.getElementById('sl_to') || {}).value || '';
-  var days = parseFloat((document.getElementById('sl_days') || {}).value || '0');
-  var reason = String((document.getElementById('sl_reason') || {}).value || '').trim();
-  if (!fromDate || !toDate || toDate < fromDate) { slSetStatus('⚠️ योग्य पासून व पर्यंत तारीख निवडा.', 'err'); return; }
-  if (isNaN(days) || days <= 0 || days > 365) { slSetStatus('⚠️ दिवस ०.५ ते ३६५ दरम्यान असावेत.', 'err'); return; }
-  if (!reason) { slSetStatus('⚠️ रजेचे कारण लिहा.', 'err'); return; }
-
-  var payload = {
-    action: 'applyStaffLeave',
-    leaveType: slState.leaveType || 'CL',
-    fromDate: fromDate,
-    toDate: toDate,
-    days: days,
-    reason: reason,
-    empName: (slState.selfEmployee && slState.selfEmployee.name) || currentUser.label || '',
-    requesterUser: currentUser.username,
-    requesterRole: currentUser.role
-  };
-  if (slState.isAdmin) {
-    var aSel = document.getElementById('sl_applyEmp');
-    var sid = aSel ? aSel.value : '';
-    if (sid) {
-      payload.shalarthId = sid;
-      var found = slState.employees.filter(function(e) { return e.shalarthId === sid; })[0];
-      if (found) {
-        payload.empName = found.name || '';
-        payload.designation = found.designation || '';
-        payload.mobile = found.mobile || '';
-      }
-    }
-  }
-  var btn = document.getElementById('sl_applyBtn');
-  if (btn) btn.disabled = true;
-  slSetStatus('⏳ रजा अर्ज नोंदवला जात आहे...', 'load');
-  smartSave(payload, function(r) {
-    if (btn) btn.disabled = false;
-    if (r && r.status === 'ok') {
-      var rEl = document.getElementById('sl_reason');
-      if (rEl) rEl.value = '';
-      slSetStatus(r.message || '✅ रजा अर्ज नोंदवला.', 'ok');
-      slLoad();
-    } else if (r && r.status === 'queued') {
-      var rElQ = document.getElementById('sl_reason');
-      if (rElQ) rElQ.value = '';
-      slSetStatus(r.message || '📶 नेट नाही — रजा अर्ज Offline Queue मध्ये जतन केला आहे.', 'ok');
-      slUpdateBalancePreview();
-    } else {
-      slSetStatus('❌ ' + ((r && r.message) || 'अर्ज नोंदवता आला नाही.'), 'err');
-    }
-  });
-}
-
-function slReview(leaveId, decision) {
-  if (!slState.isAdmin) return;
-  var lbl = decision === 'Approved' ? 'मंजूर' : 'नामंजूर';
-  var remarks = prompt('रजा ' + lbl + ' करण्यासाठी शेरा (ऐच्छिक):', '');
-  if (remarks === null) return;
-  slSetStatus('⏳ रजा स्थिती अद्ययावत होत आहे...', 'load');
-  smartSave({
-    action: 'reviewStaffLeave',
-    leaveId: leaveId,
-    status: decision,
-    remarks: remarks.trim(),
-    requesterUser: currentUser.username,
-    requesterRole: currentUser.role
-  }, function(r) {
-    if (r && r.status === 'ok') {
-      slSetStatus(r.message || '✅ स्थिती अद्ययावत झाली.', 'ok');
-      slLoad();
-    } else {
-      slSetStatus('❌ ' + ((r && r.message) || 'अद्ययावत झाले नाही.'), 'err');
-    }
-  });
-}
-
-function slDelete(leaveId) {
-  if (!slState.isAdmin) return;
-  if (!confirm('ही रजा नोंद Delete करायची का? (Backup घेतला जाईल)')) return;
-  slSetStatus('⏳ रजा नोंद हटवत आहे...', 'load');
-  smartSave({
-    action: 'deleteStaffLeave',
-    leaveId: leaveId,
-    requesterUser: currentUser.username,
-    requesterRole: currentUser.role
-  }, function(r) {
-    if (r && r.status === 'ok') {
-      slSetStatus(r.message || '🗑️ रजा नोंद हटवली.', 'ok');
-      slLoad();
-    } else {
-      slSetStatus('❌ ' + ((r && r.message) || 'हटवता आले नाही.'), 'err');
-    }
-  });
-}
-
-function slExportPdf() {
-  if (!slState.records.length) { alert('⚠️ PDF साठी नोंदी उपलब्ध नाहीत.'); return; }
-  var rowsHtml = slState.records.map(function(rec, idx) {
-    return '<tr>' +
-      '<td>' + (idx + 1) + '</td>' +
-      '<td>' + pmEsc(rec.empName || rec.shalarthId) + '</td>' +
-      '<td>' + pmEsc(rec.leaveType) + '</td>' +
-      '<td>' + pmEsc(salFmtDisplayDate(rec.fromDate)) + '</td>' +
-      '<td>' + pmEsc(salFmtDisplayDate(rec.toDate)) + '</td>' +
-      '<td class="amt">' + pmEsc(rec.days) + '</td>' +
-      '<td>' + pmEsc(rec.status) + '</td>' +
-      '<td>' + pmEsc(rec.reason) + '</td>' +
-    '</tr>';
-  }).join('');
-  var html = '<div class="cert-page a4"><div class="sal-doc-frame">' +
-    '<div class="sal-cert-heading" style="margin-top:0">STAFF LEAVE REGISTER (कर्मचारी रजा नोंदवही)</div>' +
-    '<div class="sal-cert-date">S.G.S. High School, Pachora &nbsp;|&nbsp; Date: ' + pmEsc(salFmtDisplayDate(salTodayIso())) + '</div>' +
-    '<table class="sal-f16-print-tbl">' +
-      '<thead><tr><th>#</th><th>Employee</th><th>Type</th><th>From</th><th>To</th><th class="amt">Days</th><th>Status</th><th>Reason</th></tr></thead>' +
-      '<tbody>' + rowsHtml + '</tbody>' +
-    '</table>' +
-    '<div class="sal-cert-foot"><div>Total Records: ' + slState.records.length + '</div><div class="sal-cert-sig">Head Master<br>S.G.S. High School, Pachora</div></div>' +
-  '</div></div>';
-  openCert('🏖️ Staff Leave Register', html, 'a4', 'LEAVE');
-  setTimeout(function() { exportCertAsPDF('Staff_Leave_Register_' + salTodayIso() + '.pdf'); }, 220);
-}
-
-function slExportCsv() {
-  if (!slState.records.length) { alert('⚠️ CSV साठी नोंदी उपलब्ध नाहीत.'); return; }
-  var escCsv = function(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-  var headers = ['LeaveId','ShalarthId','EmpName','Designation','LeaveType','FromDate','ToDate','Days','Status','Reason','ApprovedBy','Remarks'];
-  var lines = [headers.join(',')];
-  slState.records.forEach(function(r) {
-    lines.push([r.leaveId, r.shalarthId, r.empName, r.designation, r.leaveType, r.fromDate, r.toDate, r.days, r.status, r.reason, r.approvedBy, r.remarks].map(escCsv).join(','));
-  });
-  var blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'Staff_Leave_Register_' + salTodayIso() + '.csv';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-}
-
-// =====================================================================
 // V19.65+ SPEED, EASE-OF-USE & UTILITY UPGRADES (11 FEATURES)
 // =====================================================================
 
@@ -18206,7 +17646,8 @@ function feeReceiptDownloadPng() {
   var stEl = document.getElementById('feeReceiptStatus');
   if (!cap || typeof html2canvas === 'undefined') { alert('⚠️ इमेज तयार करणे उपलब्ध नाही.'); return; }
   if (stEl) stEl.textContent = '⏳ पावती इमेज तयार होत आहे...';
-  html2canvas(cap, { scale: 2, backgroundColor: '#ffffff', useCORS: true }).then(function(canvas) {
+  sgsLoadPdfFonts_(function() {
+  html2canvas(cap, { scale: 2, backgroundColor: '#ffffff', useCORS: true, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } }).then(function(canvas) {
     var a = document.createElement('a');
     a.href = canvas.toDataURL('image/png');
     a.download = 'Fee_Receipt_' + ((_currentFeeReceipt && _currentFeeReceipt.regNo) || 'student') + '.png';
@@ -18214,6 +17655,7 @@ function feeReceiptDownloadPng() {
     a.click();
     setTimeout(function() { a.remove(); }, 300);
     if (stEl) stEl.textContent = '✅ पावती PNG डाउनलोड झाली!';
+  });
   });
 }
 
@@ -18228,7 +17670,8 @@ function feeReceiptShareWhatsApp() {
     return;
   }
   if (stEl) stEl.textContent = '⏳ पावती इमेज तयार होत आहे...';
-  html2canvas(cap, { scale: 2, backgroundColor: '#ffffff', useCORS: true }).then(function(canvas) {
+  sgsLoadPdfFonts_(function() {
+  html2canvas(cap, { scale: 2, backgroundColor: '#ffffff', useCORS: true, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } }).then(function(canvas) {
     canvas.toBlob(function(blob) {
       var fileName = 'Fee_Receipt_' + (o.regNo || 'student') + '.png';
       var file = blob ? new File([blob], fileName, { type: 'image/png' }) : null;
@@ -18248,6 +17691,7 @@ function feeReceiptShareWhatsApp() {
       window.open((mob ? 'https://wa.me/91' + mob : 'https://wa.me/') + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
       if (stEl) stEl.textContent = '✅ इमेज डाउनलोड झाली व WhatsApp उघडले — डाउनलोड झालेली इमेज जोडून पाठवा.';
     }, 'image/png');
+  });
   });
 }
 
@@ -18621,17 +18065,14 @@ function musterExportPdf(prefix) {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } }).then(function(canvas) {
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
       else doc.addPage('a4', 'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pdfW, pdfH);
       idx++; renderNext();
     }).catch(done);
   }
-  var go = function() { requestAnimationFrame(function() { requestAnimationFrame(renderNext); }); };
-  if (document.fonts && document.fonts.ready) {
-    Promise.all([document.fonts.load('400 11pt "Noto Serif Devanagari"'), document.fonts.ready]).then(go).catch(go);
-  } else go();
+  sgsLoadPdfFonts_(renderNext);
 }
 
 // =====================================================================
@@ -18805,17 +18246,14 @@ function exportCategorySummaryPdf(opts) {
   }
   function renderNext() {
     if (idx >= pages.length) { done(null); return; }
-    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false }).then(function(canvas) {
+    html2canvas(pages[idx], { scale: 1.85, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } }).then(function(canvas) {
       if (!doc) doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
       else doc.addPage('a4', 'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pdfW, pdfH);
       idx++; renderNext();
     }).catch(done);
   }
-  var go = function() { requestAnimationFrame(function() { requestAnimationFrame(renderNext); }); };
-  if (document.fonts && document.fonts.ready) {
-    Promise.all([document.fonts.load('400 11pt "Noto Serif Devanagari"'), document.fonts.ready]).then(go).catch(go);
-  } else go();
+  sgsLoadPdfFonts_(renderNext);
 }
 
 // =====================================================================
@@ -19470,7 +18908,6 @@ function renderMobileBottomNav_() {
   } else if (role === 'staff') {
     items = [
       { ic: '💼', lbl: 'पगार', pg: 'salarycert' },
-      { ic: '🏖️', lbl: 'रजा', pg: 'staffleave' },
       { ic: '❓', lbl: 'मदत', pg: 'help' }
     ];
   } else {
@@ -19613,7 +19050,6 @@ function renderQuickCommandList_() {
     { ic: '🎓', lbl: 'शिष्यवृत्ती नोंदवही', pg: 'scholarship', kw: 'scholarship शिष्यवृत्ती' },
     { ic: '🚪', lbl: 'घरी जाणारे विद्यार्थी', pg: 'earlyleave', kw: 'early leave घरी' },
     { ic: '💼', lbl: 'पगार दाखला', pg: 'salarycert', kw: 'salary पगार' },
-    { ic: '🏖️', lbl: 'रजा नोंदवही', pg: 'staffleave', kw: 'leave रजा' },
     { ic: '📊', lbl: 'सांख्यिकी अहवाल', pg: 'stats', kw: 'stats सांख्यिकी' },
     { ic: '📑', lbl: 'रिपोर्ट / PDF', pg: 'report', kw: 'report pdf रिपोर्ट' },
     { ic: '🛡️', lbl: 'Super Admin', pg: 'superadmin', kw: 'super admin backup recycle' },
@@ -20002,18 +19438,19 @@ function saDownloadContactDupesPdf() {
   var messyList = Array.isArray(r.messyPhones) ? r.messyPhones : [];
   var nowStr = (new Date()).toLocaleString('en-IN');
   var dupRows = items.map(function(x, idx) {
-    return '<tr><td>' + (idx + 1) + '</td><td><b>' + escRpHtml(x.kind || '') + '</b></td><td style="white-space:nowrap;font-family:monospace;font-size:12px">' + escRpHtml(x.value || '') + '</td><td>' + (x.students || []).map(escRpHtml).join('<br>') + '</td><td style="width:90px"></td></tr>';
+    return '<tr><td>' + (idx + 1) + '</td><td><b>' + escRpHtml(x.kind || '') + '</b></td><td style="white-space:nowrap;font-variant-numeric:tabular-nums;font-size:9.5pt">' + escRpHtml(x.value || '') + '</td><td>' + (x.students || []).map(escRpHtml).join('<br>') + '</td><td style="width:90px"></td></tr>';
   }).join('');
   var messyRows = messyList.map(function(p, idx) {
     var cls = [p.iyatta || '', p.tukdi || ''].filter(Boolean).join(' ');
-    return '<tr><td>' + (idx + 1) + '</td><td>' + escRpHtml(p.regNo || '') + '</td><td>' + escRpHtml(p.fullName || '') + '</td><td>' + escRpHtml(cls) + '</td><td>' + escRpHtml(p.field || '') + '</td><td style="font-family:monospace">' + escRpHtml(p.raw || '') + '</td><td style="font-family:monospace">' + escRpHtml(p.clean || '') + '</td></tr>';
+    return '<tr><td>' + (idx + 1) + '</td><td>' + escRpHtml(p.regNo || '') + '</td><td>' + escRpHtml(p.fullName || '') + '</td><td>' + escRpHtml(cls) + '</td><td>' + escRpHtml(p.field || '') + '</td><td style="font-variant-numeric:tabular-nums">' + escRpHtml(p.raw || '') + '</td><td style="font-variant-numeric:tabular-nums">' + escRpHtml(p.clean || '') + '</td></tr>';
   }).join('');
   var html = '<!doctype html><html lang="mr"><head><meta charset="utf-8"><title>संपर्क / आधार / PEN क्रॉस-चेक रिपोर्ट</title>' +
-    '<style>body{font-family:sans-serif;padding:20px;color:#111;line-height:1.4;font-size:12px}' +
-    'h1{font-size:18px;color:#0f2851;margin:0 0 4px}h2{font-size:14px;color:#1e3a5f;margin:4px 0 8px}h3{font-size:13px;color:#0f2851;margin:14px 0 6px}' +
-    'table{width:100%;border-collapse:collapse;margin:6px 0}th,td{border:1px solid #94a3b8;padding:5px 7px;text-align:left;vertical-align:top;font-size:11.5px}' +
+    '<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">' +
+    '<style>@page{size:A4;margin:0.75cm}body,body *{font-family:"Noto Serif Devanagari",serif!important}body{padding:0;margin:0;color:#111;line-height:1.45;font-size:10pt}' +
+    'h1{font-size:15pt;color:#0f2851;margin:0 0 4px}h2{font-size:11.5pt;color:#1e3a5f;margin:4px 0 8px}h3{font-size:10.5pt;color:#0f2851;margin:14px 0 6px}' +
+    'table{width:100%;border-collapse:collapse;margin:6px 0}th,td{border:1px solid #94a3b8;padding:5px 7px;text-align:left;vertical-align:top;font-size:9.2pt}' +
     'th{background:#e2e8f0;color:#0f172a}.box{border:1px solid #64748b;border-radius:6px;padding:8px 12px;background:#f8fafc;margin:8px 0}' +
-    '.sign{display:flex;justify-content:space-between;margin-top:34px;font-size:12px}@media print{button{display:none}}</style></head><body>' +
+    '.sign{display:flex;justify-content:space-between;margin-top:34px;font-size:9.5pt}@media print{button{display:none}}</style></head><body>' +
     '<h1>🏫 श्री. गोविंदराम सेक्सरिया हायस्कूल, पाचोरा</h1>' +
     '<h2>📞 मोबाईल / आधार / PEN क्रॉस-चेक व फोन नंबर स्वच्छता अहवाल (दुरुस्ती यादी)</h2>' +
     '<div class="box"><b>व्याप्ती:</b> ' + escRpHtml(scopeLabel) + ' &nbsp;|&nbsp; <b>दिनांक:</b> ' + escRpHtml(nowStr) + '<br>' +
@@ -20024,7 +19461,7 @@ function saDownloadContactDupesPdf() {
     (dupRows ? '<table><thead><tr><th>अ.क्र.</th><th>प्रकार</th><th>पूर्ण क्रमांक / मूल्य</th><th>संबंधित विद्यार्थी (वर्ग • Reg No)</th><th>दुरुस्ती शेरा</th></tr></thead><tbody>' + dupRows + '</tbody></table>' : '<p>✅ कोणतेही डुप्लिकेट आधार / PEN / मोबाईल (३+) आढळले नाहीत.</p>') +
     (messyRows ? '<h3>२. अस्वच्छ मोबाईल फॉरमॅट नोंदी (+91 / 0 / स्पेस / डॅश)</h3><table><thead><tr><th>अ.क्र.</th><th>Reg</th><th>विद्यार्थ्याचे नाव</th><th>वर्ग</th><th>रकाना</th><th>सध्याचा नंबर</th><th>स्वच्छ १०-अंकी</th></tr></thead><tbody>' + messyRows + '</tbody></table>' : '') +
     '<div class="sign"><span>वर्ग शिक्षक स्वाक्षरी: ___________________</span><span>मुख्याध्यापक / पर्यवेक्षक स्वाक्षरी: ___________________</span></div>' +
-    '<script>window.onload=function(){window.print();};</script></body></html>';
+    '<script>window.onload=function(){var go=function(){window.print();};if(document.fonts&&document.fonts.load){Promise.all([document.fonts.load(\'400 12pt "Noto Serif Devanagari"\',\'श्रीगोविंदराम\'),document.fonts.load(\'700 12pt "Noto Serif Devanagari"\',\'श्रीगोविंदराम\'),document.fonts.ready]).then(go).catch(go);}else{go();}};</script></body></html>';
   var w = window.open('', '_blank');
   if (w) { w.document.open(); w.document.write(html); w.document.close(); }
   else { alert('पॉप-अप ब्लॉक झाले आहे — कृपया ब्राउझरमध्ये Pop-up परवानगी द्या.'); }
@@ -20597,7 +20034,7 @@ function rp10ExportPdf() {
   }
   function next() {
     if (pIdx >= pageDivs.length) { done(null); return; }
-    html2canvas(pageDivs[pIdx], { scale: 1.85, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false })
+    html2canvas(pageDivs[pIdx], { scale: 1.85, useCORS: true, allowTaint: true, backgroundColor: '#ffffff', logging: false, onclone: function(cd){ sgsForcePdfSerifOnClone_(cd, null); } })
       .then(function(canvas) {
         var cw = canvas.width, ch = canvas.height;
         var pa = pdfW / pdfH, ia = cw / ch;
@@ -20611,11 +20048,7 @@ function rp10ExportPdf() {
         pIdx++; next();
       }).catch(done);
   }
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(function() { requestAnimationFrame(next); });
-  } else {
-    requestAnimationFrame(next);
-  }
+  sgsLoadPdfFonts_(next);
 }
 
 /* =====================================================================

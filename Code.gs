@@ -164,7 +164,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.09";   // V30.09: Speed optimizations (SW Cache-First for versioned/CDN assets & fonts, deferred parallel scripts, trimmed font weights, tuned PDF canvas scale, Apps Script Spreadsheet memoization) + prominent Web Reg No Change duplicate check button
+var SERVER_VERSION = "V30.10";   // V30.10: Noto Serif Devanagari enforced on all PDFs/Reports/Downloads (Devanagari subset preload + onclone lock + HTML->canvas exportStudentPDF & print popups), Staff Leave (रजा नोंदवही) completely removed, Web Reg No duplicate check hardened (no onblur race, full student info fallback, role-switch re-mount, numeric normalization)
 var SCHEMA_VERSION = 5;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite"];
 var _sgsSsMemo_ = {};
@@ -277,8 +277,7 @@ function validateSheetSchema_(forceFresh) {
       { name: "Users", headers: USER_HEADERS },
       { name: "LC", headers: LC_HEADERS },
       { name: "Bonafide", headers: BF_HEADERS },
-      { name: "Attendance", headers: AT_HEADERS },
-      { name: "StaffLeave", headers: STAFF_LEAVE_HEADERS }
+      { name: "Attendance", headers: AT_HEADERS }
     ];
     var issues = [];
     specs.forEach(function(sp) {
@@ -367,8 +366,7 @@ function doFixSheetSchema(d) {
       { name: "Users", headers: USER_HEADERS },
       { name: "LC", headers: LC_HEADERS },
       { name: "Bonafide", headers: BF_HEADERS },
-      { name: "Attendance", headers: AT_HEADERS },
-      { name: "StaffLeave", headers: STAFF_LEAVE_HEADERS }
+      { name: "Attendance", headers: AT_HEADERS }
     ];
     var fixedSheets = [], totalFixedCols = 0;
     specs.forEach(function(sp) {
@@ -984,9 +982,6 @@ function doGetCore_(e) {
   if (p.action === "auditStaffUsers") {
     return doAuditStaffUsers(p, cb);
   }
-  if (p.action === "getStaffLeaves") {
-    return doGetStaffLeaves(p, cb);
-  }
   if (p.action === "getSalaryMeta") {
     return doGetSalaryMeta(p, cb);
   }
@@ -1080,7 +1075,6 @@ function doGetCore_(e) {
       p.action === "renumberRolls" || p.action === "archiveLogNow" ||
       p.action === "saveEarlyLeave" || p.action === "markEarlyLeaveOut" || p.action === "shrinkSheets" || p.action === "rebuildFeesSummary" ||
       p.action === "startNewYear" || p.action === "archiveYear" || p.action === "backupArchiveFile" ||
-      p.action === "applyStaffLeave" || p.action === "reviewStaffLeave" || p.action === "deleteStaffLeave" ||
       p.action === "saveLcRequest" || p.action === "reviewLcRequest" || p.action === "issueLcFromRequest" ||
       p.action === "saveClassFees" || p.action === "saveFeeConcession" || p.action === "adjustFeeEntry" ||
       p.action === "setStudentStatus" || p.action === "saveHoliday" || p.action === "deleteHoliday" ||
@@ -1374,12 +1368,6 @@ function handleAction(d, cb) {
       result = doRunBackup(d);
     } else if (action === "setBackupSchedule") {
       result = doSetBackupSchedule(d);
-    } else if (action === "applyStaffLeave") {
-      result = doApplyStaffLeave(d);
-    } else if (action === "reviewStaffLeave") {
-      result = doReviewStaffLeave(d);
-    } else if (action === "deleteStaffLeave") {
-      result = doDeleteStaffLeave(d);
     } else if (action === "provisionStaffUsers") {
       result = doProvisionStaffUsersApi(d);
     } else if (action === "enableAuthEnforcement") {
@@ -7885,10 +7873,10 @@ var VALID_ROLES = ["super","master","deo","cert","teacher","peon","staff"];
 function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
 var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1, scanContactAndIdDuplicates:1, cleanStudentPhones:1, getClassActivityLog:1, getDiary:1, getLcRequests:1, getClassReportMovements:1, updateStudentEngName:1, checkClassFreshness:1, getStaffQuickDash:1};   // V30.00
-// Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला, स्वतःची रजा नोंदवही
-var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1};
-// Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16, स्वतःची रजा नोंदवही आणि स्वतःचा Password बदलू शकतो
-var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, getStaffLeaves:1, applyStaffLeave:1, changePassword:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1};
+// Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला
+var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1};
+// Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16 आणि स्वतःचा Password बदलू शकतो
+var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, changePassword:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1};
 var _authSecretMem = null;
 
 function authSecret_() {
@@ -12154,431 +12142,6 @@ function doProvisionStaffUsersApi(d) {
 }
 
 // ============================================================================
-// OPTION 1B — STAFF LEAVE REGISTER (रजा नोंदवही) — StaffLeave Sheet
-// ============================================================================
-var STAFF_LEAVE_HEADERS = [
-  "LeaveId","Timestamp","ShalarthId","EmpName","Designation","Mobile",
-  "LeaveType","FromDate","ToDate","Days","Reason","Status","ApprovedBy","Remarks"
-];
-var VALID_LEAVE_TYPES_ = {CL:1, EL:1, ML:1, HPL:1, DUTY:1, LWP:1};
-
-function getStaffLeaveSheet_(create) {
-  var ss = sgsActiveSs_();
-  var sh = ss.getSheetByName("StaffLeave");
-  if (!sh && create) {
-    sh = getOrCreateSheet("StaffLeave", STAFF_LEAVE_HEADERS);
-    try { sh.setFrozenRows(1); } catch (eF) {}
-  }
-  return sh;
-}
-
-function leaveDateValid_(s) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(s || "").trim());
-}
-
-function leaveUserLookup_(username) {
-  var u = salStr_(username);
-  if (!u) return { label: "", mobile: "" };
-  try {
-    var uSh = getUsersSheet();
-    ensureCols_(uSh, 6);
-    if (uSh.getLastRow() > 1) {
-      var rows = uSh.getRange(2, 1, uSh.getLastRow() - 1, 6).getValues();
-      for (var i = 0; i < rows.length; i++) {
-        if (salStr_(rows[i][0]) === u) {
-          return { label: salStr_(rows[i][3]) || u, mobile: last10Digits_(rows[i][5]) || last10Digits_(u) };
-        }
-      }
-    }
-  } catch (e) {}
-  return { label: u, mobile: last10Digits_(u) };
-}
-
-function resolveLeaveSelfIdentity_(p) {
-  var mob10 = resolveRequesterMobile10_(p);
-  var reqUser = salStr_(p.requesterUser);
-  var uInfo = leaveUserLookup_(reqUser);
-  if (!mob10) mob10 = uInfo.mobile;
-
-  try {
-    if (mob10 && mob10.length >= 10) {
-      var salSs = sgsOpenById_(SALARY_SHEET_ID);
-      var months = readSalaryMonths_(salSs);
-      var staticMap = readEmpStaticMap_(salSs);
-      var emps = buildSalaryEmployeesInternal_(salSs, months, staticMap);
-      for (var i = 0; i < emps.length; i++) {
-        if (empMatchesMobile10_(emps[i], mob10)) {
-          return {
-            shalarthId: emps[i].shalarthId,
-            name: emps[i].name || uInfo.label || reqUser,
-            designation: emps[i].designation || "",
-            mobile: last10Digits_(emps[i].mobile) || mob10
-          };
-        }
-      }
-    }
-  } catch (e) {}
-
-  return {
-    shalarthId: "USER:" + (reqUser || mob10 || "staff"),
-    name: uInfo.label || reqUser || mob10 || "Employee",
-    designation: normRole_(p.requesterRole).toUpperCase(),
-    mobile: mob10
-  };
-}
-
-function leaveRowToObj_(r, rowNum) {
-  return {
-    leaveId: salStr_(r[0]),
-    timestamp: salStr_(r[1]),
-    shalarthId: salStr_(r[2]),
-    empName: salStr_(r[3]),
-    designation: salStr_(r[4]),
-    mobile: salStr_(r[5]),
-    leaveType: salStr_(r[6]),
-    fromDate: fmt(r[7]),
-    toDate: fmt(r[8]),
-    days: parseFloat(r[9]) || 0,
-    reason: salStr_(r[10]),
-    status: salStr_(r[11]) || "Pending",
-    approvedBy: salStr_(r[12]),
-    remarks: salStr_(r[13]),
-    rowIndex: rowNum || 0
-  };
-}
-
-function getLeaveQuotas_() {
-  var q = { CL: 12, EL: 15, ML: 20, HPL: 20 };
-  try {
-    var raw = PropertiesService.getScriptProperties().getProperty("LEAVE_QUOTAS_JSON");
-    if (raw) {
-      var parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") {
-        ["CL","EL","ML","HPL"].forEach(function(k) {
-          var v = parseInt(parsed[k], 10);
-          if (!isNaN(v) && v > 0) q[k] = v;
-        });
-      }
-    }
-  } catch (e) {}
-  return q;
-}
-
-function computeLeaveSummary_(records, targetYear) {
-  var q = getLeaveQuotas_();
-  var yr = salStr_(targetYear);
-  if (!yr) {
-    try { yr = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy"); } catch (e) { yr = String(new Date().getFullYear()); }
-  }
-  var useAllYears = yr.toUpperCase() === "ALL";
-  var used = { CL: 0, EL: 0, ML: 0, HPL: 0, DUTY: 0, LWP: 0 };
-  var pend = { CL: 0, EL: 0, ML: 0, HPL: 0, DUTY: 0, LWP: 0 };
-  var pendingDays = 0;
-  var pendingCount = 0;
-  var approvedCount = 0;
-  var rejectedCount = 0;
-  (records || []).forEach(function(rec) {
-    var recYear = salStr_(rec.fromDate).slice(0, 4);
-    if (!useAllYears && recYear && recYear !== yr) return;
-    var st = (rec.status || "").toLowerCase();
-    var tp = (rec.leaveType || "CL").toUpperCase();
-    var d = parseFloat(rec.days) || 0;
-    if (st === "approved") {
-      approvedCount++;
-      used[tp] = (used[tp] || 0) + d;
-    } else if (st === "rejected") {
-      rejectedCount++;
-    } else {
-      pendingCount++;
-      pendingDays += d;
-      pend[tp] = (pend[tp] || 0) + d;
-    }
-  });
-  var clUsed = used.CL || 0, elUsed = used.EL || 0, mlUsed = used.ML || 0, hplUsed = used.HPL || 0;
-  return {
-    year: yr,
-    clUsed: clUsed,
-    clPending: pend.CL || 0,
-    clQuota: q.CL,
-    clRemaining: Math.max(0, q.CL - clUsed),
-    elUsed: elUsed,
-    elPending: pend.EL || 0,
-    elQuota: q.EL,
-    elRemaining: Math.max(0, q.EL - elUsed),
-    mlUsed: mlUsed,
-    mlPending: pend.ML || 0,
-    mlQuota: q.ML,
-    mlRemaining: Math.max(0, q.ML - mlUsed),
-    hplUsed: hplUsed,
-    hplPending: pend.HPL || 0,
-    hplQuota: q.HPL,
-    hplRemaining: Math.max(0, q.HPL - hplUsed),
-    dutyUsed: used.DUTY || 0,
-    lwpUsed: used.LWP || 0,
-    pendingCount: pendingCount,
-    pendingDays: pendingDays,
-    approvedCount: approvedCount,
-    rejectedCount: rejectedCount
-  };
-}
-
-function doGetStaffLeaves(p, cb) {
-  try {
-    var role = normRole_(p.requesterRole);
-    if (VALID_ROLES.indexOf(role) === -1) {
-      return wrap(cb, {status:"error", code:"forbidden", message:"अवैध भूमिका."});
-    }
-    var isAdmin = isMasterOrClerk_(role);
-    var selfIdentity = resolveLeaveSelfIdentity_(p);
-    var sh = getStaffLeaveSheet_(false);
-    var all = [];
-    if (sh && sh.getLastRow() > 1) {
-      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, STAFF_LEAVE_HEADERS.length).getValues();
-      for (var i = 0; i < rows.length; i++) {
-        if (!salStr_(rows[i][0])) continue;
-        all.push(leaveRowToObj_(rows[i], i + 2));
-      }
-    }
-
-    var filterSid = salStr_(p.shalarthId).toUpperCase();
-    var filterStatus = salStr_(p.status).toLowerCase();
-    var summaryYear = salStr_(p.year);
-    if (!summaryYear) {
-      try { summaryYear = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy"); } catch (eY) { summaryYear = String(new Date().getFullYear()); }
-    }
-    var reqMob10 = last10Digits_(selfIdentity.mobile);
-    var selfSidU = salStr_(selfIdentity.shalarthId).toUpperCase();
-
-    var filtered = all.filter(function(rec) {
-      if (!isAdmin) {
-        var rSidU = salStr_(rec.shalarthId).toUpperCase();
-        var rMob10 = last10Digits_(rec.mobile);
-        var matchSid = selfSidU && rSidU === selfSidU;
-        var matchMob = reqMob10 && rMob10 && rMob10 === reqMob10;
-        if (!matchSid && !matchMob) return false;
-      } else if (filterSid && filterSid !== "ALL") {
-        if (salStr_(rec.shalarthId).toUpperCase() !== filterSid) return false;
-      }
-      if (filterStatus && filterStatus !== "all") {
-        if (salStr_(rec.status).toLowerCase() !== filterStatus) return false;
-      }
-      return true;
-    });
-
-    filtered.sort(function(a, b) {
-      if (a.fromDate !== b.fromDate) return a.fromDate > b.fromDate ? -1 : 1;
-      return a.leaveId > b.leaveId ? -1 : 1;
-    });
-
-    // Summary is computed for the active employee (self for non-admin; selected employee or all for admin)
-    var sumBase = (!isAdmin || (filterSid && filterSid !== "ALL"))
-      ? all.filter(function(rec) {
-          var rSidU = salStr_(rec.shalarthId).toUpperCase();
-          var rMob10 = last10Digits_(rec.mobile);
-          if (isAdmin && filterSid && filterSid !== "ALL") return rSidU === filterSid;
-          return (selfSidU && rSidU === selfSidU) || (reqMob10 && rMob10 && rMob10 === reqMob10);
-        })
-      : all.filter(function(rec) {
-          var rSidU = salStr_(rec.shalarthId).toUpperCase();
-          var rMob10 = last10Digits_(rec.mobile);
-          return (selfSidU && rSidU === selfSidU) || (reqMob10 && rMob10 && rMob10 === reqMob10);
-        });
-
-    var employeeBalances = [];
-    if (isAdmin) {
-      var empMap = {};
-      all.forEach(function(rec) {
-        var key = salStr_(rec.shalarthId || rec.empName).toUpperCase();
-        if (!key) return;
-        if (!empMap[key]) {
-          empMap[key] = { shalarthId: rec.shalarthId || key, empName: rec.empName || rec.shalarthId || key, designation: rec.designation || "", recs: [] };
-        }
-        empMap[key].recs.push(rec);
-      });
-      employeeBalances = Object.keys(empMap).map(function(k) {
-        var eObj = empMap[k];
-        var es = computeLeaveSummary_(eObj.recs, summaryYear);
-        return {
-          shalarthId: eObj.shalarthId,
-          empName: eObj.empName,
-          designation: eObj.designation,
-          clUsed: es.clUsed, clQuota: es.clQuota, clRemaining: es.clRemaining,
-          elUsed: es.elUsed, elQuota: es.elQuota, elRemaining: es.elRemaining,
-          mlUsed: es.mlUsed, mlQuota: es.mlQuota, mlRemaining: es.mlRemaining,
-          hplUsed: es.hplUsed, hplQuota: es.hplQuota, hplRemaining: es.hplRemaining,
-          pendingCount: es.pendingCount, pendingDays: es.pendingDays
-        };
-      }).sort(function(a, b) { return String(a.empName).localeCompare(String(b.empName)); });
-    }
-
-    return wrap(cb, {
-      status: "ok",
-      isAdmin: isAdmin,
-      selfEmployee: selfIdentity,
-      records: filtered,
-      summary: computeLeaveSummary_(sumBase, summaryYear),
-      employeeBalances: employeeBalances,
-      schoolPendingCount: isAdmin ? all.filter(function(x) { return (x.status || "Pending").toLowerCase() === "pending"; }).length : undefined
-    });
-  } catch (err) {
-    return wrap(cb, {status:"error", message:"रजा नोंदवही त्रुटी: " + (err.message || err.toString())});
-  }
-}
-
-function doApplyStaffLeave(d) {
-  var role = normRole_(d.requesterRole);
-  if (VALID_ROLES.indexOf(role) === -1) {
-    return {status:"error", code:"forbidden", message:"अधिकार नाही."};
-  }
-  var isAdmin = isMasterOrClerk_(role);
-  var leaveType = salStr_(d.leaveType || "CL").toUpperCase();
-  if (!VALID_LEAVE_TYPES_[leaveType]) {
-    return {status:"error", message:"रजेचा प्रकार अमान्य आहे (CL / EL / ML / HPL / DUTY / LWP)."};
-  }
-  var fromDate = salStr_(d.fromDate);
-  var toDate = salStr_(d.toDate);
-  if (!leaveDateValid_(fromDate) || !leaveDateValid_(toDate)) {
-    return {status:"error", message:"तारीख YYYY-MM-DD स्वरूपात हवी."};
-  }
-  if (toDate < fromDate) {
-    return {status:"error", message:"'पर्यंत तारीख' ही 'पासून तारीख' पेक्षा लहान असू शकत नाही."};
-  }
-  var days = parseFloat(d.days);
-  if (isNaN(days) || days <= 0 || days > 365) {
-    return {status:"error", message:"रजेचे दिवस ०.५ ते ३६५ दरम्यान असावेत."};
-  }
-  var reason = salStr_(d.reason);
-  if (!reason) {
-    return {status:"error", message:"रजेचे कारण लिहिणे आवश्यक आहे."};
-  }
-
-  var targetSid = salStr_(d.shalarthId);
-  var targetName = salStr_(d.empName);
-  var targetDesig = salStr_(d.designation);
-  var targetMob = last10Digits_(d.mobile);
-
-  if (!isAdmin || !targetSid) {
-    var selfId = resolveLeaveSelfIdentity_(d);
-    targetSid = selfId.shalarthId;
-    targetName = selfId.name;
-    targetDesig = selfId.designation;
-    targetMob = selfId.mobile;
-  } else if (!targetName) {
-    try {
-      var salSs = sgsOpenById_(SALARY_SHEET_ID);
-      var staticMap = readEmpStaticMap_(salSs);
-      var st = staticMap[targetSid.toUpperCase()];
-      if (st) {
-        targetName = st.name || targetSid;
-        targetDesig = targetDesig || st.designation || "";
-        targetMob = targetMob || last10Digits_(st.mobile);
-      }
-    } catch (e) {}
-  }
-
-  var lock = LockService.getScriptLock();
-  var locked = false;
-  try {
-    lockWaitTimed_(lock, 20000); locked = true;
-    var sh = getStaffLeaveSheet_(true);
-    var leaveId = "LV" + Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyyMMddHHmmss") + Math.floor(100 + Math.random() * 900);
-    var ts = Utilities.formatDate(new Date(), "Asia/Kolkata", "dd/MM/yyyy HH:mm");
-    var row = [
-      leaveId, ts, targetSid, targetName || targetSid, targetDesig, targetMob,
-      leaveType, fromDate, toDate, days, reason, "Pending", "", ""
-    ];
-    ensureRows_(sh, sh.getLastRow() + 1);
-    sh.appendRow(row);
-    return {
-      status: "ok",
-      mode: "created",
-      serial: leaveId,
-      rowIndex: sh.getLastRow(),
-      ref: targetSid + " (" + leaveType + " " + days + "d)",
-      extra: { record: leaveRowToObj_(row, sh.getLastRow()) },
-      message: "✅ रजा अर्ज नोंदवला (" + leaveId + ")"
-    };
-  } catch (err) {
-    return {status:"error", message: err.message || err.toString()};
-  } finally {
-    if (locked) try { lock.releaseLock(); } catch (e) {}
-  }
-}
-
-function doReviewStaffLeave(d) {
-  var role = normRole_(d.requesterRole);
-  if (!isMasterOrClerk_(role)) {
-    return {status:"error", code:"forbidden", message:"रजा मंजूर/नामंजूर करण्याचा अधिकार फक्त Super Master, Master व लिपिक यांना आहे."};
-  }
-  var leaveId = salStr_(d.leaveId);
-  var decision = salStr_(d.status);
-  if (!leaveId || (decision !== "Approved" && decision !== "Rejected" && decision !== "Pending")) {
-    return {status:"error", message:"LeaveId व वैध स्थिती (Approved / Rejected) आवश्यक आहे."};
-  }
-  var remarks = salStr_(d.remarks);
-  var lock = LockService.getScriptLock();
-  var locked = false;
-  try {
-    lockWaitTimed_(lock, 20000); locked = true;
-    var sh = getStaffLeaveSheet_(false);
-    if (!sh || sh.getLastRow() < 2) return {status:"error", message:"StaffLeave शीट रिकामी आहे."};
-    var rowNum = findRowByKey(sh, 1, leaveId);
-    if (!rowNum) return {status:"error", message:"रजा नोंद सापडली नाही (" + leaveId + ")."};
-    var row = sh.getRange(rowNum, 1, 1, STAFF_LEAVE_HEADERS.length).getValues()[0];
-    row[11] = decision;
-    row[12] = (decision === "Pending") ? "" : (salStr_(d.requesterUser) || role);
-    row[13] = remarks;
-    sh.getRange(rowNum, 1, 1, STAFF_LEAVE_HEADERS.length).setValues([row]);
-    var lbl = decision === "Approved" ? "मंजूर" : (decision === "Rejected" ? "नामंजूर" : "प्रलंबित");
-    return {
-      status: "ok",
-      mode: "updated",
-      serial: leaveId,
-      rowIndex: rowNum,
-      ref: leaveId + ":" + decision,
-      extra: { record: leaveRowToObj_(row, rowNum) },
-      message: "✅ रजा स्थिती अद्ययावत: " + lbl
-    };
-  } catch (err) {
-    return {status:"error", message: err.message || err.toString()};
-  } finally {
-    if (locked) try { lock.releaseLock(); } catch (e) {}
-  }
-}
-
-function doDeleteStaffLeave(d) {
-  var role = normRole_(d.requesterRole);
-  if (!isMasterOrClerk_(role)) {
-    return {status:"error", code:"forbidden", message:"रजा नोंद हटवण्याचा अधिकार फक्त Super Master, Master व लिपिक यांना आहे."};
-  }
-  var leaveId = salStr_(d.leaveId);
-  if (!leaveId) return {status:"error", message:"LeaveId आवश्यक आहे."};
-  var lock = LockService.getScriptLock();
-  var locked = false;
-  try {
-    lockWaitTimed_(lock, 20000); locked = true;
-    var sh = getStaffLeaveSheet_(false);
-    if (!sh || sh.getLastRow() < 2) return {status:"error", message:"StaffLeave शीट रिकामी आहे."};
-    var rowNum = findRowByKey(sh, 1, leaveId);
-    if (!rowNum) return {status:"error", message:"रजा नोंद सापडली नाही."};
-    var row = sh.getRange(rowNum, 1, 1, STAFF_LEAVE_HEADERS.length).getValues()[0];
-    backupDeleted_("StaffLeave", STAFF_LEAVE_HEADERS, [row], d.requesterUser || role, "प्रशासकाने रजा नोंद हटवली");
-    sh.deleteRow(rowNum);
-    return {
-      status: "ok",
-      mode: "deleted",
-      serial: leaveId,
-      ref: leaveId,
-      message: "🗑️ रजा नोंद हटवली व Backup घेतली."
-    };
-  } catch (err) {
-    return {status:"error", message: err.message || err.toString()};
-  } finally {
-    if (locked) try { lock.releaseLock(); } catch (e) {}
-  }
-}
-
-// ============================================================================
 // FORM 16 GOOGLE DRIVE ARCHIVE (2018-19 .. 2025-26+) — PAN BASED LOOKUP
 // ============================================================================
 var FORM16_DRIVE_FOLDER_ID_DEFAULT = "1T8G9LAv5zZbb1NfXq-robEmpNUmBqzZx";
@@ -14205,7 +13768,7 @@ function doGetDeletedBackupList(p, cb) {
       return wrap(cb, {status: "error", code: "forbidden", message: "Recycle Bin अधिकार फक्त Master / Super Master ला आहे."});
     }
     var type = String(p.type || "Students").trim();
-    var allowedTypes = ["Students", "Scholarship", "EarlyLeave", "StaffLeave", "Transport", "Attendance", "Fees"];
+    var allowedTypes = ["Students", "Scholarship", "EarlyLeave", "Transport", "Attendance", "Fees"];
     if (allowedTypes.indexOf(type) === -1) type = "Students";
     var shName = "Deleted_" + type;
     var sh = null;
@@ -14279,7 +13842,7 @@ function doRestoreDeletedRecord(d) {
     var fullRow = bkSh.getRange(backupRow, 1, 1, lc).getValues()[0];
     var payload = fullRow.slice(3);
     var ss = sgsActiveSs_();
-    var targetSheetName = (type === "StaffLeave") ? "StaffLeave" : (type === "EarlyLeave" ? "EarlyLeave" : type);
+    var targetSheetName = (type === "EarlyLeave" ? "EarlyLeave" : type);
     var targetSh = ss.getSheetByName(targetSheetName);
     if (!targetSh) return {status: "error", message: "लक्ष्य शीट '" + targetSheetName + "' सापडली नाही."};
 
@@ -15289,40 +14852,13 @@ function doGetLiveAttTicker(p, cb) {
   }
 }
 
-// ===== V30.03: Staff Leave & Salary Quick Dashboard (StaffLeave + SALARY_SHEET_ID) =====
+// ===== V30.10: Staff Salary Quick Summary (SALARY_SHEET_ID) =====
 function doGetStaffQuickDash(p, cb) {
   try {
     var role = normRole_(p.requesterRole);
     if (p._authed && VALID_ROLES.indexOf(role) === -1) {
       return wrap(cb, {status:"error", code:"forbidden", message:"अवैध भूमिका."});
     }
-    var selfId = resolveLeaveSelfIdentity_(p);
-    var selfSidU = salStr_(selfId.shalarthId).toUpperCase();
-    var selfMob10 = last10Digits_(selfId.mobile);
-
-    var approved = 0, pending = 0, rejected = 0, totalDays = 0, lastDecision = "";
-    var shL = getStaffLeaveSheet_(false);
-    if (shL && shL.getLastRow() >= 2) {
-      var lRows = shL.getRange(2, 1, shL.getLastRow() - 1, STAFF_LEAVE_HEADERS.length).getValues();
-      for (var i = lRows.length - 1; i >= 0; i--) {
-        if (!salStr_(lRows[i][0])) continue;
-        var rec = leaveRowToObj_(lRows[i], i + 2);
-        var rSidU = salStr_(rec.shalarthId).toUpperCase();
-        var rMob10 = last10Digits_(rec.mobile);
-        var matchSid = selfSidU && rSidU === selfSidU;
-        var matchMob = selfMob10 && rMob10 && rMob10 === selfMob10;
-        if (!matchSid && !matchMob) continue;
-        var stL = salStr_(rec.status).toLowerCase();
-        if (/approved|मंजूर/.test(stL)) { approved++; totalDays += (rec.days || 0); }
-        else if (/reject|नाकार/.test(stL)) { rejected++; }
-        else { pending++; }
-        if (!lastDecision) {
-          var stLabel = /approved|मंजूर/.test(stL) ? "मंजूर" : (/reject|नाकार/.test(stL) ? "नाकारले" : "प्रलंबित");
-          lastDecision = stLabel + (rec.fromDate ? (" (" + rec.fromDate + ")") : "");
-        }
-      }
-    }
-
     var lastSalaryLabel = "";
     try {
       var salSs = sgsOpenById_(SALARY_SHEET_ID);
@@ -15334,11 +14870,6 @@ function doGetStaffQuickDash(p, cb) {
 
     return wrap(cb, {
       status: "ok",
-      approvedCount: approved,
-      pendingCount: pending,
-      rejectedCount: rejected,
-      totalLeaveDays: totalDays,
-      lastDecision: lastDecision || "अद्याप नोंद नाही",
       lastSalaryLabel: lastSalaryLabel || "पगार दाखला तयार"
     });
   } catch (err) {
@@ -15395,11 +14926,11 @@ function regNoReqRowToObj_(r, rowNum) {
 
 function findRegNoRowCi_(sh, col1Based, target) {
   if (!sh || sh.getLastRow() < 2) return 0;
-  var t = String(target || "").trim().toLowerCase();
+  var t = String(target || "").trim().replace(/\.0+$/, "").toLowerCase();
   if (!t) return 0;
   var vals = sh.getRange(2, col1Based, sh.getLastRow() - 1, 1).getValues();
   for (var i = 0; i < vals.length; i++) {
-    if (String(vals[i][0] || "").trim().toLowerCase() === t) return i + 2;
+    if (String(vals[i][0] || "").trim().replace(/\.0+$/, "").toLowerCase() === t) return i + 2;
   }
   return 0;
 }
@@ -15464,8 +14995,8 @@ function doCheckRegNoDuplicate(p, cb) {
     if (role !== "cert" && role !== "master" && role !== "super") {
       return wrap(cb, {status:"error", code:"forbidden", message:"ही सुविधा फक्त Certificate User, Master आणि Super Master यांच्यासाठी आहे."});
     }
-    var regNo = String(p.regNo || p.newRegNo || "").trim();
-    var excludeOld = String(p.excludeOldRegNo || "").trim().toLowerCase();
+    var regNo = String(p.regNo || p.newRegNo || "").trim().replace(/\.0+$/, "");
+    var excludeOld = String(p.excludeOldRegNo || "").trim().replace(/\.0+$/, "").toLowerCase();
     if (!regNo) {
       return wrap(cb, {status:"error", message:"कृपया तपासण्यासाठी रजिस्टर क्रमांक नोंदवा."});
     }
@@ -15476,7 +15007,8 @@ function doCheckRegNoDuplicate(p, cb) {
       var dupRow = findRegNoRowCi_(shStu, 3, regNo);
       if (dupRow) {
         var stuObj = buildFullStudentObjFromRow_(shStu, dupRow);
-        if (stuObj && (!excludeOld || stuObj.regNo.toLowerCase() !== excludeOld)) {
+        var stuRegN = stuObj ? String(stuObj.regNo || "").trim().replace(/\.0+$/, "").toLowerCase() : "";
+        if (stuObj && (!excludeOld || stuRegN !== excludeOld)) {
           dupStudent = stuObj;
         }
       }
@@ -15488,7 +15020,7 @@ function doCheckRegNoDuplicate(p, cb) {
       var targetL = regNo.toLowerCase();
       for (var i = rows.length - 1; i >= 0; i--) {
         if (String(rows[i][18] || "").trim().toUpperCase() === "PENDING" &&
-            String(rows[i][5] || "").trim().toLowerCase() === targetL) {
+            String(rows[i][5] || "").trim().replace(/\.0+$/, "").toLowerCase() === targetL) {
           pendingReq = regNoReqRowToObj_(rows[i], i + 2);
           break;
         }

@@ -1,5 +1,5 @@
 /* =====================================================================
- * SGS School Management System — V30.09 Sheet Maintenance Suite (Web)
+ * SGS School Management System — V30.10 Sheet Maintenance Suite (Web)
  * 11 Tools (excluding Sensitive Field Approval):
  * Orphan Audit/Clean, Reg No Impact/Rollback (in v30_features.js),
  * Duplicate Student Merge, LC-Active Mismatch, Date/Text/DOB-Words
@@ -310,7 +310,7 @@
     c.className = 'v30-card';
     c.style.marginTop = '14px';
     c.innerHTML =
-      '<div class="v30-card-title"><span>🛠️ Google Sheet संपूर्ण डेटा मेंटेनन्स व स्वच्छता (V30.09)</span>' +
+      '<div class="v30-card-title"><span>🛠️ Google Sheet संपूर्ण डेटा मेंटेनन्स व स्वच्छता (V30.10)</span>' +
       '<button type="button" class="btn btn-gold btn-sm" onclick="sm3007PrintHealthPdf()">🖨️ आरोग्य PDF</button></div>' +
       '<div class="sm3007-grid">' +
         '<button type="button" class="btn btn-blue btn-sm" onclick="sm3007ScanOrphans()">🔎 अनाथ नोंदी तपासा</button>' +
@@ -342,7 +342,7 @@
     c.className = 'v30-card';
     c.style.marginTop = '12px';
     c.innerHTML =
-      '<div class="v30-card-title"><span>🩺 मासिक Sheet डेटा आरोग्य सारांश (V30.09)</span>' +
+      '<div class="v30-card-title"><span>🩺 मासिक Sheet डेटा आरोग्य सारांश (V30.10)</span>' +
         '<div style="display:flex;gap:6px">' +
           '<button type="button" class="btn btn-blue btn-sm" onclick="sm3007LoadMonthlyHealth(\'sm3007_healthDashBody\')">🔄 तपासा</button>' +
           '<button type="button" class="btn btn-gold btn-sm" onclick="sm3007PrintHealthPdf()">🖨️ A4 PDF</button>' +

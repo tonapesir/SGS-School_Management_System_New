@@ -1,5 +1,5 @@
 /* =====================================================================
- * SGS School Management System — V30.05 Modular Feature Suite (All 18 + Reg No Change Approval: Cert -> Master/Super)
+ * SGS School Management System — V30.10 Modular Feature Suite (All PDFs Noto Serif Devanagari, Staff Leave Removed, Reg No Duplicate Check Hardened)
  * Compatible with existing script.js & Code.gs (zero breaking changes).
  * ===================================================================== */
 (function () {
@@ -27,7 +27,6 @@
     earlyleave: { ic: '🚪', lbl: 'घरी जाणारे' },
     scholarship: { ic: '🎓', lbl: 'शिष्यवृत्ती' },
     salarycert: { ic: '💼', lbl: 'पगार दाखला' },
-    staffleave: { ic: '🏖️', lbl: 'रजा नोंदवही' },
     maintenance: { ic: '🔧', lbl: 'मेंटेनन्स' },
     dataqc: { ic: '🔎', lbl: 'डेटा तपासणी' }
   };
@@ -413,15 +412,15 @@
     g.addColorStop(1, '#1e3a8a');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 720, 420);
     ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 8; ctx.strokeRect(18, 18, 684, 384);
-    ctx.fillStyle = '#fde68a'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#fde68a'; ctx.font = 'bold 26px "Noto Serif Devanagari",serif'; ctx.textAlign = 'center';
     ctx.fillText('श्री गोविंदराम सेक्सरिया हायस्कूल, पाचोरा', 360, 82);
-    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 38px sans-serif';
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 38px "Noto Serif Devanagari",serif';
     ctx.fillText('🎂 वाढदिवसाच्या हार्दिक शुभेच्छा! 🎉', 360, 152);
-    ctx.fillStyle = '#86efac'; ctx.font = 'bold 36px sans-serif';
+    ctx.fillStyle = '#86efac'; ctx.font = 'bold 36px "Noto Serif Devanagari",serif';
     ctx.fillText(String(name || 'विद्यार्थी'), 360, 228);
-    ctx.fillStyle = '#cbd5e1'; ctx.font = '24px sans-serif';
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '24px "Noto Serif Devanagari",serif';
     ctx.fillText('वर्ग: ' + String(clsLabel || '') + '  |  दिनांक: ' + new Date().toLocaleDateString('en-IN'), 360, 282);
-    ctx.fillStyle = '#fde68a'; ctx.font = 'italic 22px sans-serif';
+    ctx.fillStyle = '#fde68a'; ctx.font = 'italic 22px "Noto Serif Devanagari",serif';
     ctx.fillText('तुमचे पुढील आयुष्य सुख, आरोग्य व यशाने भरभरून जावो!', 360, 344);
     var waBtn = document.getElementById('v30_bdayWaBtn');
     if (waBtn) {
@@ -536,7 +535,7 @@
     c.className = 'v30-card';
     c.style.marginTop = '16px';
     c.innerHTML =
-      '<div class="v30-card-title"><span>📝 दुरुस्ती / बदल इतिहास फिल्टर (V30.05)</span>' +
+      '<div class="v30-card-title"><span>📝 दुरुस्ती / बदल इतिहास फिल्टर (V30.10)</span>' +
       '<button type="button" class="btn btn-blue btn-sm" onclick="v30LoadChangeLog(\'all\')">🔄 लोड करा</button></div>' +
       '<div class="v30-chip-row">' +
         '<button type="button" class="v30-chip active" data-cat="all" onclick="v30LoadChangeLog(\'all\')">सर्व</button>' +
@@ -588,27 +587,21 @@
     fetchRequest({ action: 'getStaffQuickDash' }, function (r) {
       if (!r || r.status !== 'ok') return;
       body.innerHTML =
-        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:8px">' +
-          '<div style="padding:8px;border-radius:8px;background:rgba(22,101,52,.28)">✅ मंजूर रजा: <b>' + esc_(r.approvedCount) + '</b> (' + esc_(r.totalLeaveDays) + ' दि.)</div>' +
-          '<div style="padding:8px;border-radius:8px;background:rgba(180,83,9,.28)">⏳ प्रलंबित: <b>' + esc_(r.pendingCount) + '</b></div>' +
-          '<div style="padding:8px;border-radius:8px;background:rgba(30,64,175,.28)">📄 शेवटचा निर्णय: <b>' + esc_(r.lastDecision) + '</b></div>' +
-        '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-          '<button type="button" class="btn btn-gold btn-sm" onclick="showPage(\'salarycert\')">💼 पगार दाखला (' + esc_(r.lastSalaryLabel) + ')</button>' +
-          '<button type="button" class="btn btn-blue btn-sm" onclick="showPage(\'staffleave\')">🏖️ रजा नोंदवही उघडा</button>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+          '<button type="button" class="btn btn-gold btn-sm" onclick="showPage(\'salarycert\')">💼 पगार दाखला (' + esc_(r.lastSalaryLabel || 'तयार') + ')</button>' +
         '</div>';
     });
   };
   function v30MountStaffDashCard_() {
     var rl = currentRole_();
     if (!rl) return;
-    var pg = (rl === 'staff') ? document.getElementById('pg-salarycert') : document.getElementById('pg-staffleave');
+    var pg = document.getElementById('pg-salarycert');
     if (!pg || document.getElementById('v30_staffDashCard')) return;
     var c = document.createElement('div');
     c.id = 'v30_staffDashCard';
     c.className = 'v30-card';
     c.innerHTML =
-      '<div class="v30-card-title"><span>⚡ माझा रजा व पगार दाखला सारांश (V30)</span>' +
+      '<div class="v30-card-title"><span>⚡ माझा पगार दाखला सारांश</span>' +
       '<button type="button" class="btn btn-blue btn-sm" onclick="v30LoadStaffQuickDash()">🔄 ताजे</button></div>' +
       '<div id="v30_staffDashBody" style="font-size:13px">⏳ लोड होत आहे...</div>';
     pg.insertBefore(c, pg.firstChild);
@@ -680,38 +673,183 @@
     try { localStorage.removeItem('sgs_rp_cache_v1'); } catch (e) {}
   };
 
-  // ===== V30.05: Maintenance — Reg No Change Request (Certificate User) & Approval (Master / Super) =====
+  // ===== V30.10: Maintenance — Reg No Change Request (Certificate User) & Approval (Master / Super) + Impact & Rollback =====
   var _v30RncStudent = null;
+  var _v30RncCheckSeq = 0;
+  function v30RncNorm_(v) {
+    return String(v === null || v === undefined ? '' : v).trim().replace(/\.0+$/, '').toLowerCase();
+  }
+  function v30RncHasFullInfo_(st) {
+    if (!st) return false;
+    return !!(String(st.motherName || '').trim() || String(st.dob || '').trim() || String(st.aadhar || '').trim() || String(st.pen || '').trim() || String(st.address || '').trim());
+  }
   function v30RncFindStudent_(reg, cb) {
     var q = String(reg || '').trim();
     if (!q) { cb(null); return; }
-    var ql = q.toLowerCase();
+    var ql = v30RncNorm_(q);
+    var cachedMatch = null;
     var arr = (typeof studentCache !== 'undefined' && studentCache && Array.isArray(studentCache.data))
       ? studentCache.data
       : ((window.studentCache && Array.isArray(window.studentCache.data)) ? window.studentCache.data : []);
     for (var i = 0; i < arr.length; i++) {
       var s = arr[i];
-      if (String(s.regNo || s.stxt1 || '').trim().toLowerCase() === ql) { cb(s); return; }
+      if (v30RncNorm_(s.regNo || s.stxt1 || '') === ql) { cachedMatch = s; break; }
     }
+    if (cachedMatch && v30RncHasFullInfo_(cachedMatch)) { cb(cachedMatch); return; }
     if (typeof fetchRequest === 'function') {
       fetchRequest({ action: 'search', q: q }, function (r) {
         var list = (r && r.status === 'ok' && Array.isArray(r.data)) ? r.data : [];
         for (var j = 0; j < list.length; j++) {
-          if (String(list[j].regNo || list[j].stxt1 || '').trim().toLowerCase() === ql) { cb(list[j]); return; }
+          if (v30RncNorm_(list[j].regNo || list[j].stxt1 || '') === ql) { cb(list[j]); return; }
         }
-        cb(null);
+        cb(cachedMatch || null);
       });
       return;
     }
-    cb(null);
+    cb(cachedMatch || null);
   }
+  function v30RncRenderStudentCard_(st, titleText, borderColor, bgColor, titleColor) {
+    var nm = st.fullName || st.firstName || '—';
+    var eng = st.fullNameEng || '—';
+    var cls = ((st.iyatta || '') + ' ' + (st.tukdi || '')).trim() || '—';
+    var roll = st.rollNo || '—';
+    var statusTxt = st.studentStatus || st.status || 'ACTIVE';
+    if (st.lcSerial) statusTxt += ' (LC: ' + st.lcSerial + ')';
+    if (st.leftDate) statusTxt += ' • सोडले: ' + st.leftDate;
+    var castParts = [st.religion, st.caste, st.subcaste].filter(function (x) { return !!String(x || '').trim(); }).join(' / ') || '—';
+    var catParts = [st.category, st.minority].filter(function (x) { return !!String(x || '').trim(); }).join(' / ') || '—';
+    var phoneParts = [st.contact, st.whatsappMobile, st.alternateMobile].filter(function (x, i, a) {
+      var s = String(x || '').trim(); return s && a.indexOf(x) === i;
+    }).join(' / ') || '—';
+    return '<div style="background:' + bgColor + ';border:1.5px solid ' + borderColor + ';border-radius:10px;padding:10px;font-size:12.2px;line-height:1.62">' +
+      '<div style="color:' + titleColor + ';font-weight:700;margin-bottom:4px">' + titleText + '</div>' +
+      '<div>रजिस्टर क्र.: <b>' + esc_(st.regNo || st.stxt1 || '—') + '</b> &nbsp;|&nbsp; विद्यार्थी ID: <b>' + esc_(st.studentId || '—') + '</b> &nbsp;|&nbsp; बुक क्र.: <b>' + esc_(st.bookNo || '—') + '</b></div>' +
+      '<div>नाव (मराठी): <b>' + esc_(nm) + '</b></div>' +
+      '<div>नाव (इंग्रजी): <b>' + esc_(eng) + '</b></div>' +
+      '<div>वर्ग/तुकडी: <b>' + esc_(cls) + '</b> &nbsp;|&nbsp; हजेरी क्र.: <b>' + esc_(roll) + '</b> &nbsp;|&nbsp; लिंग: <b>' + esc_(st.gender || '—') + '</b> &nbsp;|&nbsp; वर्ष: <b>' + esc_(st.acYear || '—') + '</b></div>' +
+      '<div>आईचे नाव: <b>' + esc_(st.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदिनांक: <b>' + esc_(st.dob || '—') + '</b></div>' +
+      '<div>धर्म / जात / पोटजात: <b>' + esc_(castParts) + '</b> &nbsp;|&nbsp; प्रवर्ग / अल्पसंख्याक: <b>' + esc_(catParts) + '</b></div>' +
+      '<div>आधार क्र.: <b>' + esc_(st.aadhar || '—') + '</b> &nbsp;|&nbsp; PEN: <b>' + esc_(st.pen || '—') + '</b></div>' +
+      '<div>जन्मस्थळ: <b>' + esc_(st.birthVillage || '—') + '</b> &nbsp;|&nbsp; मागील शाळा: <b>' + esc_(st.prevSchool || '—') + '</b></div>' +
+      '<div>प्रवेश दि.: <b>' + esc_(st.admissionDate || '—') + '</b> &nbsp;|&nbsp; प्रवेश वर्ग: <b>' + esc_(st.admissionClass || '—') + '</b></div>' +
+      '<div>संपर्क / WhatsApp: <b>' + esc_(phoneParts) + '</b></div>' +
+      '<div>पत्ता: <b>' + esc_(st.address || '—') + '</b></div>' +
+      '<div>स्थिती: <b>' + esc_(statusTxt) + '</b></div>' +
+    '</div>';
+  }
+  function v30RncRenderPendingCard_(pend) {
+    return '<div style="background:rgba(120,53,15,.42);border:1.5px solid rgba(251,191,36,.75);border-radius:10px;padding:10px;font-size:12.2px;line-height:1.6">' +
+      '<div style="color:#fde68a;font-weight:700;margin-bottom:4px">⚠️ हा नवीन रजिस्टर क्रमांक आधीच एका प्रलंबित (PENDING) विनंतीमध्ये आहे!</div>' +
+      '<div>विनंती क्र.: <b>' + esc_(pend.requestId || '—') + '</b> &nbsp;|&nbsp; बदल: <b>' + esc_(pend.oldRegNo || '—') + '</b> → <b>' + esc_(pend.newRegNo || '—') + '</b></div>' +
+      '<div>नाव: <b>' + esc_(pend.fullName || '—') + '</b> (' + esc_(((pend.iyatta || '') + ' ' + (pend.tukdi || '')).trim() || '—') + ')</div>' +
+      '<div>आईचे नाव: <b>' + esc_(pend.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदि.: <b>' + esc_(pend.dob || '—') + '</b> &nbsp;|&nbsp; ID: <b>' + esc_(pend.studentId || '—') + '</b></div>' +
+      '<div>विनंतीकर्ता: <b>' + esc_(pend.requestedByName || pend.requestedBy || '—') + '</b> (' + esc_(pend.requestedAt || '—') + ')</div>' +
+    '</div>';
+  }
+  function v30RncCheckDuplicateOnServer_(newReg, oldReg, cb) {
+    var nr = String(newReg || '').trim();
+    if (!nr) { cb({ status: 'empty' }); return; }
+    var oldN = v30RncNorm_(oldReg);
+    var fallbackSearch = function () {
+      v30RncFindStudent_(nr, function (st) {
+        if (st && v30RncNorm_(st.regNo || st.stxt1 || '') !== oldN) {
+          cb({ status: 'ok', regNo: nr, exists: true, duplicateStudent: st, pendingRequest: null });
+        } else {
+          cb({ status: 'ok', regNo: nr, exists: false, duplicateStudent: null, pendingRequest: null });
+        }
+      });
+    };
+    if (typeof fetchRequest === 'function') {
+      fetchRequest({ action: 'checkRegNoDuplicate', regNo: nr, excludeOldRegNo: oldReg || '' }, function (r) {
+        if (r && r.status === 'ok') {
+          if (r.exists && !r.duplicateStudent) {
+            v30RncFindStudent_(nr, function (st) {
+              r.duplicateStudent = st || null;
+              cb(r);
+            });
+            return;
+          }
+          cb(r);
+          return;
+        }
+        if (r && (r.code === 'forbidden' || r.code === 'auth' || r.code === 'relogin')) {
+          cb({ status: 'error', message: r.message || 'तपासणीसाठी अधिकार नाहीत किंवा पुन्हा लॉगिन करा.' });
+          return;
+        }
+        // Fallback for older Apps Script before V30.06 redeploy
+        fallbackSearch();
+      });
+      return;
+    }
+    fallbackSearch();
+  }
+  function v30RncShowDupResult_(box, res, newReg) {
+    if (!box) return false;
+    if (res && res.status === 'error') {
+      box.innerHTML = '<div style="color:#fca5a5;background:rgba(127,29,29,.35);border:1px solid rgba(248,113,113,.65);border-radius:8px;padding:7px 10px;font-size:12.2px">⚠️ ' + esc_(res.message || 'तपासणी करताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.') + '</div>';
+      return true;
+    }
+    if (res && res.exists) {
+      if (res.duplicateStudent) {
+        box.innerHTML = v30RncRenderStudentCard_(
+          res.duplicateStudent,
+          '⛔ डुप्लिकेट! रजिस्टर क्र. "' + esc_(newReg) + '" आधीच खालील विद्यार्थ्याला दिलेला आहे:',
+          'rgba(248,113,113,.85)',
+          'rgba(127,29,29,.42)',
+          '#fecaca'
+        );
+      } else {
+        box.innerHTML = '<div style="color:#fecaca;background:rgba(127,29,29,.42);border:1.5px solid rgba(248,113,113,.85);border-radius:10px;padding:10px;font-size:12.2px">⛔ डुप्लिकेट! रजिस्टर क्र. <b>' + esc_(newReg) + '</b> सिस्टीममध्ये आधीच अस्तित्वात आहे.</div>';
+      }
+      return true;
+    }
+    if (res && res.pendingRequest) {
+      box.innerHTML = v30RncRenderPendingCard_(res.pendingRequest);
+      return true;
+    }
+    box.innerHTML = '<div style="color:#86efac;background:rgba(20,83,45,.35);border:1px solid rgba(134,239,172,.5);border-radius:8px;padding:7px 10px;font-size:12.2px">✅ नवीन रजिस्टर क्रमांक <b>' + esc_(newReg) + '</b> सध्या सिस्टीममध्ये उपलब्ध आहे (डुप्लिकेट नाही).</div>';
+    return false;
+  }
+  window.v30RncResetNewRegCheck = function () {
+    _v30RncCheckSeq++;
+    var box = document.getElementById('v30_rncNewRegBox');
+    if (box) box.innerHTML = '';
+  };
+  window.v30RncCheckNewReg = function (cb) {
+    var newInp = document.getElementById('v30_rncNewReg');
+    var box = document.getElementById('v30_rncNewRegBox');
+    var btn = document.getElementById('v30_rncCheckBtn');
+    var newReg = String((newInp || {}).value || '').trim();
+    var oldReg = _v30RncStudent ? String(_v30RncStudent.regNo || _v30RncStudent.stxt1 || '').trim() : '';
+    if (!newReg) {
+      if (box) box.innerHTML = '<div style="color:#fde68a;font-size:12.2px">⚠️ कृपया आधी नवीन रजिस्टर क्रमांक टाका, नंतर "🔍 तपासा" दाबा.</div>';
+      if (typeof cb === 'function') cb({ blocked: true, reason: 'empty' });
+      return;
+    }
+    if (oldReg && v30RncNorm_(newReg) === v30RncNorm_(oldReg)) {
+      if (box) box.innerHTML = '<div style="color:#fca5a5;font-size:12.2px">⚠️ नवीन रजिस्टर क्रमांक हा सध्याच्या क्रमांकापेक्षा वेगळा असावा.</div>';
+      if (typeof cb === 'function') cb({ blocked: true, reason: 'same' });
+      return;
+    }
+    var seq = ++_v30RncCheckSeq;
+    if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
+    if (box) box.innerHTML = '<div style="opacity:.88;font-size:12.2px">⏳ नवीन रजिस्टर क्रमांक <b>' + esc_(newReg) + '</b> सिस्टीममध्ये तपासत आहे...</div>';
+    v30RncCheckDuplicateOnServer_(newReg, oldReg, function (res) {
+      if (seq !== _v30RncCheckSeq) return;
+      if (btn) { btn.disabled = false; btn.textContent = '🔍 तपासा'; }
+      var blocked = v30RncShowDupResult_(box, res, newReg);
+      if (typeof cb === 'function') cb({ blocked: blocked, res: res });
+    });
+  };
   window.v30RncLookupStudent = function () {
     var inp = document.getElementById('v30_rncOldReg');
     var box = document.getElementById('v30_rncStudentBox');
+    var newBox = document.getElementById('v30_rncNewRegBox');
     var form = document.getElementById('v30_rncConfirmWrap');
     var msg = document.getElementById('v30_rncMsg');
     if (!inp || !box) return;
     if (msg) msg.innerHTML = '';
+    if (newBox) newBox.innerHTML = '';
     var reg = String(inp.value || '').trim();
     if (!reg) {
       box.innerHTML = '<div style="color:#fcd34d;font-size:12px">⚠️ कृपया आधी सध्याचा रजिस्टर क्रमांक टाका.</div>';
@@ -727,25 +865,22 @@
         if (form) form.style.display = 'none';
         return;
       }
-      var nm = st.fullName || st.firstName || '—';
-      var eng = st.fullNameEng || '—';
-      var cls = (st.iyatta || '') + ' ' + (st.tukdi || '');
-      box.innerHTML =
-        '<div style="background:rgba(15,23,42,.55);border:1px solid rgba(251,191,36,.45);border-radius:10px;padding:10px;font-size:12.5px;line-height:1.6">' +
-          '<div style="color:#fde68a;font-weight:700;margin-bottom:4px">👤 विद्यार्थ्याची संपूर्ण माहिती (तपासा)</div>' +
-          '<div>रजिस्टर क्र.: <b>' + esc_(st.regNo || st.stxt1 || reg) + '</b> &nbsp;|&nbsp; विद्यार्थी ID: <b>' + esc_(st.studentId || '—') + '</b></div>' +
-          '<div>नाव (मराठी): <b>' + esc_(nm) + '</b></div>' +
-          '<div>नाव (इंग्रजी): <b>' + esc_(eng) + '</b></div>' +
-          '<div>वर्ग/तुकडी: <b>' + esc_(cls.trim() || '—') + '</b> &nbsp;|&nbsp; लिंग: <b>' + esc_(st.gender || '—') + '</b></div>' +
-          '<div>आईचे नाव: <b>' + esc_(st.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदिनांक: <b>' + esc_(st.dob || '—') + '</b></div>' +
-          '<div>आधार क्र.: <b>' + esc_(st.aadhar || '—') + '</b> &nbsp;|&nbsp; PEN: <b>' + esc_(st.pen || '—') + '</b></div>' +
-          '<div>संपर्क: <b>' + esc_(st.contact || st.whatsappMobile || '—') + '</b> &nbsp;|&nbsp; स्थिती: <b>' + esc_(st.status || 'ACTIVE') + '</b></div>' +
-        '</div>';
-      if (form) form.style.display = 'block';
+      box.innerHTML = v30RncRenderStudentCard_(
+        st,
+        '👤 विद्यार्थ्याची संपूर्ण माहिती (तपासा)',
+        'rgba(251,191,36,.45)',
+        'rgba(15,23,42,.55)',
+        '#fde68a'
+      );
+      if (form) {
+        form.style.display = 'block';
+        try { form.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (eS) {}
+      }
     });
   };
   window.v30RncSubmitRequest = function () {
     var msg = document.getElementById('v30_rncMsg');
+    var newBox = document.getElementById('v30_rncNewRegBox');
     if (!_v30RncStudent) {
       if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ आधी "माहिती पहा" दाबून विद्यार्थी तपासा.</span>';
       return;
@@ -754,7 +889,7 @@
     var confirmReg = String((document.getElementById('v30_rncConfirmReg') || {}).value || '').trim();
     var newReg = String((document.getElementById('v30_rncNewReg') || {}).value || '').trim();
     var reason = String((document.getElementById('v30_rncReason') || {}).value || '').trim();
-    if (!confirmReg || confirmReg.toLowerCase() !== oldReg.toLowerCase()) {
+    if (!confirmReg || v30RncNorm_(confirmReg) !== v30RncNorm_(oldReg)) {
       if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ पुष्टीसाठी सध्याचा रजिस्टर क्रमांक (<b>' + esc_(oldReg) + '</b>) जसाच्या तसा पुन्हा टाका.</span>';
       return;
     }
@@ -762,30 +897,49 @@
       if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ नवीन रजिस्टर क्रमांक टाका.</span>';
       return;
     }
-    if (newReg.toLowerCase() === oldReg.toLowerCase()) {
+    if (v30RncNorm_(newReg) === v30RncNorm_(oldReg)) {
       if (msg) msg.innerHTML = '<span style="color:#fca5a5">⚠️ नवीन क्रमांक सध्याच्या क्रमांकापेक्षा वेगळा असावा.</span>';
       return;
     }
-    if (msg) msg.innerHTML = '<span style="color:#93c5fd">⏳ विनंती पाठवत आहे...</span>';
-    fetchRequest({
-      action: 'requestRegNoChange',
-      oldRegNo: oldReg,
-      confirmRegNo: confirmReg,
-      newRegNo: newReg,
-      reason: reason
-    }, function (r) {
-      if (r && r.status === 'ok') {
-        if (msg) msg.innerHTML = '<span style="color:#86efac">✅ ' + esc_(r.message || 'विनंती Master / Super Master कडे पाठवली आहे.') + '</span>';
-        ['v30_rncOldReg', 'v30_rncConfirmReg', 'v30_rncNewReg', 'v30_rncReason'].forEach(function (id) {
-          var el = document.getElementById(id); if (el) el.value = '';
-        });
-        _v30RncStudent = null;
-        var form = document.getElementById('v30_rncConfirmWrap'); if (form) form.style.display = 'none';
-        var box = document.getElementById('v30_rncStudentBox'); if (box) box.innerHTML = '';
-        window.v30LoadRegNoChangeRequests();
-      } else {
-        if (msg) msg.innerHTML = '<span style="color:#fca5a5">❌ ' + esc_((r && r.message) || 'विनंती अयशस्वी.') + '</span>';
+    if (msg) msg.innerHTML = '<span style="color:#93c5fd">⏳ नवीन रजिस्टर क्रमांक डुप्लिकेट नाही ना याची खात्री करत आहे...</span>';
+    window.v30RncCheckNewReg(function (chk) {
+      if (chk && chk.blocked) {
+        if (msg) msg.innerHTML = '<span style="color:#fca5a5">⛔ विनंती थांबवली: नवीन रजिस्टर क्रमांक <b>' + esc_(newReg) + '</b> उपलब्ध नाही किंवा तपासता आला नाही. वरील माहिती पहा.</span>';
+        return;
       }
+      if (msg) msg.innerHTML = '<span style="color:#93c5fd">⏳ विनंती पाठवत आहे...</span>';
+      fetchRequest({
+        action: 'requestRegNoChange',
+        oldRegNo: oldReg,
+        confirmRegNo: confirmReg,
+        newRegNo: newReg,
+        reason: reason
+      }, function (r) {
+        if (r && r.status === 'ok') {
+          if (msg) msg.innerHTML = '<span style="color:#86efac">✅ ' + esc_(r.message || 'विनंती Master / Super Master कडे पाठवली आहे.') + '</span>';
+          ['v30_rncOldReg', 'v30_rncConfirmReg', 'v30_rncNewReg', 'v30_rncReason'].forEach(function (id) {
+            var el = document.getElementById(id); if (el) el.value = '';
+          });
+          _v30RncStudent = null;
+          var form = document.getElementById('v30_rncConfirmWrap'); if (form) form.style.display = 'none';
+          var box = document.getElementById('v30_rncStudentBox'); if (box) box.innerHTML = '';
+          if (newBox) newBox.innerHTML = '';
+          window.v30LoadRegNoChangeRequests();
+        } else {
+          if (r && r.duplicateStudent && newBox) {
+            newBox.innerHTML = v30RncRenderStudentCard_(
+              r.duplicateStudent,
+              '⛔ डुप्लिकेट! रजिस्टर क्र. "' + esc_(newReg) + '" आधीच खालील विद्यार्थ्याला दिलेला आहे:',
+              'rgba(248,113,113,.85)',
+              'rgba(127,29,29,.42)',
+              '#fecaca'
+            );
+          } else if (r && r.pendingRequest && newBox) {
+            newBox.innerHTML = v30RncRenderPendingCard_(r.pendingRequest);
+          }
+          if (msg) msg.innerHTML = '<span style="color:#fca5a5">❌ ' + esc_((r && r.message) || 'विनंती अयशस्वी.') + '</span>';
+        }
+      });
     });
   };
   window.v30RncReview = function (reqId, decision) {
@@ -806,7 +960,39 @@
         }
         window.v30LoadRegNoChangeRequests();
       } else {
-        alert('❌ ' + ((r && r.message) || 'प्रक्रिया अयशस्वी.'));
+        var extra = '';
+        if (r && r.duplicateStudent) {
+          var ds = r.duplicateStudent;
+          extra = '\n\nसध्याचा विद्यार्थी:\nनाव: ' + (ds.fullName || '—') +
+            '\nवर्ग: ' + ((ds.iyatta || '') + ' ' + (ds.tukdi || '')).trim() +
+            '\nID: ' + (ds.studentId || '—') +
+            '\nआईचे नाव: ' + (ds.motherName || '—') +
+            '\nजन्मदिनांक: ' + (ds.dob || '—') +
+            '\nस्थिती: ' + (ds.studentStatus || ds.status || 'ACTIVE');
+        }
+        alert('❌ ' + ((r && r.message) || 'प्रक्रिया अयशस्वी.') + extra);
+      }
+    });
+  };
+  window.v30RncImpact = function (reqId, oldReg) {
+    var box = document.getElementById('v30_rnc_imp_' + reqId);
+    if (!box || typeof fetchRequest !== 'function') return;
+    box.innerHTML = '⏳ संबंधित नोंदी मोजत आहे...';
+    fetchRequest({ action: 'getRegNoChangeImpact', regNo: oldReg }, function (r) {
+      if (!r || r.status !== 'ok') { box.innerHTML = '❌ ' + esc_((r && r.message) || 'त्रुटी'); return; }
+      var bd = Object.keys(r.breakdown || {}).map(function (k) { return esc_(k) + ': <b>' + esc_(r.breakdown[k]) + '</b>'; }).join(' • ');
+      box.innerHTML = '📊 एकूण अद्ययावत होणाऱ्या नोंदी: <b>' + esc_(r.totalRows || 0) + '</b>' + (bd ? ' — ' + bd : '');
+    });
+  };
+  window.v30RncRollback = function (reqId, oldReg, newReg) {
+    if (!confirm('रजिस्टर क्रमांक बदल पूर्ववत (Rollback: ' + newReg + ' → ' + oldReg + ') करायचा का?')) return;
+    fetchRequest({ action: 'rollbackRegNoChange', requestId: reqId }, function (r) {
+      if (r && r.status === 'ok') {
+        alert('✅ ' + (r.message || 'Rollback पूर्ण!'));
+        if (typeof invalidateLocalStudentCache === 'function') { try { invalidateLocalStudentCache(); } catch (eC) {} }
+        window.v30LoadRegNoChangeRequests();
+      } else {
+        alert('❌ ' + ((r && r.message) || 'Rollback अयशस्वी.'));
       }
     });
   };
@@ -827,16 +1013,21 @@
         return;
       }
       listEl.innerHTML = items.map(function (it) {
-        var stColor = it.status === 'APPROVED' ? '#86efac' : (it.status === 'REJECTED' ? '#fca5a5' : '#fde68a');
-        var stLbl = it.status === 'APPROVED' ? '✅ मंजूर' : (it.status === 'REJECTED' ? '❌ नाकारले' : '⏳ प्रलंबित');
+        var stColor = it.status === 'APPROVED' ? '#86efac' : (it.status === 'REJECTED' ? '#fca5a5' : (it.status === 'ROLLED_BACK' ? '#c4b5fd' : '#fde68a'));
+        var stLbl = it.status === 'APPROVED' ? '✅ मंजूर' : (it.status === 'REJECTED' ? '❌ नाकारले' : (it.status === 'ROLLED_BACK' ? '↩️ पूर्ववत' : '⏳ प्रलंबित'));
         var actionHtml = '';
         if ((rl === 'master' || rl === 'super') && it.status === 'PENDING') {
           actionHtml =
+            '<div id="v30_rnc_imp_' + esc_(it.requestId) + '" style="font-size:11.5px;color:#93c5fd;margin-top:4px"></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">' +
-              '<input id="v30_rnc_rmk_' + esc_(it.requestId) + '" placeholder="शेरा (पर्यायी)" style="flex:1;min-width:140px;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.7);color:#fff;font-size:12px">' +
+              '<button type="button" class="btn btn-blue btn-sm" onclick="v30RncImpact(\'' + esc_(it.requestId) + '\',\'' + esc_(it.oldRegNo) + '\')">📊 प्रभाव पहा</button>' +
+              '<input id="v30_rnc_rmk_' + esc_(it.requestId) + '" placeholder="शेरा (पर्यायी)" style="flex:1;min-width:120px;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.7);color:#fff;font-size:12px">' +
               '<button type="button" class="btn btn-green btn-sm" onclick="v30RncReview(\'' + esc_(it.requestId) + '\',\'APPROVED\')">✅ मंजूर करा</button>' +
               '<button type="button" class="btn btn-red btn-sm" onclick="v30RncReview(\'' + esc_(it.requestId) + '\',\'REJECTED\')">❌ नाकारा</button>' +
             '</div>';
+        } else if ((rl === 'master' || rl === 'super') && it.status === 'APPROVED') {
+          actionHtml =
+            '<div style="margin-top:6px"><button type="button" class="btn btn-gold btn-sm" onclick="v30RncRollback(\'' + esc_(it.requestId) + '\',\'' + esc_(it.oldRegNo) + '\',\'' + esc_(it.newRegNo) + '\')">↩️ बदल पूर्ववत (Rollback)</button></div>';
         }
         return '<div style="padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(15,23,42,.45);margin-bottom:8px;font-size:12.5px">' +
           '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
@@ -858,15 +1049,21 @@
   };
   function v30MountRegNoChangeCard_() {
     var rl = currentRole_();
+    var existing = document.getElementById('v30_regNoChangeCard');
     if (rl !== 'cert' && rl !== 'master' && rl !== 'super') {
-      var old = document.getElementById('v30_regNoChangeCard');
-      if (old) old.remove();
+      if (existing) existing.remove();
       return;
     }
     var pg = document.getElementById('pg-maintenance');
-    if (!pg || document.getElementById('v30_regNoChangeCard')) return;
+    if (!pg) return;
+    if (existing) {
+      if (existing.dataset.role === rl) return;
+      existing.remove();
+      _v30RncStudent = null;
+    }
     var c = document.createElement('div');
     c.id = 'v30_regNoChangeCard';
+    c.dataset.role = rl;
     c.className = 'v30-card';
     c.style.marginTop = '14px';
     var formHtml = '';
@@ -875,18 +1072,26 @@
         '<div style="margin-bottom:12px;padding:10px;border-radius:10px;background:rgba(30,58,138,.28);border:1px solid rgba(147,197,253,.35)">' +
           '<div style="font-weight:700;font-size:13px;margin-bottom:6px">१) सध्याचा रजिस्टर क्रमांक टाकून विद्यार्थ्याची माहिती पहा (फक्त Certificate User)</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-            '<input id="v30_rncOldReg" placeholder="सध्याचा रजिस्टर क्र. (उदा. 1025)" style="flex:1;min-width:180px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(15,23,42,.75);color:#fff">' +
-            '<button type="button" class="btn btn-blue btn-sm" onclick="v30RncLookupStudent()">🔍 माहिती पहा</button>' +
+            '<input id="v30_rncOldReg" onkeydown="if(event.key===\'Enter\'){event.preventDefault();v30RncLookupStudent();}" placeholder="सध्याचा रजिस्टर क्र. (उदा. 1025)" style="flex:1;min-width:160px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(15,23,42,.75);color:#fff">' +
+            '<button type="button" class="btn btn-blue btn-sm" style="flex:0 0 auto;white-space:nowrap;min-height:40px" onclick="v30RncLookupStudent()">🔍 माहिती पहा</button>' +
           '</div>' +
+          '<div style="font-size:11.5px;color:#bfdbfe;margin-top:5px">टीप: "🔍 माहिती पहा" दाबल्यावर लगेच खाली पुष्टी व नवीन रजिस्टर क्रमांक तपासणीसाठी <b>"🔍 तपासा"</b> बटण उघडेल.</div>' +
           '<div id="v30_rncStudentBox" style="margin-top:8px"></div>' +
           '<div id="v30_rncConfirmWrap" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.25)">' +
-            '<div style="font-weight:700;font-size:12.5px;color:#fde68a;margin-bottom:6px">२) पुष्टीसाठी सध्याचा रजिस्टर क्रमांक पुन्हा नोंदवा व नवीन क्रमांक टाका</div>' +
-            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:8px">' +
-              '<input id="v30_rncConfirmReg" placeholder="सध्याचा रजि. क्र. पुन्हा टाका" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(251,191,36,.5);background:rgba(15,23,42,.75);color:#fff">' +
-              '<input id="v30_rncNewReg" placeholder="नवीन रजिस्टर क्रमांक" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(134,239,172,.5);background:rgba(15,23,42,.75);color:#fff">' +
+            '<div style="font-weight:700;font-size:12.5px;color:#fde68a;margin-bottom:6px">२) पुष्टीसाठी सध्याचा रजिस्टर क्रमांक पुन्हा नोंदवा व नवीन क्रमांक टाकून "🔍 तपासा" दाबा</div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;align-items:center">' +
+              '<input id="v30_rncConfirmReg" placeholder="सध्याचा रजि. क्र. पुन्हा टाका" style="flex:1 1 180px;min-width:150px;padding:8px 10px;border-radius:8px;border:1px solid rgba(251,191,36,.5);background:rgba(15,23,42,.75);color:#fff">' +
+              '<div style="display:flex;gap:6px;align-items:center;flex:1 1 240px;min-width:210px">' +
+                '<input id="v30_rncNewReg" oninput="v30RncResetNewRegCheck()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();v30RncCheckNewReg();}" placeholder="नवीन रजिस्टर क्रमांक" style="flex:1 1 auto;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid rgba(134,239,172,.5);background:rgba(15,23,42,.75);color:#fff">' +
+                '<button type="button" id="v30_rncCheckBtn" data-testid="v30_rnc_check_btn" class="btn btn-blue btn-sm" style="flex:0 0 auto;white-space:nowrap;min-height:40px;font-weight:700;background:#1d4ed8;color:#fff;border:1px solid #93c5fd;padding:6px 12px" onclick="v30RncCheckNewReg()" title="नवीन क्रमांक यापूर्वी कोणाला दिला आहे का ते तपासा">🔍 तपासा</button>' +
+              '</div>' +
             '</div>' +
+            '<div id="v30_rncNewRegBox" style="margin-bottom:8px"></div>' +
             '<input id="v30_rncReason" placeholder="बदलाचे कारण (पर्यायी)" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.75);color:#fff;margin-bottom:8px">' +
-            '<button type="button" class="btn btn-gold btn-sm" onclick="v30RncSubmitRequest()">📤 Master / Super Master ला मंजुरीसाठी विनंती पाठवा</button>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+              '<button type="button" id="v30_rncCheckBtnFull" class="btn btn-blue btn-sm" style="flex:0 0 auto;white-space:nowrap;min-height:40px;font-weight:700" onclick="v30RncCheckNewReg()">🔍 नवीन रजि. क्र. तपासा</button>' +
+              '<button type="button" class="btn btn-gold btn-sm" style="flex:0 0 auto;min-height:40px" onclick="v30RncSubmitRequest()">📤 Master / Super Master ला मंजुरीसाठी विनंती पाठवा</button>' +
+            '</div>' +
           '</div>' +
           '<div id="v30_rncMsg" style="margin-top:8px;font-size:12.5px"></div>' +
         '</div>';

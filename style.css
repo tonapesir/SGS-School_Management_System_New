@@ -713,14 +713,14 @@
   body.role-deo .master-only,
   body.role-deo .cert-save,
   body.role-deo .money-only{display:none!important}
-  body.role-deo .navbtn:not([data-page="help"]):not([data-page="student"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="search"]):not([data-page="history"]):not([data-page="users"]):not([data-page="profile"]):not([data-page="teacherlist"]),
-  body.role-deo .dcard:not([data-page="student"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="search"]):not([data-page="history"]):not([data-page="users"]):not([data-page="profile"]):not([data-page="teacherlist"]){display:none!important}
+  body.role-deo .navbtn:not([data-page="help"]):not([data-page="student"]):not([data-page="salarycert"]):not([data-page="search"]):not([data-page="history"]):not([data-page="users"]):not([data-page="profile"]):not([data-page="teacherlist"]),
+  body.role-deo .dcard:not([data-page="student"]):not([data-page="salarycert"]):not([data-page="search"]):not([data-page="history"]):not([data-page="users"]):not([data-page="profile"]):not([data-page="teacherlist"]){display:none!important}
 
   body.role-cert .cert-save{display:inline-flex!important}
   body.role-cert .super-only{display:none!important}
 
-  body.role-teacher .navbtn:not([data-page="help"]):not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="earlyleave"]):not([data-page="report"]):not([data-page="scholarship"]):not([data-page="users"]),
-  body.role-teacher .dcard:not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="earlyleave"]):not([data-page="report"]){display:none!important}
+  body.role-teacher .navbtn:not([data-page="help"]):not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="earlyleave"]):not([data-page="report"]):not([data-page="scholarship"]):not([data-page="users"]),
+  body.role-teacher .dcard:not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="earlyleave"]):not([data-page="report"]){display:none!important}
   body.role-teacher .master-only,
   body.role-teacher .edit-only{display:none!important}
   body.role-teacher .tch-back-btn{display:inline-block!important}
@@ -730,7 +730,7 @@
   body.role-teacher .navbtn[data-page="report"]{display:inline-block!important}
   body.role-teacher .dcard[data-page="report"]{display:block!important}
 
-  body.role-peon .navbtn:not([data-page="help"]):not([data-page="search"]):not([data-page="profile"]):not([data-page="earlyleave"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="teacherlist"]):not([data-page="users"]),
+  body.role-peon .navbtn:not([data-page="help"]):not([data-page="search"]):not([data-page="profile"]):not([data-page="earlyleave"]):not([data-page="salarycert"]):not([data-page="teacherlist"]):not([data-page="users"]),
   body.role-peon .dcard,
   body.role-peon .master-only,
   body.role-peon .edit-only,
@@ -740,7 +740,7 @@
   body.role-peon .el-staff-box{display:none!important}
   body:not(.role-peon) .el-peon-box{display:none!important}
 
-  body.role-staff .navbtn:not([data-page="help"]):not([data-page="salarycert"]):not([data-page="staffleave"]):not([data-page="users"]),
+  body.role-staff .navbtn:not([data-page="help"]):not([data-page="salarycert"]):not([data-page="users"]),
   body.role-staff .dcard,
   body.role-staff .master-only,
   body.role-staff .edit-only,

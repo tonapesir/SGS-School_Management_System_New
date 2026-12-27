@@ -450,24 +450,169 @@
     });
   };
 
+  function lsEnsureReactivateModal() {
+    var existing = document.getElementById('ls_reactModalBg');
+    if (existing) return existing;
+    var bg = document.createElement('div');
+    bg.id = 'ls_reactModalBg';
+    bg.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:9999;align-items:center;justify-content:center;padding:16px';
+    bg.innerHTML = ''
+      + '<div role="dialog" aria-modal="true" style="width:100%;max-width:480px;background:#0f1f3d;color:#f8fafc;border:1.5px solid #d4902a;border-radius:14px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.55);font-family:inherit">'
+      + '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">'
+      + '    <h3 style="margin:0;font-size:16.5px;color:#fcd34d">↩️ विद्यार्थी पुन्हा प्रवेश (Restore)</h3>'
+      + '    <button type="button" id="ls_rmCloseBtn" style="background:transparent;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;padding:4px 8px">✕</button>'
+      + '  </div>'
+      + '  <div id="ls_rmStudentInfo" style="padding:10px 12px;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid rgba(148,163,184,.28);font-size:13px;margin-bottom:12px"></div>'
+      + '  <div style="font-size:12.5px;font-weight:700;margin-bottom:7px;color:#e2e8f0">रजिस्टर क्रमांक कोणता ठेवायचा?</div>'
+      + '  <label style="display:flex;gap:8px;align-items:center;padding:9px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.35);margin-bottom:7px;cursor:pointer;background:rgba(255,255,255,.04)">'
+      + '    <input type="radio" name="ls_rmMode" value="same" checked id="ls_rmSameRadio">'
+      + '    <span id="ls_rmSameLbl" style="font-size:13px">तोच रजिस्टर क्रमांक ठेवा</span>'
+      + '  </label>'
+      + '  <label style="display:flex;gap:8px;align-items:center;padding:9px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.35);margin-bottom:8px;cursor:pointer;background:rgba(255,255,255,.04)">'
+      + '    <input type="radio" name="ls_rmMode" value="new" id="ls_rmNewRadio">'
+      + '    <span style="font-size:13px">नवीन रजिस्टर क्रमांक द्या (New Reg No)</span>'
+      + '  </label>'
+      + '  <div id="ls_rmNewWrap" style="display:none;margin-bottom:10px;padding:10px;border-radius:9px;background:rgba(30,58,95,.45);border:1px solid rgba(56,189,248,.35)">'
+      + '    <label style="display:block;font-size:12px;margin-bottom:4px;color:#bae6fd">नवीन रजिस्टर क्रमांक</label>'
+      + '    <div style="display:flex;gap:8px">'
+      + '      <input id="ls_rmNewInp" placeholder="उदा. 6105" style="flex:1;padding:8px 10px;border-radius:7px;border:1px solid #64748b;background:#fff;color:#111;font-size:14px">'
+      + '      <button type="button" class="btn btn-blue btn-sm" id="ls_rmCheckBtn">🔍 तपासा</button>'
+      + '    </div>'
+      + '    <div id="ls_rmCheckMsg" style="font-size:12px;margin-top:6px"></div>'
+      + '  </div>'
+      + '  <div style="margin-bottom:10px">'
+      + '    <label style="display:block;font-size:12px;margin-bottom:4px;color:#cbd5e1">कारण / शेरा</label>'
+      + '    <input id="ls_rmRemarkInp" value="पुन्हा प्रवेश / दुरुस्ती" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:7px;border:1px solid #64748b;background:#fff;color:#111;font-size:13.5px">'
+      + '  </div>'
+      + '  <div id="ls_rmStatusMsg" style="font-size:12.5px;margin-bottom:10px"></div>'
+      + '  <div style="display:flex;justify-content:flex-end;gap:8px">'
+      + '    <button type="button" class="btn btn-gray btn-sm" id="ls_rmCancelBtn">रद्द</button>'
+      + '    <button type="button" class="btn btn-green btn-sm" id="ls_rmSubmitBtn">↩️ Restore / पुन्हा प्रवेश करा</button>'
+      + '  </div>'
+      + '</div>';
+    document.body.appendChild(bg);
+    var syncMode = function () {
+      var isNew = (document.getElementById('ls_rmNewRadio') || {}).checked;
+      var wrap = document.getElementById('ls_rmNewWrap');
+      if (wrap) wrap.style.display = isNew ? 'block' : 'none';
+    };
+    document.getElementById('ls_rmSameRadio').addEventListener('change', syncMode);
+    document.getElementById('ls_rmNewRadio').addEventListener('change', syncMode);
+    var closeFn = function () { bg.style.display = 'none'; };
+    document.getElementById('ls_rmCloseBtn').addEventListener('click', closeFn);
+    document.getElementById('ls_rmCancelBtn').addEventListener('click', closeFn);
+    document.getElementById('ls_rmCheckBtn').addEventListener('click', function () {
+      var nReg = ((document.getElementById('ls_rmNewInp') || {}).value || '').trim();
+      var cm = document.getElementById('ls_rmCheckMsg');
+      if (!nReg) {
+        if (cm) { cm.style.color = '#fca5a5'; cm.textContent = 'कृपया प्रथम नवीन रजिस्टर क्रमांक टाका.'; }
+        return;
+      }
+      if (cm) { cm.style.color = '#fde68a'; cm.textContent = '⏳ तपासत आहे...'; }
+      lsApiGet({ action: 'checkRegNoDuplicate', regNo: nReg }, function (r) {
+        if (!cm) return;
+        if (r && r.status === 'ok') {
+          if (r.duplicate && r.student) {
+            var s = r.student;
+            cm.style.color = '#fca5a5';
+            cm.innerHTML = '⚠️ <b>' + lsEsc(nReg) + '</b> हा क्रमांक आधीच वापरलेला आहे: <b>' + lsEsc(s.fullName || '—') + '</b> (' + lsEsc(lsFormatClass(s.iyatta, s.tukdi)) + ') [' + lsEsc(r.source || '') + ']';
+          } else {
+            cm.style.color = '#86efac';
+            cm.textContent = '✅ रजिस्टर क्रमांक ' + nReg + ' उपलब्ध आहे!';
+          }
+        } else {
+          cm.style.color = '#fca5a5';
+          cm.textContent = '❌ ' + ((r && r.message) || 'तपासणी अयशस्वी.');
+        }
+      });
+    });
+    return bg;
+  }
+
   window.lsReactivate = function (regNo, lcSerial) {
     if (!lsIsAdmin()) { lsToast('फक्त Master / Super Master Restore करू शकतात.', false); return; }
-    var remark = prompt('पुन्हा प्रवेश (Restore) करण्याचे कारण लिहा:', 'चूक सुधारणा / पुन्हा प्रवेश');
-    if (remark === null) return;
-    lsApiPost({
-      action: 'reactivateLeftStudent',
-      regNo: regNo,
-      lcSerial: lcSerial,
-      reviewRemark: remark.trim() || 'पुन्हा प्रवेश'
-    }, function (r) {
-      if (r && r.status === 'ok') {
-        lsToast(r.message || 'विद्यार्थी पुन्हा प्रवेशित झाला!', true);
-        lsShowDialog('↩️', 'पुन्हा प्रवेश (Restore) पूर्ण!', lcSerial, 'LC क्र.', '<b>रजिस्टर क्रमांक :</b> ' + lsEsc(regNo) + '<br>विद्यार्थ्याची नोंद Students शीटमध्ये सुरक्षितपणे परत आली आहे.', 9000);
-        window.lsLoadList(true);
-      } else {
-        lsToast('❌ ' + ((r && r.message) || 'Restore अयशस्वी.'), false);
+    var rec = null;
+    for (var i = 0; i < (LS_STATE.items || []).length; i++) {
+      var it = LS_STATE.items[i];
+      if (String(it.regNo || '') === String(regNo || '') && (!lcSerial || String(it.lcSerial || '') === String(lcSerial || ''))) {
+        rec = it;
+        break;
       }
-    });
+    }
+    var bg = lsEnsureReactivateModal();
+    var infoEl = document.getElementById('ls_rmStudentInfo');
+    if (infoEl) {
+      infoEl.innerHTML = '<b>विद्यार्थ्याचे नाव:</b> ' + lsEsc((rec && rec.fullName) || '—')
+        + '<br><b>वर्ग / तुकडी:</b> ' + lsEsc(lsFormatClass(rec && rec.iyatta, rec && rec.tukdi))
+        + ' &nbsp;|&nbsp; <b>मूळ रजि. क्र.:</b> ' + lsEsc(regNo)
+        + ' &nbsp;|&nbsp; <b>LC क्र.:</b> ' + lsEsc(lcSerial || '—');
+    }
+    var sameRadio = document.getElementById('ls_rmSameRadio');
+    var newRadio = document.getElementById('ls_rmNewRadio');
+    var sameLbl = document.getElementById('ls_rmSameLbl');
+    var newWrap = document.getElementById('ls_rmNewWrap');
+    var newInp = document.getElementById('ls_rmNewInp');
+    var checkMsg = document.getElementById('ls_rmCheckMsg');
+    var remInp = document.getElementById('ls_rmRemarkInp');
+    var stMsg = document.getElementById('ls_rmStatusMsg');
+    var submitBtn = document.getElementById('ls_rmSubmitBtn');
+    if (sameLbl) sameLbl.textContent = 'तोच रजिस्टर क्रमांक ठेवा (' + regNo + ')';
+    if (sameRadio) sameRadio.checked = true;
+    if (newRadio) newRadio.checked = false;
+    if (newWrap) newWrap.style.display = 'none';
+    if (newInp) newInp.value = '';
+    if (checkMsg) checkMsg.textContent = '';
+    if (remInp) remInp.value = 'पुन्हा प्रवेश / दुरुस्ती';
+    if (stMsg) stMsg.textContent = '';
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.onclick = function () {
+        var isNew = !!(newRadio && newRadio.checked);
+        var chosenNew = ((newInp && newInp.value) || '').trim();
+        var remark = ((remInp && remInp.value) || '').trim() || 'पुन्हा प्रवेश';
+        if (isNew && !chosenNew) {
+          if (stMsg) { stMsg.style.color = '#fca5a5'; stMsg.textContent = 'कृपया नवीन रजिस्टर क्रमांक टाका किंवा "तोच रजिस्टर क्रमांक" निवडा.'; }
+          return;
+        }
+        submitBtn.disabled = true;
+        if (stMsg) { stMsg.style.color = '#fde68a'; stMsg.textContent = '⏳ Students शीटमध्ये पुन्हा प्रवेश करत आहे...'; }
+        lsApiPost({
+          action: 'reactivateLeftStudent',
+          regNo: regNo,
+          lcSerial: lcSerial,
+          regMode: isNew ? 'new' : 'same',
+          newRegNo: isNew ? chosenNew : '',
+          reviewRemark: remark
+        }, function (r) {
+          submitBtn.disabled = false;
+          if (r && r.status === 'ok') {
+            bg.style.display = 'none';
+            var ex = r.extra || {};
+            var finalReg = ex.newRegNo || (isNew ? chosenNew : regNo);
+            var sName = ex.studentName || (rec && rec.fullName) || '—';
+            var sCls = lsFormatClass(ex.iyatta || (rec && rec.iyatta), ex.tukdi || (rec && rec.tukdi));
+            var msgHtml = '<b>विद्यार्थ्याचे नाव :</b> ' + lsEsc(sName) + '<br>'
+              + '<b>वर्ग / तुकडी :</b> ' + lsEsc(sCls) + '<br>'
+              + '<b>मूळ रजिस्टर क्रमांक :</b> ' + lsEsc(regNo) + '<br>'
+              + '<b>Restore केलेला रजि. क्र. :</b> ' + lsEsc(finalReg) + (isNew ? ' (नवीन क्रमांक)' : ' (तोच क्रमांक)') + '<br><br>'
+              + 'विद्यार्थ्याची नोंद <b>Students</b> शीटमध्ये सुरक्षितपणे परत आली आहे.';
+            lsToast(r.message || 'विद्यार्थी पुन्हा प्रवेशित झाला!', true);
+            lsShowDialog('↩️', 'पुन्हा प्रवेश (Restore) पूर्ण!', finalReg, 'रजि. क्र.', msgHtml, 11000);
+            window.lsLoadList(true);
+          } else {
+            var errTxt = (r && r.message) || 'Restore अयशस्वी.';
+            if (stMsg) { stMsg.style.color = '#fca5a5'; stMsg.innerHTML = '❌ ' + lsEsc(errTxt); }
+            lsToast('❌ ' + errTxt, false);
+            if (r && r.code === 'reg_exists' && newRadio && !newRadio.checked) {
+              if (stMsg) {
+                stMsg.innerHTML += '<br><span style="color:#fde68a">💡 टिप: वर <b>"नवीन रजिस्टर क्रमांक द्या"</b> निवडा आणि नवीन क्रमांक टाकून पुन्हा प्रयत्न करा.</span>';
+              }
+            }
+          }
+        });
+      };
+    }
+    bg.style.display = 'flex';
   };
 
   window.lsAcknowledge = function (regNo, lcSerial) {

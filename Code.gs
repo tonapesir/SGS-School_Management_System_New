@@ -174,7 +174,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.14";   // V30.14: Left Students auth/token fix, confirmation dialog, case-insensitive teacher class match
+var SERVER_VERSION = "V30.15";   // V30.15: Left Students Restore with Same/New Reg No + duplicate-row-safe deletion on approval
 var SCHEMA_VERSION = 6;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise"];
 var _sgsSsMemo_ = {};
@@ -15068,13 +15068,24 @@ function regNoReqRowToObj_(r, rowNum) {
 
 function findRegNoRowCi_(sh, col1Based, target) {
   if (!sh || sh.getLastRow() < 2) return 0;
-  var t = String(target || "").trim().replace(/\.0+$/, "").toLowerCase();
+  var t = String(target || "").trim().replace(/^'+/, "").replace(/\.0+$/, "").toLowerCase();
   if (!t) return 0;
   var vals = sh.getRange(2, col1Based, sh.getLastRow() - 1, 1).getValues();
   for (var i = 0; i < vals.length; i++) {
-    if (String(vals[i][0] || "").trim().replace(/\.0+$/, "").toLowerCase() === t) return i + 2;
+    if (String(vals[i][0] || "").trim().replace(/^'+/, "").replace(/\.0+$/, "").toLowerCase() === t) return i + 2;
   }
   return 0;
+}
+function findRegNoRowsAllCi_(sh, col1Based, target) {
+  var rows = [];
+  if (!sh || sh.getLastRow() < 2) return rows;
+  var t = String(target || "").trim().replace(/^'+/, "").replace(/\.0+$/, "").toLowerCase();
+  if (!t) return rows;
+  var vals = sh.getRange(2, col1Based, sh.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim().replace(/^'+/, "").replace(/\.0+$/, "").toLowerCase() === t) rows.push(i + 2);
+  }
+  return rows;
 }
 
 function buildFullStudentObjFromRow_(shStu, rowNum, stMapOpt) {
@@ -16544,7 +16555,7 @@ function doGetMonthlySheetHealthSummary(p, cb) {
 // ===== V30.11: LC SAME-SERIAL REVISION & LEFT STUDENTS REGISTER ======
 // =====================================================================
 function normRegKey_(v) {
-  return String(v === null || v === undefined ? "" : v).trim().replace(/\.0+$/, "").toLowerCase();
+  return String(v === null || v === undefined ? "" : v).trim().replace(/^'+/, "").replace(/\.0+$/, "").toLowerCase();
 }
 function sgsAcYearFromDate_(val) {
   var s = String(val || "").trim();
@@ -17015,29 +17026,44 @@ function doReviewLeftStudent(d) {
         message: "❌ नाव कमी विनंती नामंजूर केली. विद्यार्थी Students शीटमध्ये सुरक्षित राहील."
       };
     }
-    // APPROVED -> Verify snapshot, backup to SGS_Deleted_Backup, physically DELETE from Students, mark REMOVED
+    // APPROVED -> Verify snapshot, backup ALL matching rows to SGS_Deleted_Backup, physically DELETE all matching rows from Students, mark REMOVED
     var stuSh = ss.getSheetByName("Students");
     var deletedNow = false;
+    var deletedCount = 0;
     var freshSnap = String(targetRow[21] || "{}");
     if (stuSh && stuSh.getLastRow() >= 2) {
-      var stuRowIdx = findRegNoRowCi_(stuSh, 3, regNo);
-      if (stuRowIdx) {
-        var stuVals = stuSh.getRange(stuRowIdx, 1, 1, Math.min(Math.max(stuSh.getLastColumn(), MAIN_HEADERS.length), MAIN_HEADERS.length)).getValues()[0];
-        while (stuVals.length < MAIN_HEADERS.length) stuVals.push("");
-        var snapObj = buildStudentSnapshotFromRow_(stuVals);
+      var matchRows = findRegNoRowsAllCi_(stuSh, 3, regNo);
+      if (matchRows.length > 0) {
+        var maxRead = Math.min(Math.max(stuSh.getLastColumn(), MAIN_HEADERS.length), MAIN_HEADERS.length);
+        var backupBatch = [];
+        var primaryVals = null;
+        var targetSidNorm = normRegKey_(targetRow[2]);
+        for (var mr = 0; mr < matchRows.length; mr++) {
+          var rowVals = stuSh.getRange(matchRows[mr], 1, 1, maxRead).getValues()[0];
+          while (rowVals.length < MAIN_HEADERS.length) rowVals.push("");
+          backupBatch.push(rowVals);
+          if (!primaryVals || (targetSidNorm && normRegKey_(rowVals[3]) === targetSidNorm)) {
+            primaryVals = rowVals;
+          }
+        }
+        var snapObj = buildStudentSnapshotFromRow_(primaryVals);
         freshSnap = JSON.stringify(snapObj);
         targetRow[21] = freshSnap;
-        // Write snapshot to LeftStudents FIRST before deleting row from Students!
+        // Write snapshot to LeftStudents FIRST before deleting rows from Students!
         targetRow[11] = "REMOVED";
         targetRow[20] = ts;
         lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
-        // Backup copy to SGS_Deleted_Backup
+        // Backup ALL matching rows to SGS_Deleted_Backup
         try {
-          backupDeleted_("Students", MAIN_HEADERS, [stuVals], d.requesterUser || appBy, "नाव कमी मान्यता (LC #" + targetRow[6] + ")");
+          backupDeleted_("Students", MAIN_HEADERS, backupBatch, d.requesterUser || appBy, "नाव कमी मान्यता (LC #" + targetRow[6] + ")");
         } catch (eBk) {}
-        // Now safely delete row from Students
-        stuSh.deleteRow(stuRowIdx);
-        deletedNow = true;
+        // Delete in reverse index order so row numbers never shift
+        for (var dr = matchRows.length - 1; dr >= 0; dr--) {
+          stuSh.deleteRow(matchRows[dr]);
+          deletedCount++;
+        }
+        try { SpreadsheetApp.flush(); } catch (eFl1) {}
+        deletedNow = deletedCount > 0;
         markStudentsBulkChange_();
       } else {
         targetRow[11] = "REMOVED";
@@ -17058,10 +17084,10 @@ function doReviewLeftStudent(d) {
       mode: "removed",
       serial: remObj.lcSerial,
       ref: "LEFT_REMOVED:" + regNo + "#LC" + remObj.lcSerial,
-      extra: { record: remObj, deletedFromStudents: deletedNow },
-      auditChanges: [{ reg: regNo, field: "LeftStudent", old: "ACTIVE/PENDING", nw: "REMOVED (LC #" + remObj.lcSerial + ", Students मधून डिलीट)" }],
+      extra: { record: remObj, deletedFromStudents: deletedNow, deletedRowCount: deletedCount },
+      auditChanges: [{ reg: regNo, field: "LeftStudent", old: "ACTIVE/PENDING", nw: "REMOVED (LC #" + remObj.lcSerial + ", Students मधून डिलीट: " + deletedCount + " ओळ)" }],
       message: deletedNow
-        ? ("✅ मान्यता मिळाली! विद्यार्थ्याची नोंद Students मधून सुरक्षितपणे डिलीट केली आणि 'नाव कमी विद्यार्थी' रजिस्टरमध्ये (LC #" + remObj.lcSerial + ") कायम झाली. वर्गशिक्षकांनाही अवगत होण्यासाठी उपलब्ध आहे.")
+        ? ("✅ मान्यता मिळाली! विद्यार्थ्याची नोंद Students मधून सुरक्षितपणे डिलीट केली (" + deletedCount + " ओळ) आणि 'नाव कमी विद्यार्थी' रजिस्टरमध्ये (LC #" + remObj.lcSerial + ") कायम झाली. वर्गशिक्षकांनाही अवगत होण्यासाठी उपलब्ध आहे.")
         : ("✅ मान्यता मिळाली! 'नाव कमी विद्यार्थी' रजिस्टरमध्ये (LC #" + remObj.lcSerial + ") कायम झाली.")
     };
   } catch (err) {
@@ -17075,10 +17101,15 @@ function doReactivateLeftStudent(d) {
   if (!isMasterOrSuper_(role)) {
     return {status:"error", code:"forbidden", message:"विद्यार्थी पुन्हा प्रवेश (Reactivate) करण्याचा अधिकार फक्त Master किंवा Super Master यांनाच आहे."};
   }
-  var regNo = String(d.regNo || "").trim().replace(/\.0+$/, "");
+  var regNo = String(d.regNo || "").trim().replace(/^'+/, "").replace(/\.0+$/, "");
   var lcSerial = String(d.lcSerial || "").trim().replace(/\.0+$/, "");
+  var regMode = String(d.regMode || "").trim().toLowerCase();
+  var reqNewReg = String(d.newRegNo || "").trim().replace(/^'+/, "").replace(/\.0+$/, "");
+  var isNewReg = (regMode === "new") || (!!reqNewReg && normRegKey_(reqNewReg) !== normRegKey_(regNo));
+  var targetRegNo = isNewReg ? reqNewReg : regNo;
   var remark = String(d.reviewRemark || d.reason || "पुन्हा प्रवेश / Reactivate").trim();
-  if (!regNo) return {status:"error", message:"Reg No आवश्यक आहे."};
+  if (!regNo) return {status:"error", message:"मूळ Reg No आवश्यक आहे."};
+  if (isNewReg && !targetRegNo) return {status:"error", message:"कृपया नवीन रजिस्टर क्रमांक (New Reg No) नोंदवा."};
   var lock = LockService.getScriptLock(), locked = false;
   try {
     lockWaitTimed_(lock, 25000); locked = true;
@@ -17098,15 +17129,37 @@ function doReactivateLeftStudent(d) {
     }
     if (!targetRowIdx) return {status:"error", message:"हा विद्यार्थी REMOVED स्थितीत सापडला नाही."};
     var stuSh = getOrCreateSheet("Students", MAIN_HEADERS);
-    if (findRegNoRowCi_(stuSh, 3, regNo)) {
-      return {status:"error", message:"रजिस्टर क्रमांक " + regNo + " आधीच Students शीटमध्ये अस्तित्वात आहे."};
+    var existingRows = findRegNoRowsAllCi_(stuSh, 3, targetRegNo);
+    if (existingRows.length > 0) {
+      var exRowIdx = existingRows[0];
+      var exVals = stuSh.getRange(exRowIdx, 1, 1, Math.min(Math.max(stuSh.getLastColumn(), 12), MAIN_HEADERS.length)).getValues()[0];
+      var exName = String(exVals[10] || "").trim() || "—";
+      var exCls = (String(exVals[6] || "").trim() + " " + String(exVals[7] || "").trim()).trim() || "—";
+      var exSid = String(exVals[3] || "").trim();
+      var extraDupNote = existingRows.length > 1 ? (" (एकूण " + existingRows.length + " ओळी)") : "";
+      return {
+        status: "error",
+        code: "reg_exists",
+        extra: {
+          existingStudent: {
+            regNo: targetRegNo,
+            studentId: exSid,
+            fullName: exName,
+            iyatta: String(exVals[6] || "").trim(),
+            tukdi: String(exVals[7] || "").trim(),
+            rowIndex: exRowIdx,
+            duplicateCount: existingRows.length
+          }
+        },
+        message: "रजिस्टर क्रमांक " + targetRegNo + " आधीच Students शीटमध्ये (ओळ क्र. " + exRowIdx + extraDupNote + ": " + exName + ", वर्ग: " + exCls + ") अस्तित्वात आहे! कृपया 'नवीन रजिस्टर क्रमांक द्या' हा पर्याय निवडा किंवा आधी डुप्लिकेट ओळ तपासा."
+      };
     }
     var snap = {};
     try { snap = JSON.parse(String(targetRow[21] || "{}")); } catch (eS) { snap = {}; }
     var restoreRow = (snap.rawRow && Array.isArray(snap.rawRow) && snap.rawRow.length >= 11) ? snap.rawRow.slice(0) : null;
     if (!restoreRow) {
       restoreRow = [
-        istTimestamp_(), snap.acYear || currentAcYear_(), regNo, snap.studentId || targetRow[2],
+        istTimestamp_(), snap.acYear || currentAcYear_(), targetRegNo, snap.studentId || targetRow[2],
         snap.bookNo || "", snap.aadhar || "", snap.iyatta || targetRow[4], snap.tukdi || targetRow[5],
         snap.pen || "", snap.rollNo || "", snap.fullName || targetRow[3], snap.motherName || "",
         snap.gender || "", snap.religion || "", snap.caste || "", snap.subCaste || "",
@@ -17118,26 +17171,53 @@ function doReactivateLeftStudent(d) {
     }
     while (restoreRow.length < MAIN_HEADERS.length) restoreRow.push("");
     restoreRow[0] = istTimestamp_();
+    if (isNewReg) {
+      restoreRow[1] = currentAcYear_();
+      restoreRow[2] = targetRegNo;
+      if (!restoreRow[3] || normRegKey_(restoreRow[3]) === normRegKey_(regNo)) {
+        restoreRow[3] = targetRegNo;
+      }
+    } else {
+      restoreRow[2] = regNo;
+    }
     stuSh.appendRow(restoreRow.slice(0, MAIN_HEADERS.length));
+    try { SpreadsheetApp.flush(); } catch (eFl2) {}
     markStudentsBulkChange_();
     var appBy = resolveUserDisplayName_(d.requesterUser) || role;
     var ts = istTimestamp_();
+    var regNote = isNewReg ? ("[नवीन रजि. क्र.: " + targetRegNo + " ← जुना: " + regNo + "] ") : ("[तोच रजि. क्र.: " + targetRegNo + "] ");
     targetRow[11] = "REACTIVATED";
     targetRow[14] = appBy;
     targetRow[15] = ts;
-    targetRow[16] = remark;
+    targetRow[16] = regNote + remark;
     lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
     try {
-      markStudentStatus_(regNo, String(targetRow[2] || ""), String(targetRow[3] || ""), String(targetRow[4] || ""), String(targetRow[5] || ""), "ACTIVE", "", "", appBy);
+      markStudentStatus_(targetRegNo, String(restoreRow[3] || targetRow[2] || ""), String(restoreRow[10] || targetRow[3] || ""), String(restoreRow[6] || targetRow[4] || ""), String(restoreRow[7] || targetRow[5] || ""), "ACTIVE", "", "", appBy);
     } catch (eMs) {}
+    var restObj = leftStudentRowToObj_(targetRow, targetRowIdx);
     return {
       rowIndex: targetRowIdx,
       mode: "reactivated",
       serial: String(targetRow[6] || ""),
-      ref: "LEFT_REACT:" + regNo,
-      extra: { record: leftStudentRowToObj_(targetRow, targetRowIdx) },
-      auditChanges: [{ reg: regNo, field: "LeftStudent", old: "REMOVED", nw: "REACTIVATED (" + remark + ")" }],
-      message: "✅ विद्यार्थी (रजि. क्र. " + regNo + ") सुरक्षितपणे Students शीटमध्ये पुन्हा प्रवेशित (Restore) केला."
+      ref: "LEFT_REACT:" + regNo + "->" + targetRegNo,
+      extra: {
+        record: restObj,
+        oldRegNo: regNo,
+        newRegNo: targetRegNo,
+        isNewReg: isNewReg,
+        studentName: String(restoreRow[10] || targetRow[3] || ""),
+        iyatta: String(restoreRow[6] || targetRow[4] || ""),
+        tukdi: String(restoreRow[7] || targetRow[5] || "")
+      },
+      auditChanges: [{
+        reg: targetRegNo,
+        field: "LeftStudent",
+        old: "REMOVED (रजि. क्र. " + regNo + ")",
+        nw: "REACTIVATED (" + (isNewReg ? ("नवीन रजि. क्र. " + targetRegNo) : ("तोच रजि. क्र. " + targetRegNo)) + " — " + remark + ")"
+      }],
+      message: isNewReg
+        ? ("✅ विद्यार्थी पुन्हा प्रवेशित (Restore)! नवीन रजिस्टर क्रमांक " + targetRegNo + " (जुना क्र. " + regNo + ") ने नोंद Students शीटमध्ये सुरक्षितपणे जोडली आहे.")
+        : ("✅ विद्यार्थी (तोच रजि. क्र. " + targetRegNo + ") सुरक्षितपणे Students शीटमध्ये पुन्हा प्रवेशित (Restore) केला.")
     };
   } catch (err) {
     return {status:"error", message: err.toString()};

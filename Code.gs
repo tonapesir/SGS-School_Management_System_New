@@ -174,7 +174,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.13";   // V30.13: Complete LC approval workflow fix (getLCByReg returns activeRequest, preserve Approved on update, getLcRequests returns data+records, case-insensitive class match)
+var SERVER_VERSION = "V30.14";   // V30.14: Left Students auth/token fix, confirmation dialog, case-insensitive teacher class match
 var SCHEMA_VERSION = 6;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise"];
 var _sgsSsMemo_ = {};
@@ -17176,9 +17176,9 @@ function doAcknowledgeLeftStudent(d) {
     }
     if (!targetRowIdx) return {status:"error", message:"नाव कमी नोंद सापडली नाही."};
     if (teacherCls) {
-      var recIy = String(targetRow[4] || "").trim();
-      var recTk = String(targetRow[5] || "").trim();
-      if (recIy !== teacherCls.iyatta || (teacherCls.tukdi && recTk !== teacherCls.tukdi)) {
+      var recIy = String(targetRow[4] || "").trim().toLowerCase();
+      var recTk = String(targetRow[5] || "").trim().toLowerCase();
+      if (recIy !== String(teacherCls.iyatta || "").trim().toLowerCase() || (teacherCls.tukdi && recTk !== String(teacherCls.tukdi || "").trim().toLowerCase())) {
         return {status:"error", code:"forbidden", message:"तुम्ही फक्त तुमच्या नेमलेल्या वर्गातील (" + teacherCls.iyatta + " " + teacherCls.tukdi + ") नोंदीच पाहिले/अवगत करू शकता."};
       }
     }
@@ -17231,14 +17231,14 @@ function doGetLeftStudents(p, cb) {
         var rec = leftStudentRowToObj_(rows[i], i + 2);
         if (!rec.regNo && !rec.fullName) continue;
         if (rec.acYear) yearSet[rec.acYear] = true;
-        // Strict server-side class isolation for teachers
+        // Strict server-side class isolation for teachers (case-insensitive)
         if (teacherCls) {
-          if (rec.iyatta !== teacherCls.iyatta) continue;
-          if (teacherCls.tukdi && rec.tukdi !== teacherCls.tukdi) continue;
+          if (String(rec.iyatta || "").trim().toLowerCase() !== String(teacherCls.iyatta || "").trim().toLowerCase()) continue;
+          if (teacherCls.tukdi && String(rec.tukdi || "").trim().toLowerCase() !== String(teacherCls.tukdi || "").trim().toLowerCase()) continue;
         }
         if (fYear && fYear !== "ALL" && rec.acYear !== fYear) continue;
-        if (fIyatta && rec.iyatta !== fIyatta) continue;
-        if (fTukdi && rec.tukdi !== fTukdi) continue;
+        if (fIyatta && String(rec.iyatta || "").trim().toLowerCase() !== String(fIyatta).trim().toLowerCase()) continue;
+        if (fTukdi && String(rec.tukdi || "").trim().toLowerCase() !== String(fTukdi).trim().toLowerCase()) continue;
         var stUp = String(rec.status || "").toUpperCase();
         counts.total++;
         if (stUp === "PENDING_APPROVAL") counts.pending++;

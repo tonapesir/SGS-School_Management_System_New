@@ -48,16 +48,30 @@
     return r === 'super' || r === 'master' || r === 'cert' || r === 'teacher';
   }
 
+  function lsGetToken() {
+    var u = window.currentUser || null;
+    if (u && u.token) return String(u.token);
+    if (window.currentToken) return String(window.currentToken);
+    return '';
+  }
+
   function lsApiGet(params, cb) {
-    var url = (typeof window.getUrl === 'function') ? window.getUrl() : '';
-    if (!url) { cb({ status: 'error', message: 'Google Sheets URL सेट नाही.' }); return; }
     var u = window.currentUser || {};
     var q = Object.assign({
       requesterUser: u.username || '',
       requesterRole: u.role || '',
       assignedClass: u.assignedClass || ''
     }, params || {});
-    if (window.currentToken) q.token = window.currentToken;
+    if (typeof window.jsonpRequest === 'function') {
+      window.jsonpRequest(q, function (r) {
+        cb(r || { status: 'error', message: 'अवैध सर्व्हर प्रतिसाद.' });
+      });
+      return;
+    }
+    var url = (typeof window.getUrl === 'function') ? window.getUrl() : '';
+    if (!url) { cb({ status: 'error', message: 'Google Sheets URL सेट नाही.' }); return; }
+    var tok = lsGetToken();
+    if (tok) q.token = tok;
     var qs = Object.keys(q).map(function (k) {
       return encodeURIComponent(k) + '=' + encodeURIComponent(q[k] === null || q[k] === undefined ? '' : String(q[k]));
     }).join('&');
@@ -73,20 +87,21 @@
   }
 
   function lsApiPost(payload, cb) {
-    if (typeof window.smartSaveRaw === 'function') {
-      window.smartSaveRaw(payload, cb);
-      return;
-    }
-    var url = (typeof window.getUrl === 'function') ? window.getUrl() : '';
-    if (!url) { cb({ status: 'error', message: 'Google Sheets URL सेट नाही.' }); return; }
     var u = window.currentUser || {};
-    var body = new URLSearchParams();
     var p = Object.assign({
       requesterUser: u.username || '',
       requesterRole: u.role || '',
       assignedClass: u.assignedClass || ''
     }, payload || {});
-    if (window.currentToken) p.token = window.currentToken;
+    var tok = lsGetToken();
+    if (tok) p.token = tok;
+    if (typeof window.smartSaveRaw === 'function') {
+      window.smartSaveRaw(p, cb);
+      return;
+    }
+    var url = (typeof window.getUrl === 'function') ? window.getUrl() : '';
+    if (!url) { cb({ status: 'error', message: 'Google Sheets URL सेट नाही.' }); return; }
+    var body = new URLSearchParams();
     Object.keys(p).forEach(function (k) {
       body.append(k, p[k] === null || p[k] === undefined ? '' : String(p[k]));
     });
@@ -104,6 +119,23 @@
         try { cb(JSON.parse(clean)); } catch (e) { cb({ status: 'error', message: 'अवैध सर्व्हर प्रतिसाद.' }); }
       })
       .catch(function (err) { cb({ status: 'error', message: String(err && err.message ? err.message : err) }); });
+  }
+
+  function lsFormatClass(iy, tuk) {
+    var iTxt = iy || '';
+    if (iTxt && typeof window.classToMr === 'function') {
+      try { iTxt = window.classToMr(iTxt) || iTxt; } catch (e) {}
+    }
+    return (String(iTxt || '') + ' ' + String(tuk || '')).trim() || '—';
+  }
+
+  function lsShowDialog(icon, title, serial, serialLabel, htmlMsg, autoCloseMs) {
+    if (typeof window.showSaveNotif === 'function') {
+      window.showSaveNotif(icon, title, serial || '', serialLabel || 'LC क्र.', htmlMsg || '', autoCloseMs || 12000);
+    } else {
+      var plain = String(htmlMsg || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+      alert((icon ? icon + ' ' : '') + title + (serial ? ('\n' + (serialLabel || 'LC क्र.') + ': ' + serial) : '') + (plain ? ('\n\n' + plain) : ''));
+    }
   }
 
   function lsStatusMeta(status) {
@@ -327,7 +359,7 @@
       tukdi: lsIsTeacher() ? '' : (LS_STATE.filterTukdi || ''),
       q: LS_STATE.query || ''
     };
-    if (forceRefresh) params._t = Date.now();
+    if (forceRefresh) { params._t = Date.now(); params.nocache = '1'; }
     lsApiGet(params, function (r) {
       LS_STATE.loading = false;
       LS_STATE.loadedOnce = true;
@@ -340,7 +372,7 @@
         LS_STATE.teacherClass = r.teacherClass || '';
         var ySel = document.getElementById('ls_yearSel');
         if (ySel) {
-          var prevVal = LS_STATE.filterYear || LS_STATE.activeAcYear || 'ALL';
+          var prevVal = LS_STATE.filterYear || 'ALL';
           var opts = '<option value="ALL">सर्व शैक्षणिक वर्षे</option>';
           (LS_STATE.years || []).forEach(function (y) {
             opts += '<option value="' + lsEsc(y) + '">' + lsEsc(y) + '</option>';
@@ -380,13 +412,40 @@
       reviewRemark: remark
     }, function (r) {
       if (r && r.status === 'ok') {
+        var rRec = (r.extra && r.extra.record) || {};
         lsToast(r.message || 'निर्णय जतन झाला!', true);
+        if (decision === 'APPROVED') {
+          lsShowDialog(
+            '✅',
+            'नाव कमी मान्यता पूर्ण!',
+            lcSerial,
+            'LC क्र.',
+            '<b>विद्यार्थ्याचे नाव :</b> ' + lsEsc(rRec.fullName || '—') + '<br>'
+              + '<b>वर्ग / तुकडी :</b> ' + lsEsc(lsFormatClass(rRec.iyatta, rRec.tukdi)) + '<br>'
+              + '<b>रजिस्टर क्रमांक :</b> ' + lsEsc(regNo) + '<br><br>'
+              + 'नोंद Students शीटमधून सुरक्षितपणे डिलीट करून <b>नाव कमी विद्यार्थी</b> रजिस्टरमध्ये कायम केली आहे. वर्गशिक्षकांनाही अवगत होण्यासाठी उपलब्ध आहे.',
+            10000
+          );
+        } else {
+          lsShowDialog(
+            '❌',
+            'नाव कमी विनंती नाकारली',
+            lcSerial,
+            'LC क्र.',
+            '<b>विद्यार्थ्याचे नाव :</b> ' + lsEsc(rRec.fullName || '—') + '<br>'
+              + '<b>रजिस्टर क्रमांक :</b> ' + lsEsc(regNo) + '<br>'
+              + '<b>कारण :</b> ' + lsEsc(remark) + '<br><br>'
+              + 'विद्यार्थी Students शीटमध्ये सुरक्षित राहील.',
+            9000
+          );
+        }
         if (decision === 'APPROVED' && typeof window.patchCacheEntry === 'function') {
           try { window.patchCacheEntry(regNo, { studentStatus: 'LEFT', lcSerial: lcSerial }); } catch (e) {}
         }
         window.lsLoadList(true);
       } else {
         lsToast('❌ ' + ((r && r.message) || 'निर्णय जतन झाला नाही.'), false);
+        lsShowDialog('❌', 'निर्णय जतन झाला नाही', lcSerial, 'LC क्र.', lsEsc((r && r.message) || 'कृपया पुन्हा प्रयत्न करा.'), 9000);
       }
     });
   };
@@ -403,6 +462,7 @@
     }, function (r) {
       if (r && r.status === 'ok') {
         lsToast(r.message || 'विद्यार्थी पुन्हा प्रवेशित झाला!', true);
+        lsShowDialog('↩️', 'पुन्हा प्रवेश (Restore) पूर्ण!', lcSerial, 'LC क्र.', '<b>रजिस्टर क्रमांक :</b> ' + lsEsc(regNo) + '<br>विद्यार्थ्याची नोंद Students शीटमध्ये सुरक्षितपणे परत आली आहे.', 9000);
         window.lsLoadList(true);
       } else {
         lsToast('❌ ' + ((r && r.message) || 'Restore अयशस्वी.'), false);
@@ -421,6 +481,7 @@
     }, function (r) {
       if (r && r.status === 'ok') {
         lsToast(r.message || '✅ अवगत नोंद जतन झाली!', true);
+        lsShowDialog('✅', 'पाहिले / अवगत नोंद पूर्ण!', lcSerial, 'LC क्र.', '<b>रजिस्टर क्रमांक :</b> ' + lsEsc(regNo) + (remark.trim() ? ('<br><b>शेरा :</b> ' + lsEsc(remark.trim())) : ''), 8000);
         window.lsLoadList(true);
       } else {
         lsToast('❌ ' + ((r && r.message) || 'अवगत नोंद अयशस्वी.'), false);
@@ -620,13 +681,23 @@
     }
     var regNo = ((document.getElementById('lc_stxt1') || {}).value || (document.getElementById('lc_regNo') || {}).value || '').trim();
     var lcSerial = ((document.getElementById('lc_stxt72') || {}).value || '').trim();
+    var stuName = ((document.getElementById('lc_stxt11') || {}).value || '').trim();
+    var stuIy = ((document.getElementById('lc_stxt7') || {}).value || '').trim();
+    var stuTuk = ((document.getElementById('lc_stxt8') || {}).value || '').trim();
     if (!regNo) { lsToast('प्रथम विद्यार्थ्याचा रजिस्टर क्रमांक (Reg No) आणा.', false); return; }
     if (!lcSerial) { lsToast('प्रथम विद्यार्थ्याचा LC तयार व Issue करा (LC क्र. आवश्यक).', false); return; }
-    var reason = prompt('LC क्र. ' + lcSerial + ' फायनल प्रिंट झाल्याची खात्री करा.\n\nनाव कमी करण्याचे कारण / शेरा लिहा:', 'LC फायनल प्रिंट पूर्ण — सहीसाठी Master कडे सादर');
+    var clsHint = lsFormatClass(stuIy, stuTuk);
+    var reason = prompt(
+      'विद्यार्थी: ' + (stuName || '—') + ' (' + clsHint + ', रजि. क्र.: ' + regNo + ')\n'
+      + 'LC क्र. ' + lcSerial + ' फायनल प्रिंट झाल्याची खात्री करा.\n\n'
+      + 'नाव कमी करण्याचे कारण / शेरा लिहा:',
+      'LC फायनल प्रिंट पूर्ण — सहीसाठी Master कडे सादर'
+    );
     if (reason === null) return;
     var leaveDate = ((document.getElementById('lc_stxt65') || {}).value || (document.getElementById('lc_stxt71') || {}).value || '').trim();
     var nextSchool = ((document.getElementById('lc_stxt77') || {}).value || '').trim();
     var feeStatus = ((document.getElementById('lc_stxt79') || {}).value || '').trim();
+    var cleanReason = reason.trim() || 'LC फायनल प्रिंट पूर्ण';
     lsApiPost({
       action: 'requestLeftStudent',
       regNo: regNo,
@@ -634,22 +705,51 @@
       leaveDate: leaveDate,
       nextSchool: nextSchool,
       feeStatus: feeStatus,
-      reason: reason.trim()
+      reason: cleanReason
     }, function (r) {
       if (r && r.status === 'ok') {
-        if (typeof window.showStatus === 'function') window.showStatus('lc', r.message || 'नाव कमी विनंती पाठवली!', 'ok');
-        lsToast(r.message || '✅ नाव कमी विनंती पाठवली!', true);
+        var rec = (r.extra && r.extra.record) || {};
+        var dName = rec.fullName || stuName || '—';
+        var dCls = lsFormatClass(rec.iyatta || stuIy, rec.tukdi || stuTuk);
+        var dReg = rec.regNo || regNo || '—';
+        var dLc = rec.lcSerial || lcSerial || '—';
+        var dReason = rec.reason || cleanReason;
+        var okHtml = '<b>विद्यार्थ्याचे नाव :</b> ' + lsEsc(dName) + '<br>'
+          + '<b>वर्ग / तुकडी :</b> ' + lsEsc(dCls) + '<br>'
+          + '<b>रजिस्टर क्रमांक :</b> ' + lsEsc(dReg) + '<br>'
+          + '<b>कारण :</b> ' + lsEsc(dReason) + '<br><br>'
+          + 'या विद्यार्थ्याचे <b>नाव कमी करण्याची विनंती</b> Master / Super Master यांच्या मान्यतेसाठी पाठवण्यात आली आहे.<br>'
+          + '<span style="font-size:12px;opacity:.85">मान्यता मिळाल्यानंतरच विद्यार्थ्याची नोंद Students शीटमधून सुरक्षितपणे डिलीट होऊन "नाव कमी विद्यार्थी" रजिस्टरमध्ये कायम होईल.</span>';
+        lsShowDialog('📤', 'नाव कमी विनंती पाठवली!', dLc, 'LC क्र.', okHtml, 12000);
+        if (typeof window.showStatus === 'function') {
+          window.showStatus('lc', '✅ नाव कमी विनंती पाठवली — ' + dName + ' (रजि. क्र. ' + dReg + ', LC #' + dLc + '). Master / Super मान्यता प्रलंबित.', 'ok');
+        }
+        window.lsRefreshBadgeOnly();
+        if (LS_STATE.loadedOnce) window.lsLoadList(true);
+      } else if (r && r.code === 'duplicate_left') {
+        var dup = (r.extra && r.extra.record) || {};
+        var dupSt = String(dup.status || '').toUpperCase();
+        var dupTitle = dupSt === 'REMOVED' ? 'नाव कमी आधीच कायम आहे!' : 'नाव कमी विनंती आधीच प्रलंबित आहे!';
+        var dupIcon = dupSt === 'REMOVED' ? 'ℹ️' : '⏳';
+        var dupHtml = '<b>विद्यार्थ्याचे नाव :</b> ' + lsEsc(dup.fullName || stuName || '—') + '<br>'
+          + '<b>वर्ग / तुकडी :</b> ' + lsEsc(lsFormatClass(dup.iyatta || stuIy, dup.tukdi || stuTuk)) + '<br>'
+          + '<b>रजिस्टर क्रमांक :</b> ' + lsEsc(dup.regNo || regNo || '—') + '<br><br>'
+          + lsEsc(r.message || 'या विद्यार्थ्याची नोंद आधीच नाव कमी रजिस्टरमध्ये आहे.');
+        lsShowDialog(dupIcon, dupTitle, dup.lcSerial || lcSerial, 'LC क्र.', dupHtml, 11000);
+        if (typeof window.showStatus === 'function') window.showStatus('lc', dupIcon + ' ' + (r.message || dupTitle), 'err');
         window.lsRefreshBadgeOnly();
       } else {
-        if (typeof window.showStatus === 'function') window.showStatus('lc', '❌ ' + ((r && r.message) || 'विनंती पाठवता आली नाही.'), 'err');
-        lsToast('❌ ' + ((r && r.message) || 'विनंती पाठवता आली नाही.'), false);
+        var errMsg = (r && r.message) || 'विनंती पाठवता आली नाही.';
+        lsShowDialog('❌', 'नाव कमी विनंती पाठवता आली नाही', lcSerial, 'LC क्र.', lsEsc(errMsg), 10000);
+        if (typeof window.showStatus === 'function') window.showStatus('lc', '❌ ' + errMsg, 'err');
+        lsToast('❌ ' + errMsg, false);
       }
     });
   };
 
   window.lsRefreshBadgeOnly = function () {
     if (!lsCanView()) return;
-    lsApiGet({ action: 'getLeftStudents', acYear: 'ALL', status: 'ALL' }, function (r) {
+    lsApiGet({ action: 'getLeftStudents', acYear: 'ALL', status: 'ALL', nocache: '1' }, function (r) {
       if (r && r.status === 'ok' && r.counts) {
         LS_STATE.counts = r.counts;
         lsUpdateBadges();

@@ -21,6 +21,16 @@ var LC_REQUEST_HEADERS = [
   "FullName","Iyatta","Tukdi","Status","ApprovedBy","ApprovedRole","ApprovedAt",
   "ApprovalRemark","IssuedSerial","IssuedAt","IssuedBy","PayloadJson"
 ];
+var LEFT_STUDENTS_HEADERS = [
+  "AcYear","RegNo","StudentId","FullName","Iyatta","Tukdi",
+  "LcSerial","LeaveDate","Reason","NextSchool","FeeStatus","Status",
+  "RequestedBy","RequestedAt","ApprovedBy","ApprovedAt","ReviewRemark",
+  "TeacherAckBy","TeacherAckAt","TeacherRemark","DeletedAt","StudentSnapshotJson"
+];
+var LC_REVISIONS_HEADERS = [
+  "Timestamp","LcSerial","RevisionNo","RegNo","FullName",
+  "Reason","RevisedBy","RevisedRole","PreviousSnapshotJson","NewSnapshotJson"
+];
 function isMasterOrClerk_(r) {
   var k = normRole_(r);
   return k === "super" || k === "master" || k === "cert";
@@ -164,9 +174,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.10";   // V30.10: Noto Serif Devanagari enforced on all PDFs/Reports/Downloads (Devanagari subset preload + onclone lock + HTML->canvas exportStudentPDF & print popups), Staff Leave (रजा नोंदवही) completely removed, Web Reg No duplicate check hardened (no onblur race, full student info fallback, role-switch re-mount, numeric normalization)
-var SCHEMA_VERSION = 5;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite"];
+var SERVER_VERSION = "V30.11";   // V30.11: LC same-serial revision/reprint, duplicate active LC guard, LeftStudents approval/delete register with Teacher Acknowledge & A4 Noto Serif Devanagari PDF, Reg No duplicate guard checks LeftStudents
+var SCHEMA_VERSION = 6;
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise"];
 var _sgsSsMemo_ = {};
 var _sgsActiveSsMemo_ = null;
 function sgsOpenById_(id) {
@@ -277,7 +287,9 @@ function validateSheetSchema_(forceFresh) {
       { name: "Users", headers: USER_HEADERS },
       { name: "LC", headers: LC_HEADERS },
       { name: "Bonafide", headers: BF_HEADERS },
-      { name: "Attendance", headers: AT_HEADERS }
+      { name: "Attendance", headers: AT_HEADERS },
+      { name: "LeftStudents", headers: LEFT_STUDENTS_HEADERS },
+      { name: "LC_Revisions", headers: LC_REVISIONS_HEADERS }
     ];
     var issues = [];
     specs.forEach(function(sp) {
@@ -366,7 +378,9 @@ function doFixSheetSchema(d) {
       { name: "Users", headers: USER_HEADERS },
       { name: "LC", headers: LC_HEADERS },
       { name: "Bonafide", headers: BF_HEADERS },
-      { name: "Attendance", headers: AT_HEADERS }
+      { name: "Attendance", headers: AT_HEADERS },
+      { name: "LeftStudents", headers: LEFT_STUDENTS_HEADERS },
+      { name: "LC_Revisions", headers: LC_REVISIONS_HEADERS }
     ];
     var fixedSheets = [], totalFixedCols = 0;
     specs.forEach(function(sp) {
@@ -1069,6 +1083,15 @@ function doGetCore_(e) {
   if (p.action === "getMonthlySheetHealthSummary") {
     return doGetMonthlySheetHealthSummary(p, cb);
   }
+  if (p.action === "getLeftStudents") {
+    return doGetLeftStudents(p, cb);
+  }
+  if (p.action === "getLcRevisions") {
+    return doGetLcRevisions(p, cb);
+  }
+  if (p.action === "getActiveLcForStudent") {
+    return doGetActiveLcForStudent(p, cb);
+  }
   if (p.action === "promoteStudents" || p.action === "undoPromotion" ||
       p.action === "runBackup" || p.action === "setBackupSchedule" ||
       p.action === "archivePassedOut" || p.action === "restorePassedOut" ||
@@ -1076,6 +1099,8 @@ function doGetCore_(e) {
       p.action === "saveEarlyLeave" || p.action === "markEarlyLeaveOut" || p.action === "shrinkSheets" || p.action === "rebuildFeesSummary" ||
       p.action === "startNewYear" || p.action === "archiveYear" || p.action === "backupArchiveFile" ||
       p.action === "saveLcRequest" || p.action === "reviewLcRequest" || p.action === "issueLcFromRequest" ||
+      p.action === "reviseLcSameSerial" || p.action === "requestLeftStudent" || p.action === "reviewLeftStudent" ||
+      p.action === "reactivateLeftStudent" || p.action === "acknowledgeLeftStudent" ||
       p.action === "saveClassFees" || p.action === "saveFeeConcession" || p.action === "adjustFeeEntry" ||
       p.action === "setStudentStatus" || p.action === "saveHoliday" || p.action === "deleteHoliday" ||
       p.action === "voidCertificate" || p.action === "saveAttendanceLockConfig" || p.action === "saveAbsenceFollowup" ||
@@ -1220,6 +1245,20 @@ function handleAction(d, cb) {
         return wrap(cb, {status:"error", code:"forbidden", message:"थेट LC काढण्याचा अधिकार फक्त Super / Master ला आहे."});
       }
       var sh = getOrCreateSheet("LC", LC_HEADERS);
+      // V30.11: एकाच शैक्षणिक वर्षात एकाच विद्यार्थ्याला दुसरा सक्रिय LC क्रमांक देऊ नये (दुरुस्तीसाठी reviseLcSameSerial वापरा)
+      var dupRegLc = String(d.stxt1 || "").trim();
+      if (dupRegLc && String(d.forceNewLcAfterVoid || "") !== "1") {
+        var existingActLc = findActiveLcByRegNo_(ss, dupRegLc, currentAcYear_());
+        if (existingActLc) {
+          return wrap(cb, {
+            status: "error",
+            code: "duplicate_lc",
+            existingSerial: existingActLc.serial,
+            existingLc: existingActLc,
+            message: "⚠️ या विद्यार्थ्यासाठी (रजि. क्र. " + dupRegLc + ") आधीच सक्रिय LC क्रमांक " + existingActLc.serial + " दिलेला आहे! नवीन डुप्लिकेट क्रमांक तयार होणार नाही. दुरुस्तीसाठी 'दुरुस्तीसह पुनर्प्रिंट (तोच LC क्र.)' वापरा."
+          });
+        }
+      }
       // ✅ सदैव नवीन row — प्रत्येक LC ला स्वतंत्र serial नंबर
       var rowToWrite = 0;
       var lcSerial = getNextSerial(sh);
@@ -1249,6 +1288,16 @@ function handleAction(d, cb) {
       result = doReviewLcRequest(d);
     } else if (action === "issueLcFromRequest") {
       result = doIssueLcFromRequest(d);
+    } else if (action === "reviseLcSameSerial") {
+      result = doReviseLcSameSerial(d);
+    } else if (action === "requestLeftStudent") {
+      result = doRequestLeftStudent(d);
+    } else if (action === "reviewLeftStudent") {
+      result = doReviewLeftStudent(d);
+    } else if (action === "reactivateLeftStudent") {
+      result = doReactivateLeftStudent(d);
+    } else if (action === "acknowledgeLeftStudent") {
+      result = doAcknowledgeLeftStudent(d);
     } else if (action === "save_bf" || action === "upsert_bf") {
       var sh = getOrCreateSheet("Bonafide", BF_HEADERS);
       // ✅ सदैव नवीन row — प्रत्येक Bonafide ला स्वतंत्र serial नंबर
@@ -1420,6 +1469,7 @@ function handleAction(d, cb) {
         (action === "renumberRolls" && String(d.dryRun || "0") !== "1" && String(d.dryRun || "") !== "true") ||
         action === "bulkImportStudents" || action === "setStudentStatus" ||
         action === "issueLcFromRequest" || action === "save_lc" || action === "upsert_lc" ||
+        action === "reviseLcSameSerial" || action === "reviewLeftStudent" || action === "reactivateLeftStudent" ||
         action === "updateStudentEngName" ||
         (action === "autofillFullNameEng" && !(result && result.extra && result.extra.dryRun)) ||
         (action === "restoreDeletedRecord" && String(d.type || "Students") === "Students") ||
@@ -1437,6 +1487,8 @@ function handleAction(d, cb) {
     }
     if (action === "save_lc" || action === "update_lc" || action === "upsert_lc" ||
         action === "saveLcRequest" || action === "reviewLcRequest" || action === "issueLcFromRequest" ||
+        action === "reviseLcSameSerial" || action === "requestLeftStudent" || action === "reviewLeftStudent" ||
+        action === "reactivateLeftStudent" || action === "acknowledgeLeftStudent" ||
         action === "save_bf" || action === "upsert_bf" ||
         action === "save_at" || action === "upsert_at" ||
         action === "saveClassFees" || action === "saveFeeConcession" || action === "adjustFeeEntry" ||
@@ -1480,7 +1532,7 @@ var LOG_SKIP_ACTIONS = { ping:1, getAll:1, getStats:1, getDashboardStats:1, getA
 var LOG_BUF_KEY = "LOG_BUF_V1";
 var LOG_BUF_MAX_ROWS = 10;
 var LOG_BUF_MAX_MS = 10 * 60 * 1000;
-var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1 };
+var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, reviseLcSameSerial:1, requestLeftStudent:1, reviewLeftStudent:1, reactivateLeftStudent:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1 };
 function isLogInstantMode_() {
   try { return PropertiesService.getScriptProperties().getProperty("LOG_INSTANT_MODE") === "1"; } catch (e) { return false; }
 }
@@ -3752,7 +3804,12 @@ function doIssueLcFromRequest(d) {
     var reqRow = reqSh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).getValues()[0];
     var statusNow = String(reqRow[9] || "").trim();
     if (statusNow === "Issued") {
-      return {status:"error", message:"हा LC आधीच Issue झाला आहे (लि.स.क्र. " + (reqRow[14] || "") + ")."};
+      return {
+        status:"error",
+        code:"duplicate_lc",
+        existingSerial: String(reqRow[14] || "").trim(),
+        message:"हा LC आधीच Issue झाला आहे (लि.स.क्र. " + (reqRow[14] || "") + "). नवीन क्रमांक न देता दुरुस्तीसाठी 'दुरुस्तीसह पुनर्प्रिंट (तोच LC क्र.)' वापरा."
+      };
     }
     if (statusNow === "Rejected") {
       return {status:"error", code:"rejected", message:"ही LC विनंती नामंजूर आहे (" + (reqRow[10] || "") + "). कृपया माहिती दुरुस्त करून पुन्हा Save करा."};
@@ -3786,6 +3843,19 @@ function doIssueLcFromRequest(d) {
     }
 
     var lcSh = getOrCreateSheet("LC", LC_HEADERS);
+    var reqRegNoCheck = String(form.stxt1 || reqRow[4] || "").trim();
+    if (reqRegNoCheck && String(d.forceNewLcAfterVoid || "") !== "1") {
+      var existActLc2 = findActiveLcByRegNo_(sgsActiveSs_(), reqRegNoCheck, currentAcYear_());
+      if (existActLc2) {
+        return {
+          status: "error",
+          code: "duplicate_lc",
+          existingSerial: existActLc2.serial,
+          existingLc: existActLc2,
+          message: "⚠️ या विद्यार्थ्यासाठी (रजि. क्र. " + reqRegNoCheck + ") आधीच सक्रिय LC क्रमांक " + existActLc2.serial + " दिलेला आहे! दुरुस्ती करायची असल्यास 'दुरुस्तीसह पुनर्प्रिंट (तोच LC क्र.)' वापरा."
+        };
+      }
+    }
     var lcSerial = getNextSerial(lcSh);
     var issuedAt = istTimestamp_();
     var issuedBy = resolveUserDisplayName_(d.requesterUser) || role;
@@ -4648,7 +4718,17 @@ function doDeleteStudent(p, cb) {
     if (!rowToWrite) return wrap(cb, {status:"error", message:"हा Reg No असलेला विद्यार्थी सापडला नाही."});
 
     var rowData = sh.getRange(rowToWrite, 1, 1, MAIN_HEADERS.length).getValues()[0];
-    backupDeleted_("Students", MAIN_HEADERS, [rowData], p.requesterUser || "", "विद्यार्थी Delete");   // V19.40: SGS_Deleted_Backup मध्ये (अपयश आल्यास मुख्य फाइलमध्ये)
+    // V30.11: थेट Student Delete सुरक्षा — LeftStudents मान्यता आवश्यक (Super override फक्त forceReason सह)
+    var leftRecGuard = findLeftStudentByRegNo_(sgsActiveSs_(), regNo, ["REMOVED"]);
+    var isSuperForce = normRole_(p.requesterRole) === "super" && String(p.forceReason || "").trim().length >= 5;
+    if (!leftRecGuard && !isSuperForce) {
+      var pendRecGuard = findLeftStudentByRegNo_(sgsActiveSs_(), regNo, ["PENDING_APPROVAL"]);
+      var gMsg = pendRecGuard
+        ? "⏳ या विद्यार्थ्याची 'नाव कमी विनंती' (LC #" + pendRecGuard.lcSerial + ") प्रलंबित आहे. कृपया प्रथम 'नाव कमी विद्यार्थी' टॅबमधून Master / Super Master मान्यता द्या."
+        : "🛡️ थेट विद्यार्थी Delete बंद केले आहे! कृपया प्रथम (1) LC तयार करा, (2) 'नाव कमी विनंती' पाठवा, व (3) Master / Super Master मान्यता द्या — मान्यता मिळाल्यावर विद्यार्थी आपोआप डिलीट होऊन 'नाव कमी विद्यार्थी' रजिस्टरमध्ये कायम राहील.";
+      return wrap(cb, { status: "error", code: "left_approval_required", message: gMsg });
+    }
+    backupDeleted_("Students", MAIN_HEADERS, [rowData], p.requesterUser || "", isSuperForce ? ("विद्यार्थी Delete (Super Force: " + String(p.forceReason).trim() + ")") : "विद्यार्थी Delete");   // V19.40: SGS_Deleted_Backup मध्ये (अपयश आल्यास मुख्य फाइलमध्ये)
 
     sh.deleteRow(rowToWrite);
     markStudentsBulkChange_();
@@ -15026,10 +15106,54 @@ function doCheckRegNoDuplicate(p, cb) {
         }
       }
     }
+    var dupSource = dupStudent ? "Students" : "";
+    if (!dupStudent) {
+      var leftDup = findLeftStudentByRegNo_(ss, regNo, ["REMOVED", "PENDING_APPROVAL"]);
+      if (leftDup) {
+        var leftKey = normRegKey_(leftDup.regNo);
+        if (!excludeOld || leftKey !== excludeOld) {
+          var snapObj = {};
+          try { snapObj = JSON.parse(leftDup.studentSnapshotJson || "{}"); } catch (eLs) { snapObj = {}; }
+          dupSource = "LeftStudents";
+          dupStudent = {
+            regNo: leftDup.regNo,
+            studentId: snapObj.studentId || leftDup.studentId || "",
+            fullName: snapObj.fullName || leftDup.fullName || "",
+            fullNameEng: snapObj.fullNameEng || "",
+            iyatta: snapObj.iyatta || leftDup.iyatta || "",
+            tukdi: snapObj.tukdi || leftDup.tukdi || "",
+            rollNo: snapObj.rollNo || "",
+            gender: snapObj.gender || "",
+            motherName: snapObj.motherName || "",
+            dob: snapObj.dob || "",
+            caste: snapObj.caste || "",
+            religion: snapObj.religion || "",
+            category: snapObj.category || "",
+            aadhar: snapObj.aadhar || "",
+            pen: snapObj.pen || "",
+            admissionDate: snapObj.admissionDate || "",
+            admissionClass: snapObj.admissionClass || "",
+            address: snapObj.address || "",
+            contact: snapObj.contact || "",
+            whatsappMobile: snapObj.whatsappMobile || "",
+            alternateMobile: snapObj.alternateMobile || "",
+            studentStatus: leftDup.status === "REMOVED" ? "REMOVED" : "PENDING_REMOVAL",
+            status: leftDup.status === "REMOVED" ? "REMOVED" : "PENDING_REMOVAL",
+            lcSerial: leftDup.lcSerial || "",
+            leftDate: leftDup.leaveDate || "",
+            acYear: leftDup.acYear || "",
+            note: leftDup.status === "REMOVED"
+              ? ("नाव कमी विद्यार्थी (LC क्र. " + leftDup.lcSerial + " • शै. वर्ष " + leftDup.acYear + ") — हा रजि. क्र. पुन्हा देता येत नाही")
+              : ("नाव कमी विनंती प्रलंबित (LC क्र. " + leftDup.lcSerial + ")")
+          };
+        }
+      }
+    }
     return wrap(cb, {
       status: "ok",
       regNo: regNo,
       exists: !!dupStudent,
+      duplicateSource: dupSource,
       duplicateStudent: dupStudent,
       pendingRequest: pendingReq
     });
@@ -16348,6 +16472,739 @@ function doGetMonthlySheetHealthSummary(p, cb) {
       lcMismatchCount: lcMismatch.length,
       strictIssueTotal: strictAudit.total,
       strictCounts: strictAudit.counts
+    });
+  } catch (err) {
+    return wrap(cb, {status:"error", message: err.toString()});
+  }
+}
+
+// =====================================================================
+// ===== V30.11: LC SAME-SERIAL REVISION & LEFT STUDENTS REGISTER ======
+// =====================================================================
+function normRegKey_(v) {
+  return String(v === null || v === undefined ? "" : v).trim().replace(/\.0+$/, "").toLowerCase();
+}
+function sgsAcYearFromDate_(val) {
+  var s = String(val || "").trim();
+  if (!s) return currentAcYear_();
+  var y = 0, m = 0;
+  var m1 = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+  var m2 = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
+  if (m1) { y = parseInt(m1[1], 10); m = parseInt(m1[2], 10); }
+  else if (m2) { y = parseInt(m2[3], 10); m = parseInt(m2[2], 10); }
+  else {
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) { y = d.getFullYear(); m = d.getMonth() + 1; }
+  }
+  if (!y || !m) return currentAcYear_();
+  return (m >= 6) ? (y + "-" + String((y + 1) % 100).padStart(2, "0")) : ((y - 1) + "-" + String(y % 100).padStart(2, "0"));
+}
+function getLeftStudentsSheet_(create) {
+  if (create) return getOrCreateSheet("LeftStudents", LEFT_STUDENTS_HEADERS);
+  return sgsActiveSs_().getSheetByName("LeftStudents");
+}
+function getLcRevisionsSheet_(create) {
+  if (create) return getOrCreateSheet("LC_Revisions", LC_REVISIONS_HEADERS);
+  return sgsActiveSs_().getSheetByName("LC_Revisions");
+}
+function lcRowToObj_(r, rowIndex) {
+  var t = function(i) { return (r && r.length > i && r[i] !== null && r[i] !== undefined) ? String(r[i]).trim() : ""; };
+  return {
+    rowIndex: rowIndex || 0,
+    timestamp: t(0), serial: t(1), stxt1: t(2), regNo: t(2), firstName: t(3), gender: t(4),
+    dob: t(5), dobWords: t(6), iyatta: t(7), religion: t(8), caste: t(9),
+    nationality: t(10), motherTongue: t(11), admissionDate: t(12), admissionClass: t(13),
+    lcLeaveDate: t(14), lcLeaveClass: t(15), classStartDate: t(16), lcNo: t(17),
+    lcDate: t(18), conduct: t(19), progress: t(20), stxt75: t(21), stxt76: t(22),
+    remarks: t(23), medium: t(24), nextSchool: t(25), lcCount: t(26), feeStatus: t(27),
+    stxt60: t(28), stxt61: t(29), stxt62: t(30), stxt63: t(31), stxt67: t(32),
+    stxt68: t(33), stxt69: t(34), stxt70: t(35), nationalityType: t(36),
+    approvedBy: t(37), approvedRole: t(38), approvedAt: t(39), issuedBy: t(40)
+  };
+}
+function leftStudentRowToObj_(r, rowIndex) {
+  var t = function(i) { return (r && r.length > i && r[i] !== null && r[i] !== undefined) ? String(r[i]).trim() : ""; };
+  return {
+    rowIndex: rowIndex || 0,
+    acYear: t(0),
+    regNo: t(1),
+    studentId: t(2),
+    fullName: t(3),
+    iyatta: t(4),
+    tukdi: t(5),
+    lcSerial: t(6),
+    leaveDate: t(7),
+    reason: t(8),
+    nextSchool: t(9),
+    feeStatus: t(10),
+    status: t(11) || "PENDING_APPROVAL",
+    requestedBy: t(12),
+    requestedAt: t(13),
+    approvedBy: t(14),
+    approvedAt: t(15),
+    reviewRemark: t(16),
+    teacherAckBy: t(17),
+    teacherAckAt: t(18),
+    teacherRemark: t(19),
+    deletedAt: t(20),
+    studentSnapshotJson: (r && r.length > 21 && r[21] !== null && r[21] !== undefined) ? String(r[21]) : "{}"
+  };
+}
+function findActiveLcByRegNo_(ss, regNo, acYearOpt) {
+  var target = normRegKey_(regNo);
+  if (!target) return null;
+  var sh = (ss || sgsActiveSs_()).getSheetByName("LC");
+  if (!sh || sh.getLastRow() < 2) return null;
+  var voidMap = {};
+  try { voidMap = getCertVoidMap_(false) || {}; } catch (eVm) { voidMap = {}; }
+  var cols = Math.min(Math.max(sh.getLastColumn(), LC_HEADERS.length), LC_HEADERS.length);
+  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var r = rows[i];
+    if (normRegKey_(r[2]) !== target) continue;
+    var ser = String(r[1] || "").trim().replace(/\.0+$/, "");
+    if (!ser) continue;
+    var vInfo = voidMap["LC|" + ser];
+    if (vInfo && vInfo.voided) continue;
+    if (acYearOpt) {
+      var lcYr = sgsAcYearFromDate_(r[18] || r[14] || r[0]);
+      if (lcYr && acYearOpt && lcYr !== acYearOpt) continue;
+    }
+    return lcRowToObj_(r, i + 2);
+  }
+  return null;
+}
+function findLcRowBySerial_(ss, lcSerial) {
+  var serKey = normRegKey_(lcSerial);
+  if (!serKey) return null;
+  var sh = (ss || sgsActiveSs_()).getSheetByName("LC");
+  if (!sh || sh.getLastRow() < 2) return null;
+  var cols = Math.min(Math.max(sh.getLastColumn(), LC_HEADERS.length), LC_HEADERS.length);
+  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, cols).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (normRegKey_(rows[i][1]) === serKey) {
+      return { sheet: sh, rowIndex: i + 2, row: rows[i], obj: lcRowToObj_(rows[i], i + 2) };
+    }
+  }
+  return null;
+}
+function findLeftStudentByRegNo_(ss, regNo, statusesOpt) {
+  var target = normRegKey_(regNo);
+  if (!target) return null;
+  var sh = (ss || sgsActiveSs_()).getSheetByName("LeftStudents");
+  if (!sh || sh.getLastRow() < 2) return null;
+  var allowed = null;
+  if (statusesOpt && statusesOpt.length) {
+    allowed = {};
+    statusesOpt.forEach(function(st) { allowed[String(st).trim().toUpperCase()] = true; });
+  }
+  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, LEFT_STUDENTS_HEADERS.length).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (normRegKey_(rows[i][1]) !== target) continue;
+    var st = String(rows[i][11] || "").trim().toUpperCase();
+    if (allowed && !allowed[st]) continue;
+    return leftStudentRowToObj_(rows[i], i + 2);
+  }
+  return null;
+}
+function buildStudentSnapshotFromRow_(rowVals) {
+  var s = function(i) { return (rowVals && rowVals.length > i && rowVals[i] !== null && rowVals[i] !== undefined) ? String(rowVals[i]).trim() : ""; };
+  return {
+    rawRow: rowVals.map(function(v) {
+      if (v instanceof Date) return Utilities.formatDate(v, "Asia/Kolkata", "yyyy-MM-dd");
+      return v === null || v === undefined ? "" : v;
+    }),
+    acYear: s(1), regNo: s(2), studentId: s(3), bookNo: s(4), aadhar: s(5),
+    iyatta: s(6), tukdi: s(7), pen: s(8), rollNo: s(9), fullName: s(10),
+    motherName: s(11), gender: s(12), religion: s(13), caste: s(14), subCaste: s(15),
+    dob: s(16), dobWords: s(17), nationality: s(18), motherTongue: s(19), birthPlace: s(20),
+    previousSchool: s(21), admissionDate: s(22), admissionClass: s(23), contact: s(24),
+    address: s(25), photoUrl: s(26), whatsappMobile: s(27), alternateMobile: s(28),
+    category: s(29), minority: s(30), fullNameEng: s(31)
+  };
+}
+function doGetActiveLcForStudent(p, cb) {
+  try {
+    var role = normRole_(p.requesterRole);
+    if (role !== "super" && role !== "master" && role !== "cert" && role !== "teacher") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"अधिकार नाही."});
+    }
+    var regNo = String(p.regNo || "").trim();
+    var lcSerial = String(p.lcSerial || "").trim();
+    var ss = sgsActiveSs_();
+    var lc = null;
+    if (lcSerial) {
+      var found = findLcRowBySerial_(ss, lcSerial);
+      if (found) lc = found.obj;
+    } else if (regNo) {
+      lc = findActiveLcByRegNo_(ss, regNo, p.acYear ? String(p.acYear).trim() : "");
+      if (!lc) lc = findActiveLcByRegNo_(ss, regNo, "");
+    }
+    if (!lc) return wrap(cb, {status:"ok", found:false, lc:null, leftRecord:null});
+    var voidMap = {};
+    try { voidMap = getCertVoidMap_(false) || {}; } catch (eV) {}
+    var vInfo = voidMap["LC|" + String(lc.serial || "").trim().replace(/\.0+$/, "")];
+    var leftRec = findLeftStudentByRegNo_(ss, lc.regNo || regNo, ["PENDING_APPROVAL", "REMOVED"]);
+    return wrap(cb, {
+      status: "ok",
+      found: true,
+      voided: !!(vInfo && vInfo.voided),
+      verifySig: qrVerifySig_("LC", String(lc.serial)),
+      lc: lc,
+      leftRecord: leftRec
+    });
+  } catch (err) {
+    return wrap(cb, {status:"error", message: err.toString()});
+  }
+}
+function doGetLcRevisions(p, cb) {
+  try {
+    var role = normRole_(p.requesterRole);
+    if (role !== "super" && role !== "master" && role !== "cert") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"LC दुरुस्ती इतिहास फक्त Super / Master / Certificate यांनाच पाहता येतो."});
+    }
+    var serKey = normRegKey_(p.lcSerial || p.serial || "");
+    var regKey = normRegKey_(p.regNo || "");
+    var sh = getLcRevisionsSheet_(false);
+    var items = [];
+    if (sh && sh.getLastRow() >= 2) {
+      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, LC_REVISIONS_HEADERS.length).getValues();
+      for (var i = rows.length - 1; i >= 0; i--) {
+        var r = rows[i];
+        if (serKey && normRegKey_(r[1]) !== serKey) continue;
+        if (!serKey && regKey && normRegKey_(r[3]) !== regKey) continue;
+        items.push({
+          timestamp: String(r[0] || ""),
+          lcSerial: String(r[1] || ""),
+          revisionNo: parseInt(r[2], 10) || 1,
+          regNo: String(r[3] || ""),
+          fullName: String(r[4] || ""),
+          reason: String(r[5] || ""),
+          revisedBy: String(r[6] || ""),
+          revisedRole: String(r[7] || ""),
+          previousSnapshotJson: String(r[8] || "{}"),
+          newSnapshotJson: String(r[9] || "{}")
+        });
+      }
+    }
+    return wrap(cb, {status:"ok", items:items, total:items.length});
+  } catch (err) {
+    return wrap(cb, {status:"error", message: err.toString()});
+  }
+}
+function doReviseLcSameSerial(d) {
+  var role = normRole_(d.requesterRole);
+  if (d._authed && !isMasterOrClerk_(role)) {
+    return {status:"error", code:"forbidden", message:"LC दुरुस्तीसह पुनर्प्रिंट करण्याचा अधिकार फक्त Super / Master / Certificate यांनाच आहे."};
+  }
+  var lcSerial = String(d.lcSerial || d.serial || "").trim().replace(/\.0+$/, "");
+  var reason = String(d.reason || d.revisionReason || "").trim();
+  if (!lcSerial) return {status:"error", message:"LC अनुक्रमांक (lcSerial) आवश्यक आहे."};
+  if (reason.length < 3) return {status:"error", message:"कृपया दुरुस्तीचे कारण स्पष्ट लिहा (किमान 3 अक्षरे)."};
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 20000); locked = true;
+    var ss = sgsActiveSs_();
+    var found = findLcRowBySerial_(ss, lcSerial);
+    if (!found) return {status:"error", message:"LC अनुक्रमांक " + lcSerial + " सापडला नाही."};
+    var voidMap = {};
+    try { voidMap = getCertVoidMap_(false) || {}; } catch (eV) {}
+    if (voidMap["LC|" + lcSerial] && voidMap["LC|" + lcSerial].voided) {
+      return {status:"error", message:"हा LC (क्र. " + lcSerial + ") रद्द (VOID) करण्यात आला आहे. त्यावर दुरुस्ती करता येत नाही."};
+    }
+    var oldRow = found.row.slice(0);
+    while (oldRow.length < LC_HEADERS.length) oldRow.push("");
+    var oldObj = lcRowToObj_(oldRow, found.rowIndex);
+    var pick = function(key, fallback) {
+      return (d[key] !== undefined && d[key] !== null) ? String(d[key]) : String(fallback || "");
+    };
+    var revBy = resolveUserDisplayName_(d.requesterUser) || role;
+    var ts = istTimestamp_();
+    var newRow = [
+      oldRow[0] || ts,
+      lcSerial,
+      oldRow[2] || pick("stxt1", oldObj.stxt1),
+      pick("firstName", oldObj.firstName),
+      pick("gender", oldObj.gender),
+      pick("dob", oldObj.dob),
+      pick("dobWords", oldObj.dobWords),
+      pick("iyatta", oldObj.iyatta),
+      pick("religion", oldObj.religion),
+      pick("caste", oldObj.caste),
+      pick("nationality", oldObj.nationality),
+      pick("motherTongue", oldObj.motherTongue),
+      pick("admissionDate", oldObj.admissionDate),
+      pick("admissionClass", oldObj.admissionClass),
+      pick("lcLeaveDate", oldObj.lcLeaveDate),
+      pick("lcLeaveClass", oldObj.lcLeaveClass),
+      pick("classStartDate", oldObj.classStartDate),
+      lcSerial,
+      pick("lcDate", oldObj.lcDate),
+      pick("conduct", oldObj.conduct),
+      pick("progress", oldObj.progress),
+      pick("stxt75", oldObj.stxt75),
+      pick("stxt76", oldObj.stxt76),
+      pick("remarks", oldObj.remarks),
+      pick("medium", oldObj.medium),
+      pick("nextSchool", oldObj.nextSchool),
+      pick("lcCount", oldObj.lcCount),
+      pick("feeStatus", oldObj.feeStatus),
+      pick("stxt60", oldObj.stxt60),
+      pick("stxt61", oldObj.stxt61),
+      pick("stxt62", oldObj.stxt62),
+      pick("stxt63", oldObj.stxt63),
+      pick("stxt67", oldObj.stxt67),
+      pick("stxt68", oldObj.stxt68),
+      pick("stxt69", oldObj.stxt69),
+      pick("stxt70", oldObj.stxt70),
+      pick("nationalityType", oldObj.nationalityType),
+      oldRow[37] || revBy,
+      oldRow[38] || role,
+      oldRow[39] || ts,
+      revBy
+    ];
+    found.sheet.getRange(found.rowIndex, 1, 1, LC_HEADERS.length).setValues([newRow]);
+    var newObj = lcRowToObj_(newRow, found.rowIndex);
+    var revSh = getLcRevisionsSheet_(true);
+    var revNo = 1;
+    if (revSh.getLastRow() >= 2) {
+      var serVals = revSh.getRange(2, 2, revSh.getLastRow() - 1, 2).getValues();
+      for (var i = 0; i < serVals.length; i++) {
+        if (normRegKey_(serVals[i][0]) === normRegKey_(lcSerial)) {
+          var n = parseInt(serVals[i][1], 10) || 0;
+          if (n >= revNo) revNo = n + 1;
+        }
+      }
+    }
+    revSh.appendRow([ts, lcSerial, revNo, newObj.regNo, newObj.firstName, reason, revBy, role, JSON.stringify(oldObj), JSON.stringify(newObj)]);
+    // Sync LC_Requests PayloadJson if matching issued serial
+    try {
+      var reqSh = getLcRequestSheet_(false);
+      if (reqSh && reqSh.getLastRow() >= 2) {
+        var rRows = reqSh.getRange(2, 1, reqSh.getLastRow() - 1, LC_REQUEST_HEADERS.length).getValues();
+        for (var j = 0; j < rRows.length; j++) {
+          if (normRegKey_(rRows[j][14]) === normRegKey_(lcSerial)) {
+            var pObj = {};
+            try { pObj = JSON.parse(String(rRows[j][17] || "{}")); } catch (eP) {}
+            Object.keys(newObj).forEach(function(k) {
+              if (k !== "rowIndex" && k !== "timestamp") pObj[k] = newObj[k];
+            });
+            pObj.lcNo = lcSerial;
+            reqSh.getRange(j + 2, 18).setValue(JSON.stringify(pObj));
+            break;
+          }
+        }
+      }
+    } catch (eReqS) {}
+    // Sync pending LeftStudents row metadata if exists
+    try {
+      var lsSh = getLeftStudentsSheet_(false);
+      if (lsSh && lsSh.getLastRow() >= 2) {
+        var lRows = lsSh.getRange(2, 1, lsSh.getLastRow() - 1, LEFT_STUDENTS_HEADERS.length).getValues();
+        for (var k = 0; k < lRows.length; k++) {
+          if (normRegKey_(lRows[k][6]) === normRegKey_(lcSerial) && String(lRows[k][11] || "").trim().toUpperCase() === "PENDING_APPROVAL") {
+            lsSh.getRange(k + 2, 4).setValue(newObj.firstName);
+            lsSh.getRange(k + 2, 8).setValue(newObj.lcLeaveDate);
+            lsSh.getRange(k + 2, 10).setValue(newObj.nextSchool);
+            lsSh.getRange(k + 2, 11).setValue(newObj.feeStatus);
+            break;
+          }
+        }
+      }
+    } catch (eLsS) {}
+    return {
+      rowIndex: found.rowIndex,
+      mode: "revised",
+      serial: lcSerial,
+      verifySig: qrVerifySig_("LC", lcSerial),
+      ref: "LC#" + lcSerial + " rev#" + revNo,
+      extra: { revisionNo: revNo, lc: newObj, reason: reason },
+      auditChanges: [{ reg: newObj.regNo, field: "LC#" + lcSerial + " Revision " + revNo, old: "मूळ LC", nw: "दुरुस्तीसह अद्ययावत (" + reason + ")" }],
+      message: "✅ LC क्र. " + lcSerial + " दुरुस्तीसह अद्ययावत झाला (आवृत्ती #" + revNo + ") — आता तोच LC क्र. ठेवून पुनर्प्रिंट करता येईल."
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+function doRequestLeftStudent(d) {
+  var role = normRole_(d.requesterRole);
+  if (d._authed && !isMasterOrClerk_(role)) {
+    return {status:"error", code:"forbidden", message:"नाव कमी विनंती फक्त Certificate User / Master / Super Master पाठवू शकतात."};
+  }
+  var regNo = String(d.regNo || d.stxt1 || "").trim().replace(/\.0+$/, "");
+  var lcSerial = String(d.lcSerial || d.serial || "").trim().replace(/\.0+$/, "");
+  var reason = String(d.reason || "").trim();
+  if (!regNo) return {status:"error", message:"विद्यार्थ्याचा रजिस्टर क्रमांक (Reg No) आवश्यक आहे."};
+  if (!lcSerial) return {status:"error", message:"प्रथम विद्यार्थ्याचा LC तयार करा. LC क्रमांकाशिवाय नाव कमी विनंती पाठवता येत नाही."};
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 20000); locked = true;
+    var ss = sgsActiveSs_();
+    var lcFound = findLcRowBySerial_(ss, lcSerial);
+    if (!lcFound) return {status:"error", message:"LC अनुक्रमांक " + lcSerial + " LC शीटमध्ये सापडला नाही."};
+    if (normRegKey_(lcFound.obj.regNo) !== normRegKey_(regNo)) {
+      return {status:"error", message:"LC क्र. " + lcSerial + " हा रजिस्टर क्रमांक " + regNo + " चा नाही (तो " + lcFound.obj.regNo + " चा आहे)."};
+    }
+    var voidMap = {};
+    try { voidMap = getCertVoidMap_(false) || {}; } catch (eV) {}
+    if (voidMap["LC|" + lcSerial] && voidMap["LC|" + lcSerial].voided) {
+      return {status:"error", message:"हा LC (क्र. " + lcSerial + ") रद्द (VOID) आहे — यावर नाव कमी विनंती पाठवता येत नाही."};
+    }
+    var dupLeft = findLeftStudentByRegNo_(ss, regNo, ["PENDING_APPROVAL", "REMOVED"]);
+    if (dupLeft) {
+      var stMsg = dupLeft.status === "REMOVED"
+        ? "हा विद्यार्थी आधीच 'नाव कमी विद्यार्थी' रजिस्टरमध्ये कायम झाला आहे (LC #" + dupLeft.lcSerial + ")."
+        : "⏳ या विद्यार्थ्याची 'नाव कमी विनंती' आधीच Master/Super मान्यतेसाठी प्रलंबित आहे (LC #" + dupLeft.lcSerial + ").";
+      return {status:"error", code:"duplicate_left", extra:{record:dupLeft}, message:stMsg};
+    }
+    var stuSh = ss.getSheetByName("Students");
+    if (!stuSh || stuSh.getLastRow() < 2) return {status:"error", message:"Students sheet सापडली नाही."};
+    var stuRowIdx = findRegNoRowCi_(stuSh, 3, regNo);
+    if (!stuRowIdx) return {status:"error", message:"विद्यार्थी (रजि. क्र. " + regNo + ") Students शीटमध्ये सापडला नाही."};
+    var maxCol = Math.max(MAIN_HEADERS.length, stuSh.getLastColumn());
+    var stuVals = stuSh.getRange(stuRowIdx, 1, 1, Math.min(maxCol, MAIN_HEADERS.length)).getValues()[0];
+    while (stuVals.length < MAIN_HEADERS.length) stuVals.push("");
+    var snapObj = buildStudentSnapshotFromRow_(stuVals);
+    var acYear = String(d.acYear || "").trim() || sgsAcYearFromDate_(lcFound.obj.lcLeaveDate || lcFound.obj.lcDate) || currentAcYear_();
+    var reqBy = resolveUserDisplayName_(d.requesterUser) || role;
+    var reqAt = istTimestamp_();
+    var leaveDate = String(d.leaveDate || lcFound.obj.lcLeaveDate || todayStr()).trim();
+    var nextSchool = String(d.nextSchool || lcFound.obj.nextSchool || "").trim();
+    var feeStatus = String(d.feeStatus || lcFound.obj.feeStatus || "").trim();
+    var finalReason = reason || String(lcFound.obj.remarks || "LC दिल्यामुळे नाव कमी").trim();
+    var lsSh = getLeftStudentsSheet_(true);
+    var row = [
+      acYear, snapObj.regNo, snapObj.studentId, snapObj.fullName, snapObj.iyatta, snapObj.tukdi,
+      lcSerial, leaveDate, finalReason, nextSchool, feeStatus, "PENDING_APPROVAL",
+      reqBy, reqAt, "", "", "",
+      "", "", "", "", JSON.stringify(snapObj)
+    ];
+    lsSh.appendRow(row);
+    var created = leftStudentRowToObj_(row, lsSh.getLastRow());
+    return {
+      rowIndex: lsSh.getLastRow(),
+      mode: "created",
+      serial: lcSerial,
+      ref: "LEFT_REQ:" + regNo + "#LC" + lcSerial,
+      extra: { record: created },
+      auditChanges: [{ reg: regNo, field: "LeftStudent", old: "ACTIVE", nw: "PENDING_APPROVAL (LC #" + lcSerial + ")" }],
+      message: "✅ नाव कमी विनंती पाठवली! आता Master / Super Master यांनी मान्यता दिल्यावर विद्यार्थ्याची नोंद Students मधून सुरक्षितपणे डिलीट होऊन 'नाव कमी विद्यार्थी' रजिस्टरमध्ये कायम होईल."
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+function doReviewLeftStudent(d) {
+  var role = normRole_(d.requesterRole);
+  if (!isMasterOrSuper_(role)) {
+    return {status:"error", code:"forbidden", message:"नाव कमी विनंती मंजूर / नामंजूर करण्याचा अधिकार फक्त Master किंवा Super Master यांनाच आहे. (Certificate User स्वतः मंजुरी देऊ शकत नाही)"};
+  }
+  var decision = String(d.decision || d.status || "").trim().toUpperCase();
+  if (decision === "APPROVE") decision = "APPROVED";
+  if (decision === "REJECT") decision = "REJECTED";
+  if (decision !== "APPROVED" && decision !== "REJECTED") {
+    return {status:"error", message:"वैध निर्णय निवडा: APPROVED किंवा REJECTED."};
+  }
+  var regNo = String(d.regNo || "").trim().replace(/\.0+$/, "");
+  var lcSerial = String(d.lcSerial || "").trim().replace(/\.0+$/, "");
+  var reviewRemark = String(d.reviewRemark || d.remark || "").trim();
+  if (!regNo) return {status:"error", message:"Reg No आवश्यक आहे."};
+  if (decision === "REJECTED" && !reviewRemark) {
+    return {status:"error", message:"विनंती नामंजूर करताना शेरा / कारण देणे आवश्यक आहे."};
+  }
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 25000); locked = true;
+    var ss = sgsActiveSs_();
+    var lsSh = getLeftStudentsSheet_(false);
+    if (!lsSh || lsSh.getLastRow() < 2) return {status:"error", message:"LeftStudents नोंद सापडली नाही."};
+    var rows = lsSh.getRange(2, 1, lsSh.getLastRow() - 1, LEFT_STUDENTS_HEADERS.length).getValues();
+    var targetRowIdx = 0, targetRow = null;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (normRegKey_(rows[i][1]) !== normRegKey_(regNo)) continue;
+      if (lcSerial && normRegKey_(rows[i][6]) !== normRegKey_(lcSerial)) continue;
+      if (String(rows[i][11] || "").trim().toUpperCase() === "PENDING_APPROVAL") {
+        targetRowIdx = i + 2;
+        targetRow = rows[i].slice(0);
+        break;
+      }
+    }
+    if (!targetRowIdx) return {status:"error", message:"या विद्यार्थ्याची प्रलंबित (PENDING_APPROVAL) नाव कमी विनंती सापडली नाही."};
+    var appBy = resolveUserDisplayName_(d.requesterUser) || role;
+    var ts = istTimestamp_();
+    targetRow[14] = appBy;
+    targetRow[15] = ts;
+    targetRow[16] = reviewRemark;
+    if (decision === "REJECTED") {
+      targetRow[11] = "REJECTED";
+      lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
+      var rejObj = leftStudentRowToObj_(targetRow, targetRowIdx);
+      return {
+        rowIndex: targetRowIdx,
+        mode: "rejected",
+        serial: rejObj.lcSerial,
+        ref: "LEFT_REJ:" + regNo,
+        extra: { record: rejObj },
+        auditChanges: [{ reg: regNo, field: "LeftStudent", old: "PENDING_APPROVAL", nw: "REJECTED (" + reviewRemark + ")" }],
+        message: "❌ नाव कमी विनंती नामंजूर केली. विद्यार्थी Students शीटमध्ये सुरक्षित राहील."
+      };
+    }
+    // APPROVED -> Verify snapshot, backup to SGS_Deleted_Backup, physically DELETE from Students, mark REMOVED
+    var stuSh = ss.getSheetByName("Students");
+    var deletedNow = false;
+    var freshSnap = String(targetRow[21] || "{}");
+    if (stuSh && stuSh.getLastRow() >= 2) {
+      var stuRowIdx = findRegNoRowCi_(stuSh, 3, regNo);
+      if (stuRowIdx) {
+        var stuVals = stuSh.getRange(stuRowIdx, 1, 1, Math.min(Math.max(stuSh.getLastColumn(), MAIN_HEADERS.length), MAIN_HEADERS.length)).getValues()[0];
+        while (stuVals.length < MAIN_HEADERS.length) stuVals.push("");
+        var snapObj = buildStudentSnapshotFromRow_(stuVals);
+        freshSnap = JSON.stringify(snapObj);
+        targetRow[21] = freshSnap;
+        // Write snapshot to LeftStudents FIRST before deleting row from Students!
+        targetRow[11] = "REMOVED";
+        targetRow[20] = ts;
+        lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
+        // Backup copy to SGS_Deleted_Backup
+        try {
+          backupDeleted_("Students", MAIN_HEADERS, [stuVals], d.requesterUser || appBy, "नाव कमी मान्यता (LC #" + targetRow[6] + ")");
+        } catch (eBk) {}
+        // Now safely delete row from Students
+        stuSh.deleteRow(stuRowIdx);
+        deletedNow = true;
+        markStudentsBulkChange_();
+      } else {
+        targetRow[11] = "REMOVED";
+        targetRow[20] = ts;
+        lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
+      }
+    } else {
+      targetRow[11] = "REMOVED";
+      targetRow[20] = ts;
+      lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
+    }
+    try {
+      markStudentStatus_(regNo, String(targetRow[2] || ""), String(targetRow[3] || ""), String(targetRow[4] || ""), String(targetRow[5] || ""), "LEFT", String(targetRow[6] || ""), String(targetRow[7] || todayStr()), appBy);
+    } catch (eMs) {}
+    var remObj = leftStudentRowToObj_(targetRow, targetRowIdx);
+    return {
+      rowIndex: targetRowIdx,
+      mode: "removed",
+      serial: remObj.lcSerial,
+      ref: "LEFT_REMOVED:" + regNo + "#LC" + remObj.lcSerial,
+      extra: { record: remObj, deletedFromStudents: deletedNow },
+      auditChanges: [{ reg: regNo, field: "LeftStudent", old: "ACTIVE/PENDING", nw: "REMOVED (LC #" + remObj.lcSerial + ", Students मधून डिलीट)" }],
+      message: deletedNow
+        ? ("✅ मान्यता मिळाली! विद्यार्थ्याची नोंद Students मधून सुरक्षितपणे डिलीट केली आणि 'नाव कमी विद्यार्थी' रजिस्टरमध्ये (LC #" + remObj.lcSerial + ") कायम झाली. वर्गशिक्षकांनाही अवगत होण्यासाठी उपलब्ध आहे.")
+        : ("✅ मान्यता मिळाली! 'नाव कमी विद्यार्थी' रजिस्टरमध्ये (LC #" + remObj.lcSerial + ") कायम झाली.")
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+function doReactivateLeftStudent(d) {
+  var role = normRole_(d.requesterRole);
+  if (!isMasterOrSuper_(role)) {
+    return {status:"error", code:"forbidden", message:"विद्यार्थी पुन्हा प्रवेश (Reactivate) करण्याचा अधिकार फक्त Master किंवा Super Master यांनाच आहे."};
+  }
+  var regNo = String(d.regNo || "").trim().replace(/\.0+$/, "");
+  var lcSerial = String(d.lcSerial || "").trim().replace(/\.0+$/, "");
+  var remark = String(d.reviewRemark || d.reason || "पुन्हा प्रवेश / Reactivate").trim();
+  if (!regNo) return {status:"error", message:"Reg No आवश्यक आहे."};
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 25000); locked = true;
+    var ss = sgsActiveSs_();
+    var lsSh = getLeftStudentsSheet_(false);
+    if (!lsSh || lsSh.getLastRow() < 2) return {status:"error", message:"LeftStudents नोंद सापडली नाही."};
+    var rows = lsSh.getRange(2, 1, lsSh.getLastRow() - 1, LEFT_STUDENTS_HEADERS.length).getValues();
+    var targetRowIdx = 0, targetRow = null;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (normRegKey_(rows[i][1]) !== normRegKey_(regNo)) continue;
+      if (lcSerial && normRegKey_(rows[i][6]) !== normRegKey_(lcSerial)) continue;
+      if (String(rows[i][11] || "").trim().toUpperCase() === "REMOVED") {
+        targetRowIdx = i + 2;
+        targetRow = rows[i].slice(0);
+        break;
+      }
+    }
+    if (!targetRowIdx) return {status:"error", message:"हा विद्यार्थी REMOVED स्थितीत सापडला नाही."};
+    var stuSh = getOrCreateSheet("Students", MAIN_HEADERS);
+    if (findRegNoRowCi_(stuSh, 3, regNo)) {
+      return {status:"error", message:"रजिस्टर क्रमांक " + regNo + " आधीच Students शीटमध्ये अस्तित्वात आहे."};
+    }
+    var snap = {};
+    try { snap = JSON.parse(String(targetRow[21] || "{}")); } catch (eS) { snap = {}; }
+    var restoreRow = (snap.rawRow && Array.isArray(snap.rawRow) && snap.rawRow.length >= 11) ? snap.rawRow.slice(0) : null;
+    if (!restoreRow) {
+      restoreRow = [
+        istTimestamp_(), snap.acYear || currentAcYear_(), regNo, snap.studentId || targetRow[2],
+        snap.bookNo || "", snap.aadhar || "", snap.iyatta || targetRow[4], snap.tukdi || targetRow[5],
+        snap.pen || "", snap.rollNo || "", snap.fullName || targetRow[3], snap.motherName || "",
+        snap.gender || "", snap.religion || "", snap.caste || "", snap.subCaste || "",
+        snap.dob || "", snap.dobWords || "", snap.nationality || "", snap.motherTongue || "",
+        snap.birthPlace || "", snap.previousSchool || "", snap.admissionDate || "", snap.admissionClass || "",
+        snap.contact || "", snap.address || "", snap.photoUrl || "", snap.whatsappMobile || "",
+        snap.alternateMobile || "", snap.category || "", snap.minority || "", snap.fullNameEng || ""
+      ];
+    }
+    while (restoreRow.length < MAIN_HEADERS.length) restoreRow.push("");
+    restoreRow[0] = istTimestamp_();
+    stuSh.appendRow(restoreRow.slice(0, MAIN_HEADERS.length));
+    markStudentsBulkChange_();
+    var appBy = resolveUserDisplayName_(d.requesterUser) || role;
+    var ts = istTimestamp_();
+    targetRow[11] = "REACTIVATED";
+    targetRow[14] = appBy;
+    targetRow[15] = ts;
+    targetRow[16] = remark;
+    lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
+    try {
+      markStudentStatus_(regNo, String(targetRow[2] || ""), String(targetRow[3] || ""), String(targetRow[4] || ""), String(targetRow[5] || ""), "ACTIVE", "", "", appBy);
+    } catch (eMs) {}
+    return {
+      rowIndex: targetRowIdx,
+      mode: "reactivated",
+      serial: String(targetRow[6] || ""),
+      ref: "LEFT_REACT:" + regNo,
+      extra: { record: leftStudentRowToObj_(targetRow, targetRowIdx) },
+      auditChanges: [{ reg: regNo, field: "LeftStudent", old: "REMOVED", nw: "REACTIVATED (" + remark + ")" }],
+      message: "✅ विद्यार्थी (रजि. क्र. " + regNo + ") सुरक्षितपणे Students शीटमध्ये पुन्हा प्रवेशित (Restore) केला."
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+function doAcknowledgeLeftStudent(d) {
+  var role = normRole_(d.requesterRole);
+  if (role !== "teacher" && role !== "master" && role !== "super") {
+    return {status:"error", code:"forbidden", message:"अवगत (Acknowledge) करण्याची सुविधा फक्त वर्गशिक्षक, Master आणि Super Master यांच्यासाठी आहे."};
+  }
+  var regNo = String(d.regNo || "").trim().replace(/\.0+$/, "");
+  var lcSerial = String(d.lcSerial || "").trim().replace(/\.0+$/, "");
+  var remark = String(d.teacherRemark || d.remark || "").trim();
+  if (!regNo) return {status:"error", message:"Reg No आवश्यक आहे."};
+  var teacherCls = null;
+  if (role === "teacher") {
+    var tc = scholarClassOf_(d._authed ? (d._tClass || "") : (d._tClass || d.assignedClass || ""));
+    if (!tc.iyatta) return {status:"error", message:"तुमच्या User ला वर्ग नेमलेला नाही — Master कडून Users मध्ये वर्ग निश्चित करून घ्या."};
+    teacherCls = tc;
+  }
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 15000); locked = true;
+    var lsSh = getLeftStudentsSheet_(false);
+    if (!lsSh || lsSh.getLastRow() < 2) return {status:"error", message:"LeftStudents नोंद सापडली नाही."};
+    var rows = lsSh.getRange(2, 1, lsSh.getLastRow() - 1, LEFT_STUDENTS_HEADERS.length).getValues();
+    var targetRowIdx = 0, targetRow = null;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (normRegKey_(rows[i][1]) !== normRegKey_(regNo)) continue;
+      if (lcSerial && normRegKey_(rows[i][6]) !== normRegKey_(lcSerial)) continue;
+      targetRowIdx = i + 2;
+      targetRow = rows[i].slice(0);
+      break;
+    }
+    if (!targetRowIdx) return {status:"error", message:"नाव कमी नोंद सापडली नाही."};
+    if (teacherCls) {
+      var recIy = String(targetRow[4] || "").trim();
+      var recTk = String(targetRow[5] || "").trim();
+      if (recIy !== teacherCls.iyatta || (teacherCls.tukdi && recTk !== teacherCls.tukdi)) {
+        return {status:"error", code:"forbidden", message:"तुम्ही फक्त तुमच्या नेमलेल्या वर्गातील (" + teacherCls.iyatta + " " + teacherCls.tukdi + ") नोंदीच पाहिले/अवगत करू शकता."};
+      }
+    }
+    var ackBy = resolveUserDisplayName_(d.requesterUser) || role;
+    var ts = istTimestamp_();
+    targetRow[17] = ackBy;
+    targetRow[18] = ts;
+    targetRow[19] = remark;
+    lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
+    return {
+      rowIndex: targetRowIdx,
+      mode: "acknowledged",
+      serial: String(targetRow[6] || ""),
+      ref: "LEFT_ACK:" + regNo,
+      extra: { record: leftStudentRowToObj_(targetRow, targetRowIdx) },
+      message: "✅ पाहिले / अवगत नोंद जतन झाली" + (remark ? (" (शेरा: " + remark + ")") : ".")
+    };
+  } catch (err) {
+    return {status:"error", message: err.toString()};
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+function doGetLeftStudents(p, cb) {
+  try {
+    var role = normRole_(p.requesterRole);
+    if (role !== "super" && role !== "master" && role !== "cert" && role !== "teacher") {
+      return wrap(cb, {status:"error", code:"forbidden", message:"नाव कमी विद्यार्थी रजिस्टर पाहण्याचा अधिकार Super / Master / Certificate / वर्गशिक्षकांना आहे."});
+    }
+    var teacherCls = null;
+    if (role === "teacher") {
+      teacherCls = scholarClassOf_(p._authed ? (p._tClass || "") : (p._tClass || p.assignedClass || ""));
+      if (!teacherCls.iyatta) {
+        return wrap(cb, {status:"ok", items:[], counts:{total:0,pending:0,removed:0,rejected:0,reactivated:0,teacherUnacked:0}, years:[currentAcYear_()], activeAcYear:currentAcYear_(), teacherClass:"", message:"तुमच्या User ला वर्ग नेमलेला नाही."});
+      }
+    }
+    var fYear = String(p.acYear || "").trim();
+    var fStatus = String(p.status || "ALL").trim().toUpperCase();
+    var fIyatta = teacherCls ? teacherCls.iyatta : String(p.iyatta || "").trim();
+    var fTukdi = teacherCls ? teacherCls.tukdi : String(p.tukdi || "").trim();
+    var q = String(p.q || "").trim().toLowerCase();
+    var lsSh = getLeftStudentsSheet_(false);
+    var items = [];
+    var yearSet = {};
+    yearSet[currentAcYear_()] = true;
+    var counts = { total: 0, pending: 0, removed: 0, rejected: 0, reactivated: 0, teacherUnacked: 0 };
+    if (lsSh && lsSh.getLastRow() >= 2) {
+      var rows = lsSh.getRange(2, 1, lsSh.getLastRow() - 1, LEFT_STUDENTS_HEADERS.length).getValues();
+      for (var i = rows.length - 1; i >= 0; i--) {
+        var rec = leftStudentRowToObj_(rows[i], i + 2);
+        if (!rec.regNo && !rec.fullName) continue;
+        if (rec.acYear) yearSet[rec.acYear] = true;
+        // Strict server-side class isolation for teachers
+        if (teacherCls) {
+          if (rec.iyatta !== teacherCls.iyatta) continue;
+          if (teacherCls.tukdi && rec.tukdi !== teacherCls.tukdi) continue;
+        }
+        if (fYear && fYear !== "ALL" && rec.acYear !== fYear) continue;
+        if (fIyatta && rec.iyatta !== fIyatta) continue;
+        if (fTukdi && rec.tukdi !== fTukdi) continue;
+        var stUp = String(rec.status || "").toUpperCase();
+        counts.total++;
+        if (stUp === "PENDING_APPROVAL") counts.pending++;
+        else if (stUp === "REMOVED") {
+          counts.removed++;
+          if (!rec.teacherAckAt) counts.teacherUnacked++;
+        }
+        else if (stUp === "REJECTED") counts.rejected++;
+        else if (stUp === "REACTIVATED") counts.reactivated++;
+        if (fStatus && fStatus !== "ALL" && stUp !== fStatus) continue;
+        if (q) {
+          var hay = (rec.regNo + " " + rec.studentId + " " + rec.fullName + " " + rec.lcSerial + " " + rec.iyatta + " " + rec.tukdi + " " + rec.nextSchool + " " + rec.reason).toLowerCase();
+          if (hay.indexOf(q) === -1) continue;
+        }
+        // Omit full rawRow snapshot JSON for teachers to keep payload lean and clean
+        var outItem = Object.assign({}, rec);
+        if (role === "teacher") outItem.studentSnapshotJson = "";
+        items.push(outItem);
+      }
+    }
+    var years = Object.keys(yearSet).sort().reverse();
+    return wrap(cb, {
+      status: "ok",
+      items: items,
+      counts: counts,
+      years: years,
+      activeAcYear: currentAcYear_(),
+      teacherClass: teacherCls ? (teacherCls.iyatta + (teacherCls.tukdi ? ("|" + teacherCls.tukdi) : "")) : ""
     });
   } catch (err) {
     return wrap(cb, {status:"error", message: err.toString()});

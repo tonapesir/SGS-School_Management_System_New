@@ -1,5 +1,5 @@
 /* =====================================================================
- * SGS School Management System — V30.10 Modular Feature Suite (All PDFs Noto Serif Devanagari, Staff Leave Removed, Reg No Duplicate Check Hardened)
+ * SGS School Management System — V30.11 Modular Feature Suite (All PDFs Noto Serif Devanagari, Staff Leave Removed, Reg No Duplicate Check Hardened)
  * Compatible with existing script.js & Code.gs (zero breaking changes).
  * ===================================================================== */
 (function () {
@@ -535,7 +535,7 @@
     c.className = 'v30-card';
     c.style.marginTop = '16px';
     c.innerHTML =
-      '<div class="v30-card-title"><span>📝 दुरुस्ती / बदल इतिहास फिल्टर (V30.10)</span>' +
+      '<div class="v30-card-title"><span>📝 दुरुस्ती / बदल इतिहास फिल्टर (V30.11)</span>' +
       '<button type="button" class="btn btn-blue btn-sm" onclick="v30LoadChangeLog(\'all\')">🔄 लोड करा</button></div>' +
       '<div class="v30-chip-row">' +
         '<button type="button" class="v30-chip active" data-cat="all" onclick="v30LoadChangeLog(\'all\')">सर्व</button>' +
@@ -673,7 +673,7 @@
     try { localStorage.removeItem('sgs_rp_cache_v1'); } catch (e) {}
   };
 
-  // ===== V30.10: Maintenance — Reg No Change Request (Certificate User) & Approval (Master / Super) + Impact & Rollback =====
+  // ===== V30.11: Maintenance — Reg No Change Request (Certificate User) & Approval (Master / Super) + Impact & Rollback =====
   var _v30RncStudent = null;
   var _v30RncCheckSeq = 0;
   function v30RncNorm_(v) {

@@ -21,8 +21,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<link rel="stylesheet" href="style.css?v=30.10">
-<link rel="stylesheet" href="v30_features.css?v=30.10">
+<link rel="stylesheet" href="style.css?v=30.11">
+<link rel="stylesheet" href="v30_features.css?v=30.11">
 
 </head>
 <body class="auth-locked">
@@ -82,6 +82,7 @@
   <button class="navbtn super-only" data-page="superadmin" onclick="showPage('superadmin',this)">🛡️ Super Admin</button>
   <button class="navbtn master-only" data-page="attanalytics" onclick="showPage('attanalytics',this)">📈 हजेरी विश्लेषण</button>
   <button class="navbtn" data-page="earlyleave" onclick="showPage('earlyleave',this)">🚪 घरी जाणारे</button>
+  <button class="navbtn" data-page="leftstudents" onclick="showPage('leftstudents',this)">📋 नाव कमी विद्यार्थी</button>
   <button class="navbtn" data-page="scholarship" onclick="showPage('scholarship',this)">🎓 शिष्यवृत्ती</button>
   <button class="navbtn" data-page="teacherlist" onclick="showPage('teacherlist',this)">📒 वर्ग शिक्षक यादी</button>
   <button class="navbtn master-only" data-page="archive" onclick="showPage('archive',this)">📦 Archive</button>
@@ -295,7 +296,7 @@
     <div id="dashVersionBar" class="dash-version-bar" onclick="onDashVersionBarClick()" role="button" tabindex="0" title="आवृत्ती, Schema व हेल्थ स्थिती पहा">
       <div class="dvb-top-row">
         <div class="dvb-ver-stack">
-          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V30.10</b></span>
+          <span>🌐 वेब अ‍ॅप: <b id="dvb_webVer">V30.11</b></span>
           <span>⚙️ सर्व्हर: <b id="dvb_srvVer">तपासत आहे...</b></span>
         </div>
         <span id="dvb_matchBadge" class="dvb-badge">⏳ तपासत आहे</span>
@@ -485,6 +486,11 @@
           <div class="icon">🚪</div>
           <h3>घरी जाणारे विद्यार्थी</h3>
           <p>परवानगीने / विनापरवानगी घरी गेलेल्यांची नोंद, यादी व पालकांना कॉल/WhatsApp</p>
+        </div>
+        <div class="dcard" data-page="leftstudents" onclick="showPage('leftstudents',this)">
+          <div class="icon">📋</div>
+          <h3>नाव कमी विद्यार्थी <span id="ls_dcardBadge" style="display:none;margin-left:4px;padding:2px 7px;border-radius:999px;background:#dc2626;color:#fff;font-size:10px;font-weight:700;vertical-align:middle"></span></h3>
+          <p>LC नंतर Master/Super मान्यता, कायम रजिस्टर, वर्गशिक्षक अवगत (Acknowledge) व A4 PDF</p>
         </div>
         <div class="dcard" data-page="scholarship" onclick="showPage('scholarship',this)">
           <div class="icon">🎓</div>
@@ -2057,6 +2063,7 @@
   <div id="dq_body" class="pm-box"></div>
 </div>
 
+<div class="page" id="pg-leftstudents"></div>
 <div id="pg-earlyleave" class="page">
   <div class="sec-title" style="margin-bottom:10px">🚪 घरी जाणारे विद्यार्थी</div>
 
@@ -4468,8 +4475,9 @@ function getPhotoUrlByRegNo(regNo) {
 </div>
 
 <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="मुख्य नेव्हिगेशन"></nav>
-<script defer src="script.js?v=30.10"></script>
-<script defer src="v30_features.js?v=30.10"></script>
-<script defer src="sheet_maint_v3007.js?v=30.10"></script>
+<script defer src="script.js?v=30.11"></script>
+<script defer src="v30_features.js?v=30.11"></script>
+<script defer src="sheet_maint_v3007.js?v=30.11"></script>
+<script defer src="left_students_v3011.js?v=30.11"></script>
 </body>
 </html>

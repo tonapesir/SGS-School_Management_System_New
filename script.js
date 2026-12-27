@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwe2Van_2cE7ygJ5r9QgmXYfBM67yn--2it7wR19r-cOmtB1BySgc21V2D2WruMX7aLcg/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwj13PQ9bPNLYM8HTvzG4hIdgiocZWs6mJxlP2c5xm2Ze_8n9NdsMATt_1jOtm0bxWH3w/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -321,11 +321,11 @@ function handleAuthExpired() {
   setTimeout(function() { _authExpiredHandled = false; }, 2000);
 }
 var USER_ALLOWED_PAGES = {
-  master: ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
+  master: ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','leftstudents','scholarship','teacherlist','archive','help'],
   deo:    ['student','salarycert','search','history','users','profile','teacherlist','help'],
-  cert:   ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','scholarship','teacherlist','archive','help'],
-  super:  ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','superadmin','attanalytics','earlyleave','scholarship','teacherlist','archive','dataqc','help'],
-  teacher:['teacher','salarycert','profile','report','earlyleave','scholarship','users','help'],
+  cert:   ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','attanalytics','earlyleave','leftstudents','scholarship','teacherlist','archive','help'],
+  super:  ['dashboard','student','lc','bonafide','attendance','salarycert','search','history','users','profile','stats','maintenance','classinfo','report','superadmin','attanalytics','earlyleave','leftstudents','scholarship','teacherlist','archive','dataqc','help'],
+  teacher:['teacher','salarycert','profile','report','earlyleave','leftstudents','scholarship','users','help'],
   peon:   ['search','profile','earlyleave','salarycert','teacherlist','users','help'],   // शिपाई: विद्यार्थी शोध, प्रोफाइल, घरी जाणाऱ्यांची मार्क-आउट यादी व स्वतःचा पगार दाखला
   staff:  ['salarycert','users','help']   // इतर कर्मचारी: स्वतःचा पगार दाखला व पासवर्ड बदल
 };
@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.10'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11'}, handleLoginResp);
     }
   }
 
@@ -1621,9 +1621,9 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V30.10';
-var REQUIRED_SCHEMA_VERSION = 5;
-var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d'];
+var APP_VERSION = 'V30.11';
+var REQUIRED_SCHEMA_VERSION = 6;
+var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d', 'leftStudentsRegister', 'lcSameSerialRevise'];
 var SWR_PREFIX = 'sgs_swr:';
 var SWR_ROSTER_MAX_AGE_MS = 3 * 24 * 3600 * 1000;   // V19.60.1: शिक्षकाची वर्ग-यादी ३ दिवस (ऑफलाइन Login च्या मुदतीइतकी); बाकी २४ तास
 var SWR_MAX_AGE_MS = 24 * 3600 * 1000, SWR_MAX_ENTRY = 300 * 1024, SWR_MAX_TOTAL = 1024 * 1024;
@@ -4024,6 +4024,12 @@ function issueApprovedLC() {
     data.action = 'upsert_lc';
     showStatus('lc', '⏳ LC Issue होत आहे...', 'ok');
     smartSave(data, function(r) {
+      if (r && r.code === 'duplicate_lc' && r.existingSerial) {
+        if (lcNoEl) lcNoEl.value = r.existingSerial;
+        showStatus('lc', '⚠️ ' + (r.message || ('आधीच LC क्र. ' + r.existingSerial + ' दिलेला आहे.')), 'err');
+        if (typeof window.lsRefreshBadgeOnly === 'function') window.lsRefreshBadgeOnly();
+        return;
+      }
       handleSaveResult('lc', r, '✅ LC Issue झाला! (लि.स.क्र. ' + (r.serial || '') + ')');
       if (r && r.status === 'ok' && r.serial) {
         if (lcNoEl) lcNoEl.value = r.serial;
@@ -4060,6 +4066,9 @@ function issueApprovedLC() {
       renderLcFeeCheckBanner_(resReq && resReq.feeCheck, 'LEFT', serial);
       updateLcWorkflowButtons();
       loadLcRequests('all', true);
+    } else if (r && r.code === 'duplicate_lc' && r.existingSerial) {
+      if (lcNoEl) lcNoEl.value = r.existingSerial;
+      showStatus('lc', '⚠️ ' + (r.message || ('आधीच LC क्र. ' + r.existingSerial + ' दिलेला आहे. दुरुस्तीसाठी खालील "दुरुस्तीसह पुनर्प्रिंट" बटण वापरा.')), 'err');
     } else {
       showStatus('lc', errTxt(r), 'err');
       if (typeof showSaveError === 'function') showSaveError((r && r.message) || 'LC Issue झाले नाही.');
@@ -7357,6 +7366,9 @@ showPage = function(name, btn) {
   if (name === 'earlyleave') {
     elInit();
   }
+  if (name === 'leftstudents' && typeof window.lsLoadList === 'function') {
+    window.lsLoadList(false);
+  }
   if (name === 'scholarship') {
     schInit();
   }
@@ -10602,7 +10614,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.10)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.11)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | रिकामा Col AF: <b>' + (r.blankEngCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'
@@ -14212,7 +14224,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.10');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.11');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -19049,6 +19061,7 @@ function renderQuickCommandList_() {
     { ic: '✅', lbl: 'उपस्थिती प्रमाणपत्र', pg: 'attendance', kw: 'attendance at उपस्थिती' },
     { ic: '🎓', lbl: 'शिष्यवृत्ती नोंदवही', pg: 'scholarship', kw: 'scholarship शिष्यवृत्ती' },
     { ic: '🚪', lbl: 'घरी जाणारे विद्यार्थी', pg: 'earlyleave', kw: 'early leave घरी' },
+    { ic: '📋', lbl: 'नाव कमी विद्यार्थी रजिस्टर', pg: 'leftstudents', kw: 'left students नाव कमी lc delete' },
     { ic: '💼', lbl: 'पगार दाखला', pg: 'salarycert', kw: 'salary पगार' },
     { ic: '📊', lbl: 'सांख्यिकी अहवाल', pg: 'stats', kw: 'stats सांख्यिकी' },
     { ic: '📑', lbl: 'रिपोर्ट / PDF', pg: 'report', kw: 'report pdf रिपोर्ट' },

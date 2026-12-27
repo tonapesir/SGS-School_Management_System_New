@@ -719,8 +719,8 @@
   body.role-cert .cert-save{display:inline-flex!important}
   body.role-cert .super-only{display:none!important}
 
-  body.role-teacher .navbtn:not([data-page="help"]):not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="earlyleave"]):not([data-page="report"]):not([data-page="scholarship"]):not([data-page="users"]),
-  body.role-teacher .dcard:not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="earlyleave"]):not([data-page="report"]){display:none!important}
+  body.role-teacher .navbtn:not([data-page="help"]):not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="earlyleave"]):not([data-page="leftstudents"]):not([data-page="report"]):not([data-page="scholarship"]):not([data-page="users"]),
+  body.role-teacher .dcard:not([data-page="teacher"]):not([data-page="salarycert"]):not([data-page="earlyleave"]):not([data-page="leftstudents"]):not([data-page="report"]){display:none!important}
   body.role-teacher .master-only,
   body.role-teacher .edit-only{display:none!important}
   body.role-teacher .tch-back-btn{display:inline-block!important}
@@ -729,6 +729,8 @@
   body.role-teacher .tch-tabbar{display:none}
   body.role-teacher .navbtn[data-page="report"]{display:inline-block!important}
   body.role-teacher .dcard[data-page="report"]{display:block!important}
+  body.role-teacher .navbtn[data-page="leftstudents"]{display:inline-block!important}
+  body.role-teacher .dcard[data-page="leftstudents"]{display:block!important}
 
   body.role-peon .navbtn:not([data-page="help"]):not([data-page="search"]):not([data-page="profile"]):not([data-page="earlyleave"]):not([data-page="salarycert"]):not([data-page="teacherlist"]):not([data-page="users"]),
   body.role-peon .dcard,
@@ -753,6 +755,10 @@
   body.role-deo .navbtn[data-page="scholarship"],body.role-peon .navbtn[data-page="scholarship"],body.role-staff .navbtn[data-page="scholarship"],
   body.role-deo #pg-scholarship,body.role-peon #pg-scholarship,body.role-staff #pg-scholarship,
   body.role-deo .dcard[data-page="scholarship"],body.role-peon .dcard[data-page="scholarship"],body.role-staff .dcard[data-page="scholarship"]{display:none!important}
+
+  body.role-deo .navbtn[data-page="leftstudents"],body.role-peon .navbtn[data-page="leftstudents"],body.role-staff .navbtn[data-page="leftstudents"],
+  body.role-deo #pg-leftstudents,body.role-peon #pg-leftstudents,body.role-staff #pg-leftstudents,
+  body.role-deo .dcard[data-page="leftstudents"],body.role-peon .dcard[data-page="leftstudents"],body.role-staff .dcard[data-page="leftstudents"]{display:none!important}
 
   body.role-deo #pg-archive,body.role-teacher #pg-archive,body.role-peon #pg-archive,body.role-staff #pg-archive,
   body.role-deo .navbtn[data-page="archive"],body.role-teacher .navbtn[data-page="archive"],body.role-peon .navbtn[data-page="archive"],body.role-staff .navbtn[data-page="archive"],

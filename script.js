@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbykBeGYHOTxiszbgT595U-Yq7_DpsQLcQm_SsuHP4B5m8xVYaxZwJgdFZTT5SGs_vPgIQ/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxO9FN3JuUtsO-kLVu57XKMtrtnR7b6-6u7Fd-Vxv_9WbnIZ38QPU_yVwdz004M-zYYLg/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.13');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.13'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.13'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.13'}, handleLoginResp);
     }
   }
 
@@ -1623,7 +1623,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V30.12';
+var APP_VERSION = 'V30.13';
 var REQUIRED_SCHEMA_VERSION = 6;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d', 'leftStudentsRegister', 'lcSameSerialRevise'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -3954,6 +3954,19 @@ function updateLcWorkflowButtons() {
       banner.innerHTML = '';
     }
   }
+  var saveBtn = document.getElementById('lc_saveReqBtn');
+  if (saveBtn) {
+    var isIssuedNow = !!(req && req.status === 'Issued');
+    var isApprovedNow = !!(req && req.status === 'Approved');
+    saveBtn.disabled = isIssuedNow;
+    saveBtn.classList.toggle('btn-locked', isIssuedNow);
+    saveBtn.textContent = isApprovedNow ? '💾 LC माहिती जतन (मंजुरी कायम)' : '💾 Save LC माहिती (परवानगीसाठी)';
+  }
+  var updBtn = document.getElementById('lc_updateBtn');
+  if (updBtn) {
+    var hasStudent = !!(((document.getElementById('lc_stxt1') || {}).value || '').trim() || req);
+    updBtn.style.display = hasStudent ? '' : 'none';
+  }
   var issueBtn = document.getElementById('lc_issueBtn');
   if (issueBtn) {
     var issueAllowed = isClerk ? !!(req && req.status === 'Approved') : !(req && req.status === 'Issued');
@@ -3997,10 +4010,41 @@ function saveLCData() {
   });
   smartSaveRaw(reqData, function(r) {
     if (r && r.status === 'ok') {
-      window._activeLcRequest = r.request || (r.extra && r.extra.request) || null;
+      var savedReq = r.request || (r.extra && r.extra.request) || null;
+      window._activeLcRequest = savedReq;
+      if (savedReq && savedReq.requestId) {
+        var foundIdx = -1;
+        for (var i = 0; i < window._lcRequestsList.length; i++) {
+          if (window._lcRequestsList[i].requestId === savedReq.requestId) { foundIdx = i; break; }
+        }
+        if (foundIdx >= 0) window._lcRequestsList[foundIdx] = savedReq;
+        else window._lcRequestsList.unshift(savedReq);
+      }
       if (lcNoEl) lcNoEl.value = '';
       try { if (typeof sgsDraftClear_ === 'function') sgsDraftClear_('lc'); } catch (eDrL) {}
-      showStatus('lc', r.message || '✅ LC माहिती जतन झाली! Super Master / Master किंवा वर्गशिक्षकांच्या परवानगीची प्रतीक्षा आहे.', 'ok');
+      var isStillApproved = !!(savedReq && savedReq.status === 'Approved');
+      var dispName = (savedReq && savedReq.fullName) || data.firstName || '—';
+      var dispCls = (classToMr((savedReq && savedReq.iyatta) || data.iyatta || '') + ' ' + ((savedReq && savedReq.tukdi) || data.tukdi || '')).trim() || '—';
+      var dispReg = (savedReq && savedReq.regNo) || data.stxt1 || '—';
+      var reqSerial = (savedReq && savedReq.requestId) || r.serial || '';
+      var fallbackMsg = isStillApproved
+        ? ('✅ LC माहिती अद्ययावत झाली! (मंजुरी कायम) — आता \'Issue LC (क्रमांक मिळवा)\' दाबू शकता.')
+        : ('✅ विद्यार्थ्याचे नाव: ' + dispName + ', वर्ग: ' + dispCls + ', रजिस्टर क्र.: ' + dispReg + ' — शाळा सोडल्याचा दाखला (LC) बनवण्याची विनंती पाठवली.');
+      showStatus('lc', r.message || fallbackMsg, 'ok');
+      if (typeof showSaveNotif === 'function') {
+        var escFn = (typeof escSNHtml === 'function') ? escSNHtml : function(s){ return String(s || ''); };
+        var dialogMsg = isStillApproved
+          ? ('विद्यार्थ्याचे नाव: <b>' + escFn(dispName) + '</b><br>'
+            + 'वर्ग: <b>' + escFn(dispCls) + '</b> | रजिस्टर क्र.: <b>' + escFn(dispReg) + '</b><br>'
+            + 'LC माहिती अद्ययावत केली गेली असून मंजुरी कायम आहे.<br>'
+            + '<small>आता <b>Issue LC (क्रमांक मिळवा)</b> बटनावर क्लिक करू शकता.</small>')
+          : ('विद्यार्थ्याचे नाव: <b>' + escFn(dispName) + '</b><br>'
+            + 'वर्ग: <b>' + escFn(dispCls) + '</b> | रजिस्टर क्र.: <b>' + escFn(dispReg) + '</b><br>'
+            + 'याचा शाळा सोडल्याचा दाखला (LC) बनवण्याची विनंती पाठवण्यात आली आहे.<br>'
+            + '<small>Super User, Master User किंवा वर्गशिक्षक यांच्यापैकी एकाने मंजूर केल्यावर पुढील प्रक्रिया सुरू होईल.</small>');
+        showSaveNotif(isStillApproved ? '✅' : '📨', isStillApproved ? 'LC माहिती अद्ययावत झाली!' : 'LC विनंती पाठवली!', reqSerial, 'विनंती क्र.', dialogMsg, 10000);
+      }
+      renderLcReqQueue();
       updateLcWorkflowButtons();
       loadLcRequests('all', true);
     } else {
@@ -4199,7 +4243,15 @@ function renderLcReqQueue() {
   if (lcEl) {
     var filt = (document.getElementById('lc_reqFilter') || {}).value || 'ALL';
     var filtered = list.filter(function(x) { return filt === 'ALL' || x.status === filt; });
-    lcEl.innerHTML = cardHtml(filtered, 'lc');
+    var issCnt = list.filter(function(x) { return x.status === 'Issued'; }).length;
+    var rejCnt = list.filter(function(x) { return x.status === 'Rejected'; }).length;
+    var sumBar = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px">'
+      + '<span class="lc-req-badge is-pending">⏳ प्रलंबित: ' + pendCnt + '</span>'
+      + '<span class="lc-req-badge is-approved">✅ मंजूर: ' + appCnt + '</span>'
+      + '<span class="lc-req-badge is-issued">🎫 Issue पूर्ण: ' + issCnt + '</span>'
+      + '<span class="lc-req-badge is-rejected">❌ नाकारल्या: ' + rejCnt + '</span>'
+      + '</div>';
+    lcEl.innerHTML = sumBar + cardHtml(filtered, 'lc');
   }
 }
 
@@ -4218,11 +4270,26 @@ function loadLcRequests(target, nocache, done) {
   if (nocache) params.nocache = '1';
   jsonpRequest(params, function(r) {
     fin();
-    if (!r || r.status !== 'ok') return;
-    window._lcRequestsList = r.records || [];
+    if (!r || r.status !== 'ok') {
+      var errHtml = '<div style="color:#fca5a5;font-size:12px">⚠️ LC विनंत्या लोड झाल्या नाहीत: ' + pmEsc((r && r.message) || 'सर्व्हर त्रुटी') + '</div>';
+      ['dashLcReqBody', 'lc_reqQueueBody', 'tch_lcReqBody'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el && (target === 'all' || (target === 'dash' && id === 'dashLcReqBody') || (target === 'lc' && id === 'lc_reqQueueBody') || (target === 'teacher' && id === 'tch_lcReqBody'))) {
+          el.innerHTML = errHtml;
+        }
+      });
+      return;
+    }
+    window._lcRequestsList = Array.isArray(r.data) ? r.data : (Array.isArray(r.records) ? r.records : []);
     if (window._activeLcRequest && window._activeLcRequest.requestId) {
       var found = window._lcRequestsList.filter(function(x) { return x.requestId === window._activeLcRequest.requestId; })[0];
       if (found) window._activeLcRequest = found;
+    } else {
+      var curReg = ((document.getElementById('lc_stxt1') || {}).value || '').trim().toLowerCase();
+      if (curReg) {
+        var matchByReg = window._lcRequestsList.filter(function(x) { return String(x.regNo || '').trim().toLowerCase() === curReg; })[0];
+        if (matchByReg) window._activeLcRequest = matchByReg;
+      }
     }
     renderLcReqQueue();
     try { updateLcWorkflowButtons(); } catch (e) {}
@@ -4230,6 +4297,14 @@ function loadLcRequests(target, nocache, done) {
 }
 
 function updateLCRecord() {
+  var active = window._activeLcRequest;
+  var serial = ((document.getElementById('lc_stxt72') || {}).value || '').trim();
+  if ((active && active.status === 'Issued') || serial) {
+    if (typeof window.lsReviseActiveLc === 'function') {
+      window.lsReviseActiveLc();
+      return;
+    }
+  }
   saveLCData();
 }
 
@@ -10085,7 +10160,7 @@ function renderAnalytics(r) {
 
 
 
-function showSaveNotif(icon,title,serial,label,msg){
+function showSaveNotif(icon,title,serial,label,msg,autoCloseMs){
   var el=function(id){return document.getElementById(id);};
   el('sgsIcon').textContent=icon||'✅';
   el('sgsTitle').textContent=title||'Save झाले!';
@@ -10100,7 +10175,7 @@ function showSaveNotif(icon,title,serial,label,msg){
   el('sgsNotif').style.display='block';
   setTimeout(function(){el('sgsNotif').classList.add('show');},20);
   clearTimeout(window._sgsNT);
-  window._sgsNT=setTimeout(closeSaveNotif,5000);
+  window._sgsNT=setTimeout(closeSaveNotif, autoCloseMs || 5000);
 }
 
 // ===== विद्यार्थी माहिती Save/Update झाल्यावर स्क्रीनवर पुष्टीकरण संदेश (रजिस्टर क्र. + नाव + नवीन/अद्यावत) =====
@@ -10648,7 +10723,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.12)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.13)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | रिकामा Col AF: <b>' + (r.blankEngCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'
@@ -14258,7 +14333,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.12');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.13');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -14396,19 +14471,67 @@ function lcLoadSaved(sd, q, mainMsg) {
   jsonpRequest({action: 'getLCByReg', regNo: sd.regNo || '', studentId: sd.studentId || q || '', requesterRole: currentUser && currentUser.role}, function(r) {
     if (seq !== _lcSeq) return;   // दरम्यान दुसरा Reg No शोधला / Clear केला
     if (!r || r.status !== 'ok') { showStatus('lc', mainMsg + ' | ⚠️ LC नोंद तपासता आली नाही: ' + friendlyMsg((r && r.message) || 'Failed'), 'err'); return; }
-    renderLcFeeCheckBanner_(r.feeCheck || null, r.studentStatus || (sd && sd.studentStatus) || '', (r.data && r.data.lcNo) || r.serial || '');
-    if (!r.found) { showStatus('lc', mainMsg + ' | ℹ️ या Reg No ची LC नोंद नाही — LC विशेष माहिती रिकामी आहे.', 'ok'); return; }
+    var activeReq = r.activeRequest || null;
+    if (activeReq && activeReq.requestId) {
+      window._activeLcRequest = activeReq;
+      if (Array.isArray(window._lcRequestsList)) {
+        var rIdx = -1;
+        for (var i = 0; i < window._lcRequestsList.length; i++) {
+          if (window._lcRequestsList[i].requestId === activeReq.requestId) { rIdx = i; break; }
+        }
+        if (rIdx >= 0) window._lcRequestsList[rIdx] = activeReq;
+        else window._lcRequestsList.unshift(activeReq);
+      }
+    }
+    var shownSerialPre = (r.data && r.data.lcNo) || r.serial || (activeReq && activeReq.issuedSerial) || '';
+    renderLcFeeCheckBanner_(r.feeCheck || null, r.found ? 'LEFT' : (r.studentStatus || (sd && sd.studentStatus) || ''), shownSerialPre);
+    if (!r.found) {
+      if (activeReq && activeReq.form) {
+        lcFillFromRecord(activeReq.form || {});
+        if (activeReq.status !== 'Issued') {
+          lcSetVal('lc_stxt72', '');
+          window._lcVerifySig = '';
+        } else {
+          lcSetVal('lc_stxt72', activeReq.issuedSerial || '');
+        }
+        applyFormPermissions();
+        updateLcWorkflowButtons();
+        var reqMsg = activeReq.status === 'Approved'
+          ? ('✅ परवानगी मंजूर (' + (activeReq.approvedBy || activeReq.approvedRole || 'मंजूर') + ') — जतन केलेली LC विशेष माहिती भरली आहे. Update करा किंवा Issue LC (क्रमांक मिळवा) दाबा.')
+          : (activeReq.status === 'Rejected'
+            ? ('❌ LC विनंती नाकारली (' + (activeReq.approvedBy || '') + ') — जतन केलेली माहिती दुरुस्त करून पुन्हा Save करा.')
+            : ('⏳ LC विनंती प्रलंबित आहे — जतन केलेली LC विशेष माहिती भरली आहे.'));
+        showStatus('lc', mainMsg + ' | ' + reqMsg, activeReq.status === 'Rejected' ? 'err' : 'ok');
+        return;
+      }
+      window._activeLcRequest = null;
+      applyFormPermissions();
+      updateLcWorkflowButtons();
+      showStatus('lc', mainMsg + ' | ℹ️ या Reg No ची LC नोंद नाही — LC विशेष माहिती भरून Save करा.', 'ok');
+      return;
+    }
     lcFillFromRecord(r.data || {});
-    if (isCertRole_()) {
-      lcSetVal('lc_stxt72', '');
-      window._lcVerifySig = '';
-    } else {
-      if (!((r.data && r.data.lcNo) || '') && r.serial) lcSetVal('lc_stxt72', r.serial);
-      window._lcVerifySig = r.verifySig || '';
+    var shownLcNo = (r.data && r.data.lcNo) || r.serial || '';
+    lcSetVal('lc_stxt72', shownLcNo);
+    window._lcVerifySig = r.verifySig || '';
+    if (!window._activeLcRequest || window._activeLcRequest.status !== 'Issued') {
+      window._activeLcRequest = {
+        requestId: (activeReq && activeReq.requestId) || ('ISSUED_' + shownLcNo),
+        regNo: sd.regNo || '',
+        studentId: sd.studentId || '',
+        fullName: sd.firstName || '',
+        iyatta: sd.iyatta || '',
+        tukdi: sd.tukdi || '',
+        status: 'Issued',
+        issuedSerial: shownLcNo,
+        approvedBy: (r.data && r.data.approvedBy) || '',
+        approvedRole: (r.data && r.data.approvedRole) || '',
+        approvedAt: (r.data && r.data.approvedAt) || '',
+        issuedBy: (r.data && r.data.issuedBy) || ''
+      };
     }
     applyFormPermissions();
     updateLcWorkflowButtons();
-    var shownLcNo = (r.data && r.data.lcNo) || r.serial || '';
     var appTxt = (r.data && r.data.approvedBy) ? (' | मंजुरी: ' + r.data.approvedBy) : '';
     showStatus('lc', mainMsg + ' | 📄 पूर्वीची LC नोंद भरली' + (shownLcNo ? ' (LC क्र. ' + shownLcNo + ')' : '') + appTxt + (r.count > 1 ? ' — एकूण ' + r.count + ' नोंदी, शेवटची वापरली' : ''), 'ok');
   });

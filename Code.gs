@@ -174,7 +174,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.12";   // V30.12: Fix numeric DOB/date parsing & display (DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, Marathi digits, ISO timestamps -> yyyy-MM-dd API / DD-MM-YYYY display)
+var SERVER_VERSION = "V30.13";   // V30.13: Complete LC approval workflow fix (getLCByReg returns activeRequest, preserve Approved on update, getLcRequests returns data+records, case-insensitive class match)
 var SCHEMA_VERSION = 6;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise"];
 var _sgsSsMemo_ = {};
@@ -3373,6 +3373,36 @@ function doGetArchiveHealth(p, cb) {
 // • अधिकार: Token असल्यास फक्त super/master (LC पान तेवढ्यांनाच आहे). Token नसलेला जुना Login = पूर्वीसारखाच (सुरक्षा-टप्प्यात संपेल).
 // =====================================================================
 function lcCellText_(v) { return (v === null || v === undefined) ? "" : (fmt(v) || "").toString().trim(); }
+function findLatestLcRequestForReg_(regNo, studentId) {
+  try {
+    var reqSh = getLcRequestSheet_(false);
+    if (!reqSh || reqSh.getLastRow() < 2) return null;
+    var rKey = String(regNo || "").trim().toLowerCase();
+    var sKey = String(studentId || "").trim().toLowerCase();
+    if (!rKey && !sKey) return null;
+    var rows = reqSh.getRange(2, 1, reqSh.getLastRow() - 1, LC_REQUEST_HEADERS.length).getValues();
+    var bestRow = null;
+    var bestRowNum = 0;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var rw = rows[i];
+      if (!rw[0]) continue;
+      var rr = String(rw[4] || "").trim().toLowerCase();
+      var rs = String(rw[5] || "").trim().toLowerCase();
+      if ((rKey && rr === rKey) || (sKey && rs === sKey)) {
+        bestRow = rw;
+        bestRowNum = i + 2;
+        break;
+      }
+    }
+    if (!bestRow) return null;
+    var obj = lcRequestRowToObj_(bestRow);
+    obj._rowNum = bestRowNum;
+    return obj;
+  } catch (e) {
+    return null;
+  }
+}
+
 function doGetLCByReg(p, cb) {
   try {
     if (p._authed && !isMasterOrClerk_(p.requesterRole)) return wrap(cb, {status: "error", code: "forbidden", message: "LC माहिती पाहण्याचा अधिकार Super / Master / लिपिक यांना आहे."});
@@ -3385,14 +3415,19 @@ function doGetLCByReg(p, cb) {
     var feeCheck = regForCheck ? computeStudentFeeSummary_(regForCheck, resolvedMeta.iyatta || p.iyatta || "", currentAcYear_()) : null;
     var stMap = getStudentStatusMap_();
     var stStatusObj = regForCheck ? (stMap[regForCheck.toLowerCase()] || null) : null;
+    var activeReq = findLatestLcRequestForReg_(regForCheck || p.regNo, resolvedMeta.studentId || p.studentId);
+    if (activeReq) {
+      activeReq.feeCheck = feeCheck;
+      delete activeReq._rowNum;
+    }
     var sh = sgsActiveSs_().getSheetByName("LC");
     if (!sh || sh.getLastRow() < 2) {
-      return wrap(cb, {status: "ok", found: false, count: 0, feeCheck: feeCheck, studentStatus: stStatusObj ? stStatusObj.status : "ACTIVE"});
+      return wrap(cb, {status: "ok", found: false, count: 0, feeCheck: feeCheck, activeRequest: activeReq, studentStatus: stStatusObj ? stStatusObj.status : "ACTIVE"});
     }
     var rowsSeen = {}, all = [];
     keys.forEach(function(k) { findRowsByValue_(sh, 3, k).forEach(function(r) { if (!rowsSeen[r]) { rowsSeen[r] = 1; all.push(r); } }); });
     if (!all.length) {
-      return wrap(cb, {status: "ok", found: false, count: 0, feeCheck: feeCheck, studentStatus: stStatusObj ? stStatusObj.status : "ACTIVE"});
+      return wrap(cb, {status: "ok", found: false, count: 0, feeCheck: feeCheck, activeRequest: activeReq, studentStatus: stStatusObj ? stStatusObj.status : "ACTIVE"});
     }
     var last = Math.max.apply(null, all);
     var r = readRowsAt_(sh, [last], LC_HEADERS.length)[0], t = lcCellText_;
@@ -3405,6 +3440,7 @@ function doGetLCByReg(p, cb) {
       status: "ok", found: true, count: all.length, serial: t(r[1]),
       verifySig: t(r[1]) ? qrVerifySig_("LC", t(r[1])) : "",
       timestamp: t(r[0]), data: data,
+      activeRequest: activeReq,
       feeCheck: feeCheck,
       studentStatus: stStatusObj ? stStatusObj.status : "ACTIVE"
     });
@@ -3592,6 +3628,12 @@ function doSaveLcRequest(d) {
     var sh = getLcRequestSheet_(true);
     var reqId = String(d.requestId || "").trim();
     var rowNum = reqId ? findRowByKey(sh, 1, reqId) : 0;
+    if (!rowNum && (mergedForm.stxt1 || mergedForm.studentId) && sh.getLastRow() >= 2) {
+      var prevReq = findLatestLcRequestForReg_(mergedForm.stxt1, mergedForm.studentId);
+      if (prevReq && prevReq.status !== "Issued" && prevReq._rowNum) {
+        rowNum = prevReq._rowNum;
+      }
+    }
     var ts = istTimestamp_();
     var creator = resolveUserDisplayName_(d.requesterUser) || role || "cert";
     var payloadStr = JSON.stringify(mergedForm);
@@ -3600,24 +3642,32 @@ function doSaveLcRequest(d) {
       var existing = sh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).getValues()[0];
       var curStatus = String(existing[9] || "").trim();
       if (curStatus === "Issued") {
-        return {status:"error", message:"हा LC आधीच Issue झाला आहे (लि.स.क्र. " + (existing[14] || "") + "). नवीन LC साठी Clear करून नवीन माहिती भरा."};
+        return {status:"error", message:"हा LC आधीच Issue झाला आहे (लि.स.क्र. " + (existing[14] || "") + "). दुरुस्तीसाठी 'दुरुस्तीसह पुनर्प्रिंट (तोच LC क्र.)' वापरा."};
       }
+      var keepApproved = (curStatus === "Approved") && String(d.resetApproval || "") !== "1";
       var updatedRow = [
         existing[0], ts, existing[2] || creator, existing[3] || role,
         mergedForm.stxt1, mergedForm.studentId, mergedForm.firstName,
         mergedForm.iyatta, mergedForm.tukdi,
-        "Pending", "", "", "", "", "", "", "", payloadStr
+        keepApproved ? "Approved" : "Pending",
+        keepApproved ? String(existing[10] || "") : "",
+        keepApproved ? String(existing[11] || "") : "",
+        keepApproved ? String(existing[12] || "") : "",
+        keepApproved ? String(existing[13] || "") : "",
+        "", "", "", payloadStr
       ];
       sh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).setValues([updatedRow]);
       var objU = lcRequestRowToObj_(updatedRow);
       try { objU.feeCheck = computeStudentFeeSummary_(mergedForm.stxt1, mergedForm.iyatta, currentAcYear_()); } catch (eFc1) {}
       return {
         rowIndex: rowNum,
-        mode: "updated",
+        mode: keepApproved ? "updated_approved" : "updated",
         serial: String(existing[0]),
         ref: mergedForm.stxt1 + " " + mergedForm.firstName,
         extra: {request: objU, feeCheck: objU.feeCheck || null},
-        message: "✅ LC माहिती अपडेट होऊन परवानगीसाठी पाठवली (Request ID: " + existing[0] + "). परवानगी मिळाल्यानंतर 'Issue LC' सक्रिय होईल."
+        message: keepApproved
+          ? ("✅ LC माहिती अद्ययावत झाली! (मंजुरी कायम: " + (objU.approvedBy || objU.approvedRole || "मंजूर") + ") — आता 'Issue LC (क्रमांक मिळवा)' दाबू शकता.")
+          : ("✅ LC माहिती अपडेट होऊन परवानगीसाठी पाठवली (Request ID: " + existing[0] + "). परवानगी मिळाल्यानंतर 'Issue LC' सक्रिय होईल.")
       };
     }
 
@@ -3676,10 +3726,10 @@ function buildLcRequestsObj_(p) {
       var r = rows[i];
       if (!r[0]) continue;
       if (role === "teacher") {
-        var rIya = String(r[7] || "").trim();
-        var rTuk = String(r[8] || "").trim();
-        if (rIya !== tc.iyatta) continue;
-        if (tc.tukdi && rTuk && rTuk !== tc.tukdi) continue;
+        var rIya = String(r[7] || "").trim().toLowerCase();
+        var rTuk = String(r[8] || "").trim().toLowerCase();
+        if (rIya !== String(tc.iyatta || "").trim().toLowerCase()) continue;
+        if (tc.tukdi && rTuk && rTuk !== String(tc.tukdi || "").trim().toLowerCase()) continue;
       }
       var obj = lcRequestRowToObj_(r);
       if (statusFilter && statusFilter !== "all" && obj.status.toLowerCase() !== statusFilter) continue;
@@ -3713,6 +3763,7 @@ function buildLcRequestsObj_(p) {
   return {
     status: "ok",
     data: out,
+    records: out,
     pendingCount: pendC,
     approvedCount: appC,
     myClassLabel: tc ? (tc.iyatta + (tc.tukdi ? (" " + tc.tukdi) : "")) : ""
@@ -3754,9 +3805,9 @@ function doReviewLcRequest(d) {
     if (role === "teacher") {
       var tc = scholarClassOf_(d._tClass);
       if (!tc.iyatta) return {status:"error", code:"forbidden", message:"तुमच्या User ला वर्ग नेमलेला नाही."};
-      var rIya = String(row[7] || "").trim();
-      var rTuk = String(row[8] || "").trim();
-      if (rIya !== tc.iyatta || (tc.tukdi && rTuk && rTuk !== tc.tukdi)) {
+      var rIya = String(row[7] || "").trim().toLowerCase();
+      var rTuk = String(row[8] || "").trim().toLowerCase();
+      if (rIya !== String(tc.iyatta || "").trim().toLowerCase() || (tc.tukdi && rTuk && rTuk !== String(tc.tukdi || "").trim().toLowerCase())) {
         return {status:"error", code:"forbidden", message:"आपण फक्त स्वतःच्या वर्गाच्या (" + tc.iyatta + " " + tc.tukdi + ") विद्यार्थ्यांच्या LC ला परवानगी देऊ शकता."};
       }
     }

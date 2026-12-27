@@ -174,9 +174,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.15";   // V30.15: Left Students Restore with Same/New Reg No + duplicate-row-safe deletion on approval
+var SERVER_VERSION = "V30.16";   // V30.16: Zero-cost WhatsApp-style FCM HTTP v1 Push Notifications (Android + Web PWA)
 var SCHEMA_VERSION = 6;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise"];
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise", "fcmPush"];
 var _sgsSsMemo_ = {};
 var _sgsActiveSsMemo_ = null;
 function sgsOpenById_(id) {
@@ -1092,6 +1092,12 @@ function doGetCore_(e) {
   if (p.action === "getActiveLcForStudent") {
     return doGetActiveLcForStudent(p, cb);
   }
+  if (p.action === "getPushPublicConfig") {
+    return doGetPushPublicConfig(p, cb);
+  }
+  if (p.action === "getPushStatus") {
+    return doGetPushStatus(p, cb);
+  }
   if (p.action === "promoteStudents" || p.action === "undoPromotion" ||
       p.action === "runBackup" || p.action === "setBackupSchedule" ||
       p.action === "archivePassedOut" || p.action === "restorePassedOut" ||
@@ -1118,7 +1124,9 @@ function doGetCore_(e) {
       p.action === "mergeDuplicateStudents" || p.action === "fixLcStatusMismatch" ||
       p.action === "standardizeStudentDates" || p.action === "cleanStudentTextFields" ||
       p.action === "autofillDobWords" || p.action === "rollbackRepairSnapshot" ||
-      p.action === "archiveOldRequests" || p.action === "cleanUnusedSheetFormatting") {
+      p.action === "archiveOldRequests" || p.action === "cleanUnusedSheetFormatting" ||
+      p.action === "registerDeviceToken" || p.action === "unregisterDeviceToken" ||
+      p.action === "sendTestPush") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -1298,6 +1306,12 @@ function handleAction(d, cb) {
       result = doReactivateLeftStudent(d);
     } else if (action === "acknowledgeLeftStudent") {
       result = doAcknowledgeLeftStudent(d);
+    } else if (action === "registerDeviceToken") {
+      result = doRegisterDeviceToken(d);
+    } else if (action === "unregisterDeviceToken") {
+      result = doUnregisterDeviceToken(d);
+    } else if (action === "sendTestPush") {
+      result = doSendTestPush(d);
     } else if (action === "save_bf" || action === "upsert_bf") {
       var sh = getOrCreateSheet("Bonafide", BF_HEADERS);
       // ✅ सदैव नवीन row — प्रत्येक Bonafide ला स्वतंत्र serial नंबर
@@ -2758,6 +2772,28 @@ function doSaveNotice(d) {
     sh.appendRow(row);
     invalidateNoticesCache_();
     invalidateDashCache_();
+    try {
+      var nTitle = String(d.title || "नवीन सूचना").trim();
+      var nMsg = String(d.message || "").trim();
+      var nTarget = String(d.targetClass || "").trim();
+      var nIyatta = "", nTukdi = "";
+      if (nTarget) {
+        var np = nTarget.split(/[\s\-|]+/);
+        nIyatta = (np[0] || "").trim();
+        nTukdi = (np[1] || "").trim();
+      }
+      fcmNotifyRoles_(
+        nIyatta ? ["super", "master", "cert", "teacher"] : ["super", "master", "deo", "cert", "teacher", "peon", "staff"],
+        nIyatta, nTukdi,
+        "📢 नवीन सूचना: " + nTitle.slice(0, 60),
+        (nMsg || nTitle).slice(0, 140),
+        "sgs_notices",
+        "notices",
+        false,
+        "notice_" + todayStr(),
+        d.requesterUser || ""
+      );
+    } catch (eFcmN) {}
     return {rowIndex: sh.getLastRow(), mode:"created", ref: d.title||""};
   } catch(err) {
     return {status:"error", message:err.toString()};
@@ -3682,6 +3718,19 @@ function doSaveLcRequest(d) {
     sh.appendRow(newRow);
     var objN = lcRequestRowToObj_(newRow);
     try { objN.feeCheck = computeStudentFeeSummary_(mergedForm.stxt1, mergedForm.iyatta, currentAcYear_()); } catch (eFc2) {}
+    try {
+      fcmNotifyRoles_(
+        ["super", "master", "teacher"],
+        mergedForm.iyatta, mergedForm.tukdi,
+        "📄 नवीन LC परवानगी विनंती",
+        (mergedForm.firstName || "विद्यार्थी") + " (" + (mergedForm.iyatta || "") + " " + (mergedForm.tukdi || "") + ", रजि. क्र. " + (mergedForm.stxt1 || "") + ")",
+        "sgs_lc_approval",
+        "lc",
+        true,
+        "lc_req_" + newReqId,
+        d.requesterUser || ""
+      );
+    } catch (eFcmLc1) {}
     return {
       rowIndex: sh.getLastRow(),
       mode: "created",
@@ -3821,6 +3870,20 @@ function doReviewLcRequest(d) {
     row[13] = remark;
     sh.getRange(rowNum, 1, 1, LC_REQUEST_HEADERS.length).setValues([row]);
     var obj = lcRequestRowToObj_(row);
+    try {
+      var lcDecTxt = decision === "Approved" ? "मंजूर ✅" : "नामंजूर ❌";
+      fcmNotifyRoles_(
+        ["cert"],
+        row[7] || "", row[8] || "",
+        "📜 LC विनंती " + lcDecTxt,
+        (row[6] || "विद्यार्थी") + " (" + (row[7] || "") + " " + (row[8] || "") + ") — निर्णय: " + approverName,
+        "sgs_lc_approval",
+        "lc",
+        true,
+        "lc_rev_" + reqId,
+        d.requesterUser || ""
+      );
+    } catch (eFcmLc2) {}
     var msg = decision === "Approved"
       ? ("✅ LC परवानगी मंजूर झाली! (" + approverName + ") — आता लिपिक 'Issue LC' करून क्रमांक काढू शकतात.")
       : ("❌ LC विनंती नामंजूर केली (" + approverName + ").");
@@ -8016,9 +8079,9 @@ function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
 var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1, scanContactAndIdDuplicates:1, cleanStudentPhones:1, getClassActivityLog:1, getDiary:1, getLcRequests:1, getClassReportMovements:1, updateStudentEngName:1, checkClassFreshness:1, getStaffQuickDash:1};   // V30.00
 // Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला
-var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1};
+var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1, registerDeviceToken:1, unregisterDeviceToken:1, getPushPublicConfig:1};
 // Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16 आणि स्वतःचा Password बदलू शकतो
-var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, changePassword:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1};
+var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, changePassword:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1, registerDeviceToken:1, unregisterDeviceToken:1, getPushPublicConfig:1};
 var _authSecretMem = null;
 
 function authSecret_() {
@@ -9392,6 +9455,21 @@ function doSaveEarlyLeave(d) {
 
     var saved = updates.length + appends.length;
     if (!saved && !dels.length && rejected.length) return {status:"error", message: rejected[0].reason + (rejected.length > 1 ? " (+" + (rejected.length - 1) + " इतर)" : "")};
+    if (saved > 0) {
+      try {
+        fcmNotifyRoles_(
+          ["peon", "teacher"],
+          iyatta, tukdi,
+          "🚪 गेट पास / लवकर सुट्टी (" + iyatta + " " + tukdi + ")",
+          saved + " विद्यार्थ्यांची लवकर सुट्टी नोंद झाली (" + date + ").",
+          "sgs_gate_pass",
+          "earlyLeave",
+          true,
+          "gate_" + date + "_" + iyatta + "_" + tukdi,
+          d.requesterUser || ""
+        );
+      } catch (eFcmEl) {}
+    }
     return {rowIndex: 0, mode: "updated", count: saved, ref: iyatta + "-" + tukdi + " " + date, extra: {saved: saved, removed: dels.length, rejected: rejected}};
   } catch (err) {
     return {status:"error", message:err.toString()};
@@ -15345,6 +15423,19 @@ function doRequestRegNoChange(d) {
       reason, "PENDING", "", "", "", ""
     ];
     shReq.appendRow(newRow);
+    try {
+      fcmNotifyRoles_(
+        ["super", "master"],
+        sr[6] || "", sr[7] || "",
+        "🔄 रजिस्टर क्र. बदल विनंती",
+        (sr[10] || "विद्यार्थी") + ": " + oldReg + " → " + newReg + " मंजुरीसाठी प्रलंबित.",
+        "sgs_lc_approval",
+        "sheetMaint",
+        true,
+        "rnc_req_" + reqId,
+        d.requesterUser || ""
+      );
+    } catch (eFcmRnc1) {}
     return {
       rowIndex: shReq.getLastRow(),
       mode: "requested",
@@ -15476,6 +15567,9 @@ function doReviewRegNoChange(d) {
     if (decision === "REJECTED") {
       shReq.getRange(reqRowNum, 19, 1, 5).setValues([["REJECTED", revName, revTs, remark, ""]]);
       row[18] = "REJECTED"; row[19] = revName; row[20] = revTs; row[21] = remark; row[22] = "";
+      try {
+        fcmNotifyRoles_(["cert"], row[9] || "", row[10] || "", "❌ रजिस्टर क्र. बदल नामंजूर", oldReg + " → " + newReg + " (" + revName + ")", "sgs_lc_approval", "sheetMaint", true, "rnc_rev_" + reqId, d.requesterUser || "");
+      } catch (eFcmRnc2) {}
       return {
         rowIndex: reqRowNum,
         mode: "rejected",
@@ -15518,6 +15612,9 @@ function doReviewRegNoChange(d) {
 
     shReq.getRange(reqRowNum, 19, 1, 5).setValues([["APPROVED", revName, revTs, remark, cascadeSummary]]);
     row[18] = "APPROVED"; row[19] = revName; row[20] = revTs; row[21] = remark; row[22] = cascadeSummary;
+    try {
+      fcmNotifyRoles_(["cert"], row[9] || "", row[10] || "", "✅ रजिस्टर क्र. बदल मंजूर", oldReg + " → " + newReg + " (" + revName + ")", "sgs_lc_approval", "sheetMaint", true, "rnc_rev_" + reqId, d.requesterUser || "");
+    } catch (eFcmRnc3) {}
 
     return {
       rowIndex: reqRowNum,
@@ -16956,6 +17053,19 @@ function doRequestLeftStudent(d) {
     ];
     lsSh.appendRow(row);
     var created = leftStudentRowToObj_(row, lsSh.getLastRow());
+    try {
+      fcmNotifyRoles_(
+        ["super", "master"],
+        snapObj.iyatta, snapObj.tukdi,
+        "🚪 नवीन नाव कमी विनंती (LC #" + lcSerial + ")",
+        (snapObj.fullName || "विद्यार्थी") + " (" + (snapObj.iyatta || "") + " " + (snapObj.tukdi || "") + ", रजि. क्र. " + snapObj.regNo + ") मान्यतेसाठी प्रलंबित.",
+        "sgs_left_students",
+        "leftStudents",
+        true,
+        "left_req_" + snapObj.regNo + "_" + lcSerial,
+        d.requesterUser || ""
+      );
+    } catch (eFcmLs1) {}
     return {
       rowIndex: lsSh.getLastRow(),
       mode: "created",
@@ -17016,6 +17126,9 @@ function doReviewLeftStudent(d) {
       targetRow[11] = "REJECTED";
       lsSh.getRange(targetRowIdx, 1, 1, LEFT_STUDENTS_HEADERS.length).setValues([targetRow]);
       var rejObj = leftStudentRowToObj_(targetRow, targetRowIdx);
+      try {
+        fcmNotifyRoles_(["cert"], rejObj.iyatta, rejObj.tukdi, "❌ नाव कमी विनंती नामंजूर", (rejObj.fullName || "विद्यार्थी") + " (रजि. क्र. " + rejObj.regNo + ") — " + appBy, "sgs_left_students", "leftStudents", true, "left_rej_" + rejObj.regNo, d.requesterUser || "");
+      } catch (eFcmLs2) {}
       return {
         rowIndex: targetRowIdx,
         mode: "rejected",
@@ -17079,6 +17192,19 @@ function doReviewLeftStudent(d) {
       markStudentStatus_(regNo, String(targetRow[2] || ""), String(targetRow[3] || ""), String(targetRow[4] || ""), String(targetRow[5] || ""), "LEFT", String(targetRow[6] || ""), String(targetRow[7] || todayStr()), appBy);
     } catch (eMs) {}
     var remObj = leftStudentRowToObj_(targetRow, targetRowIdx);
+    try {
+      fcmNotifyRoles_(
+        ["cert", "teacher"],
+        remObj.iyatta, remObj.tukdi,
+        "✅ नाव कमी नोंद कायम (LC #" + remObj.lcSerial + ")",
+        (remObj.fullName || "विद्यार्थी") + " (" + (remObj.iyatta || "") + " " + (remObj.tukdi || "") + ") — कृपया अवगत व्हा.",
+        "sgs_left_students",
+        "leftStudents",
+        true,
+        "left_ok_" + remObj.regNo,
+        d.requesterUser || ""
+      );
+    } catch (eFcmLs3) {}
     return {
       rowIndex: targetRowIdx,
       mode: "removed",
@@ -17351,4 +17477,478 @@ function doGetLeftStudents(p, cb) {
   } catch (err) {
     return wrap(cb, {status:"error", message: err.toString()});
   }
+}
+
+// =====================================================================
+// ===== V30.16 — FCM HTTP v1 PUSH NOTIFICATION ENGINE (ZERO-COST) =====
+// =====================================================================
+// सर्व खाजगी माहिती (Service Account JSON / private_key) फक्त Apps Script → Project Settings → Script Properties मध्ये ठेवावी.
+// Script Properties:
+//   FCM_SERVICE_ACCOUNT_JSON  (संपूर्ण Firebase Service Account JSON — शिफारस केलेले)
+//   किंवा स्वतंत्र: FCM_PROJECT_ID, FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY
+//   Web Push साठी (फक्त Public माहिती):
+//   FCM_WEB_API_KEY, FCM_WEB_APP_ID, FCM_MESSAGING_SENDER_ID, FCM_VAPID_PUBLIC_KEY
+//   पर्यायी: FCM_QUIET_HOURS_DISABLED = "1" (21:00–07:00 शांत तास बंद करण्यासाठी)
+
+var DEVICE_TOKENS_SHEET = "DeviceTokens";
+var DEVICE_TOKENS_HEADERS = ["Token", "Username", "Role", "Iyatta", "Tukdi", "Platform", "DeviceInfo", "UpdatedAt", "Active"];
+var FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
+var FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
+var FCM_DEFAULT_PROJECT_ID = "gen-lang-client-0540305668";
+var FCM_DEFAULT_SENDER_ID = "118159507979";
+var FCM_DEFAULT_STORAGE_BUCKET = "gen-lang-client-0540305668.firebasestorage.app";
+
+function getDeviceTokensSheet_(create) {
+  var ss = sgsActiveSs_();
+  var sh = ss.getSheetByName(DEVICE_TOKENS_SHEET);
+  if (sh) return sh;
+  if (!create) return null;
+  sh = ss.insertSheet(DEVICE_TOKENS_SHEET);
+  trimNewSheet_(sh, DEVICE_TOKENS_HEADERS.length);
+  sh.getRange(1, 1, 1, DEVICE_TOKENS_HEADERS.length).setValues([DEVICE_TOKENS_HEADERS]);
+  sh.setFrozenRows(1);
+  return sh;
+}
+
+function fcmLoadServiceAccount_() {
+  var props = PropertiesService.getScriptProperties();
+  var rawJson = String(props.getProperty("FCM_SERVICE_ACCOUNT_JSON") || "").trim();
+  if (rawJson) {
+    try {
+      var parsed = JSON.parse(rawJson);
+      if (parsed && parsed.project_id && parsed.client_email && parsed.private_key) {
+        return {
+          projectId: String(parsed.project_id).trim(),
+          clientEmail: String(parsed.client_email).trim(),
+          privateKey: String(parsed.private_key).replace(/\\n/g, "\n")
+        };
+      }
+    } catch (eJson) {}
+  }
+  var pid = String(props.getProperty("FCM_PROJECT_ID") || "").trim();
+  var email = String(props.getProperty("FCM_CLIENT_EMAIL") || "").trim();
+  var pkey = String(props.getProperty("FCM_PRIVATE_KEY") || "").trim().replace(/\\n/g, "\n");
+  if (pid && email && pkey) {
+    return { projectId: pid, clientEmail: email, privateKey: pkey };
+  }
+  return null;
+}
+
+function fcmB64Url_(input) {
+  if (typeof input === "string") {
+    return Utilities.base64EncodeWebSafe(input, Utilities.Charset.UTF_8).replace(/=+$/, "");
+  }
+  return Utilities.base64EncodeWebSafe(input).replace(/=+$/, "");
+}
+
+function fcmGetAccessToken_() {
+  var sa = fcmLoadServiceAccount_();
+  if (!sa) return null;
+  var cache = null;
+  var cacheKey = "fcm_oauth_tok_" + sa.projectId.slice(0, 24);
+  try {
+    cache = CacheService.getScriptCache();
+    var cached = cache.get(cacheKey);
+    if (cached) return { accessToken: cached, projectId: sa.projectId };
+  } catch (eC) {}
+
+  var nowSec = Math.floor(Date.now() / 1000);
+  var header = { alg: "RS256", typ: "JWT" };
+  var claim = {
+    iss: sa.clientEmail,
+    scope: FCM_SCOPE,
+    aud: FCM_TOKEN_URL,
+    iat: nowSec,
+    exp: nowSec + 3600
+  };
+  var signingInput = fcmB64Url_(JSON.stringify(header)) + "." + fcmB64Url_(JSON.stringify(claim));
+  var sigBytes = Utilities.computeRsaSha256Signature(signingInput, sa.privateKey);
+  var jwt = signingInput + "." + fcmB64Url_(sigBytes);
+
+  var resp = UrlFetchApp.fetch(FCM_TOKEN_URL, {
+    method: "post",
+    contentType: "application/x-www-form-urlencoded",
+    payload: "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=" + encodeURIComponent(jwt),
+    muteHttpExceptions: true
+  });
+  var code = resp.getResponseCode();
+  var text = resp.getContentText() || "{}";
+  if (code < 200 || code >= 300) {
+    return { error: "OAuth HTTP " + code + ": " + text.slice(0, 180) };
+  }
+  var json = JSON.parse(text);
+  if (!json.access_token) return { error: "OAuth token missing" };
+  try {
+    if (cache) cache.put(cacheKey, String(json.access_token), 3000);
+  } catch (ePut) {}
+  return { accessToken: String(json.access_token), projectId: sa.projectId };
+}
+
+function fcmSanitizeText_(txt, maxLen) {
+  var s = String(txt || "").trim();
+  // Privacy guard: mask 12-digit Aadhaar or 10-digit mobile numbers if ever passed
+  s = s.replace(/\b\d{4}\s?\d{4}\s?\d{4}\b/g, "XXXX-XXXX-XXXX");
+  s = s.replace(/\b[6-9]\d{9}\b/g, "XXXXXXXXXX");
+  if (maxLen && s.length > maxLen) s = s.slice(0, maxLen - 1) + "…";
+  return s;
+}
+
+function fcmIsQuietHoursIst_() {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (props.getProperty("FCM_QUIET_HOURS_DISABLED") === "1") return false;
+    var hr = parseInt(Utilities.formatDate(new Date(), "Asia/Kolkata", "H"), 10);
+    return hr >= 21 || hr < 7;
+  } catch (eQh) {
+    return false;
+  }
+}
+
+function fcmDeactivateTokens_(badTokens) {
+  if (!badTokens || !badTokens.length) return;
+  try {
+    var sh = getDeviceTokensSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return;
+    var badMap = {};
+    for (var i = 0; i < badTokens.length; i++) badMap[String(badTokens[i])] = true;
+    var n = sh.getLastRow() - 1;
+    var tokVals = sh.getRange(2, 1, n, 1).getValues();
+    var actRng = sh.getRange(2, 9, n, 1);
+    var actVals = actRng.getValues();
+    var dirty = false;
+    for (var r = 0; r < n; r++) {
+      if (badMap[String(tokVals[r][0] || "").trim()] && String(actVals[r][0]) !== "0") {
+        actVals[r][0] = "0";
+        dirty = true;
+      }
+    }
+    if (dirty) actRng.setValues(actVals);
+  } catch (eDeact) {}
+}
+
+function fcmSendToTokens_(tokens, payload) {
+  var unique = [];
+  var seen = {};
+  (tokens || []).forEach(function(t) {
+    var s = String(t || "").trim();
+    if (s && s.length >= 20 && !seen[s]) { seen[s] = true; unique.push(s); }
+  });
+  if (!unique.length) return { sent: 0, failed: 0, skipped: "no_tokens" };
+
+  var urgent = payload.urgent !== false;
+  if (!urgent && fcmIsQuietHoursIst_()) {
+    return { sent: 0, failed: 0, skipped: "quiet_hours" };
+  }
+
+  var auth = fcmGetAccessToken_();
+  if (!auth) return { sent: 0, failed: 0, skipped: "not_configured" };
+  if (auth.error) return { sent: 0, failed: unique.length, error: auth.error };
+
+  var title = fcmSanitizeText_(payload.title || "SGS शाळा सूचना", 90);
+  var body = fcmSanitizeText_(payload.body || "", 180);
+  var channelId = String(payload.channelId || "sgs_notices").trim();
+  var targetPage = String(payload.targetPage || "").trim();
+  var tag = String(payload.tag || channelId).trim().slice(0, 64);
+  var endpoint = "https://fcm.googleapis.com/v1/projects/" + encodeURIComponent(auth.projectId) + "/messages:send";
+
+  var requests = unique.map(function(tok) {
+    var message = {
+      message: {
+        token: tok,
+        notification: { title: title, body: body },
+        data: {
+          title: title,
+          body: body,
+          channelId: channelId,
+          targetPage: targetPage,
+          tag: tag,
+          urgent: urgent ? "1" : "0",
+          sentAt: String(Date.now())
+        },
+        android: {
+          priority: urgent ? "HIGH" : "NORMAL",
+          collapse_key: tag,
+          notification: {
+            channel_id: channelId,
+            tag: tag,
+            default_sound: urgent,
+            default_vibrate_timings: urgent
+          }
+        },
+        webpush: {
+          headers: { Urgency: urgent ? "high" : "normal", TTL: "86400" },
+          notification: {
+            title: title,
+            body: body,
+            icon: "./icon-192.png",
+            badge: "./icon-192.png",
+            tag: tag,
+            renotify: urgent
+          },
+          fcm_options: {
+            link: targetPage ? ("./?target=" + encodeURIComponent(targetPage)) : "./"
+          }
+        }
+      }
+    };
+    return {
+      url: endpoint,
+      method: "post",
+      contentType: "application/json",
+      headers: { Authorization: "Bearer " + auth.accessToken },
+      payload: JSON.stringify(message),
+      muteHttpExceptions: true
+    };
+  });
+
+  var responses = [];
+  if (typeof UrlFetchApp.fetchAll === "function" && requests.length > 1) {
+    responses = UrlFetchApp.fetchAll(requests);
+  } else {
+    responses = requests.map(function(req) { return UrlFetchApp.fetch(req.url, req); });
+  }
+
+  var sent = 0, failed = 0, dead = [];
+  for (var i = 0; i < responses.length; i++) {
+    var res = responses[i];
+    var code = res.getResponseCode();
+    if (code >= 200 && code < 300) {
+      sent++;
+    } else {
+      failed++;
+      var txt = String(res.getContentText() || "");
+      if (code === 404 || txt.indexOf("UNREGISTERED") !== -1 || (code === 400 && txt.indexOf("registration token") !== -1)) {
+        dead.push(unique[i]);
+      }
+    }
+  }
+  if (dead.length) fcmDeactivateTokens_(dead);
+  return { sent: sent, failed: failed, deactivated: dead.length };
+}
+
+function fcmNotifyRoles_(roles, iyatta, tukdi, title, body, channelId, targetPage, urgent, tag, excludeUser) {
+  try {
+    var sh = getDeviceTokensSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return { sent: 0, skipped: "no_tokens_sheet" };
+    var roleMap = {};
+    (roles || []).forEach(function(r) { roleMap[normRole_(r)] = true; });
+    var iyL = String(iyatta || "").trim().toLowerCase();
+    var tkL = String(tukdi || "").trim().toLowerCase();
+    var exU = String(excludeUser || "").trim().toLowerCase();
+    var rows = sh.getRange(2, 1, sh.getLastRow() - 1, DEVICE_TOKENS_HEADERS.length).getValues();
+    var targets = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var tok = String(r[0] || "").trim();
+      var uname = String(r[1] || "").trim().toLowerCase();
+      var urole = normRole_(r[2]);
+      var uIy = String(r[3] || "").trim().toLowerCase();
+      var uTk = String(r[4] || "").trim().toLowerCase();
+      var active = String(r[8] || "1").trim();
+      if (!tok || active === "0") continue;
+      if (!roleMap[urole]) continue;
+      if (exU && uname && uname === exU) continue;
+      if (urole === "teacher" && iyL) {
+        if (!uIy || uIy !== iyL) continue;
+        if (tkL && uTk && uTk !== tkL) continue;
+      }
+      targets.push(tok);
+    }
+    if (!targets.length) return { sent: 0, skipped: "no_matching_tokens" };
+    return fcmSendToTokens_(targets, {
+      title: title,
+      body: body,
+      channelId: channelId,
+      targetPage: targetPage,
+      urgent: urgent,
+      tag: tag
+    });
+  } catch (err) {
+    return { sent: 0, error: String(err) };
+  }
+}
+
+function doRegisterDeviceToken(d) {
+  var role = normRole_(d.requesterRole);
+  var user = String(d.requesterUser || "").trim();
+  if (d._authed && !user) return { status: "error", code: "auth", message: "लॉगिन आवश्यक आहे." };
+  var token = String(d.deviceToken || d.tokenValue || "").trim();
+  if (!token || token.length < 20 || token.length > 512) {
+    return { status: "error", message: "वैध Notification Token आवश्यक आहे." };
+  }
+  var platform = String(d.platform || "android").trim().toLowerCase();
+  if (platform !== "web" && platform !== "android") platform = "android";
+  var deviceInfo = String(d.deviceInfo || "").trim().slice(0, 120);
+  // Security: teachers can ONLY register under their authenticated class from _tClass
+  var iyatta = "";
+  var tukdi = "";
+  if (role === "teacher" && d._tClass) {
+    var tc = scholarClassOf_(d._tClass);
+    iyatta = tc.iyatta || "";
+    tukdi = tc.tukdi || "";
+  } else if (role !== "teacher") {
+    iyatta = String(d.iyatta || "").trim();
+    tukdi = String(d.tukdi || "").trim();
+  }
+
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 15000); locked = true;
+    var sh = getDeviceTokensSheet_(true);
+    var rowNum = findRowByKey(sh, 1, token);
+    var ts = istTimestamp_();
+    var row = [token, user, role, iyatta, tukdi, platform, deviceInfo, ts, "1"];
+    if (rowNum) {
+      sh.getRange(rowNum, 1, 1, DEVICE_TOKENS_HEADERS.length).setValues([row]);
+    } else {
+      sh.appendRow(row);
+    }
+    return {
+      status: "ok",
+      mode: rowNum ? "updated" : "registered",
+      platform: platform,
+      message: "Push Notification डिव्हाइस नोंदवले गेले."
+    };
+  } catch (err) {
+    return { status: "error", message: err.toString() };
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function doUnregisterDeviceToken(d) {
+  var user = String(d.requesterUser || "").trim().toLowerCase();
+  var role = normRole_(d.requesterRole);
+  var token = String(d.deviceToken || d.tokenValue || "").trim();
+  if (!token) return { status: "error", message: "Notification Token आवश्यक आहे." };
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 15000); locked = true;
+    var sh = getDeviceTokensSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return { status: "ok", mode: "absent" };
+    var rowNum = findRowByKey(sh, 1, token);
+    if (!rowNum) return { status: "ok", mode: "absent" };
+    var rowUser = String(sh.getRange(rowNum, 2).getValue() || "").trim().toLowerCase();
+    if (user && rowUser && rowUser !== user && !isMasterOrSuper_(role)) {
+      return { status: "error", code: "forbidden", message: "दुसऱ्या युझरचा Token काढण्याचा अधिकार नाही." };
+    }
+    sh.getRange(rowNum, 8, 1, 2).setValues([[istTimestamp_(), "0"]]);
+    return { status: "ok", mode: "deactivated" };
+  } catch (err) {
+    return { status: "error", message: err.toString() };
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function doGetPushPublicConfig(p, cb) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var sa = fcmLoadServiceAccount_();
+    var projectId = (sa && sa.projectId) || String(props.getProperty("FCM_PROJECT_ID") || FCM_DEFAULT_PROJECT_ID).trim();
+    var senderId = String(props.getProperty("FCM_MESSAGING_SENDER_ID") || FCM_DEFAULT_SENDER_ID).trim();
+    var apiKey = String(props.getProperty("FCM_WEB_API_KEY") || "").trim();
+    var webAppId = String(props.getProperty("FCM_WEB_APP_ID") || "").trim();
+    var vapidPublicKey = String(props.getProperty("FCM_VAPID_PUBLIC_KEY") || "").trim();
+    var storageBucket = String(props.getProperty("FCM_STORAGE_BUCKET") || FCM_DEFAULT_STORAGE_BUCKET).trim();
+    var authDomain = projectId ? (projectId + ".firebaseapp.com") : "";
+    return wrap(cb, {
+      status: "ok",
+      configured: !!sa,
+      webReady: !!(sa && apiKey && webAppId && vapidPublicKey),
+      projectId: projectId,
+      messagingSenderId: senderId,
+      apiKey: apiKey,
+      webAppId: webAppId,
+      vapidPublicKey: vapidPublicKey,
+      authDomain: authDomain,
+      storageBucket: storageBucket,
+      quietHoursActive: fcmIsQuietHoursIst_()
+    });
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
+}
+
+function doGetPushStatus(p, cb) {
+  try {
+    var role = normRole_(p.requesterRole);
+    if (!isMasterOrSuper_(role)) {
+      return wrap(cb, { status: "error", code: "forbidden", message: "Push स्थिती पाहण्याचा अधिकार फक्त Super / Master यांना आहे." });
+    }
+    var props = PropertiesService.getScriptProperties();
+    var sa = fcmLoadServiceAccount_();
+    var counts = { total: 0, active: 0, android: 0, web: 0, byRole: {} };
+    var sh = getDeviceTokensSheet_(false);
+    if (sh && sh.getLastRow() >= 2) {
+      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, DEVICE_TOKENS_HEADERS.length).getValues();
+      rows.forEach(function(r) {
+        if (!r[0]) return;
+        counts.total++;
+        if (String(r[8] || "1") === "0") return;
+        counts.active++;
+        var plat = String(r[5] || "android").toLowerCase();
+        if (plat === "web") counts.web++; else counts.android++;
+        var rl = normRole_(r[2]) || "unknown";
+        counts.byRole[rl] = (counts.byRole[rl] || 0) + 1;
+      });
+    }
+    return wrap(cb, {
+      status: "ok",
+      configured: !!sa,
+      projectId: (sa && sa.projectId) || String(props.getProperty("FCM_PROJECT_ID") || FCM_DEFAULT_PROJECT_ID),
+      hasVapidKey: !!String(props.getProperty("FCM_VAPID_PUBLIC_KEY") || "").trim(),
+      hasWebAppId: !!String(props.getProperty("FCM_WEB_APP_ID") || "").trim(),
+      hasWebApiKey: !!String(props.getProperty("FCM_WEB_API_KEY") || "").trim(),
+      quietHours: props.getProperty("FCM_QUIET_HOURS_DISABLED") === "1" ? "बंद" : "21:00–07:00 IST (सामान्य सूचनांसाठी)",
+      quietHoursNow: fcmIsQuietHoursIst_(),
+      tokenCounts: counts
+    });
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
+}
+
+function doSendTestPush(d) {
+  var role = normRole_(d.requesterRole);
+  if (!isMasterOrSuper_(role)) {
+    return { status: "error", code: "forbidden", message: "चाचणी Notification पाठवण्याचा अधिकार फक्त Super / Master यांना आहे." };
+  }
+  var sa = fcmLoadServiceAccount_();
+  if (!sa) {
+    return {
+      status: "error",
+      code: "not_configured",
+      message: "Apps Script मध्ये FCM_SERVICE_ACCOUNT_JSON सेट केलेले नाही. कृपया Project Settings → Script Properties मध्ये Firebase Service Account JSON जोडा."
+    };
+  }
+  var targetScope = String(d.scope || "self").trim().toLowerCase();
+  var sh = getDeviceTokensSheet_(false);
+  if (!sh || sh.getLastRow() < 2) {
+    return { status: "error", code: "no_tokens", message: "अद्याप एकही डिव्हाइस नोंदवलेले नाही. कृपया Android किंवा Web वर Notification चालू करून पुन्हा प्रयत्न करा." };
+  }
+  var me = String(d.requesterUser || "").trim().toLowerCase();
+  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, DEVICE_TOKENS_HEADERS.length).getValues();
+  var tokens = [];
+  rows.forEach(function(r) {
+    var tok = String(r[0] || "").trim();
+    if (!tok || String(r[8] || "1") === "0") return;
+    if (targetScope === "all") tokens.push(tok);
+    else if (String(r[1] || "").trim().toLowerCase() === me) tokens.push(tok);
+  });
+  if (!tokens.length && targetScope === "self") {
+    return { status: "error", code: "no_self_token", message: "तुमच्या खात्याचे अद्याप एकही डिव्हाइस नोंदवलेले नाही. कृपया या डिव्हाइसवर Notification परवानगी द्या." };
+  }
+  var res = fcmSendToTokens_(tokens, {
+    title: "🔔 SGS चाचणी Notification (V30.16)",
+    body: "अभिनंदन! अ‍ॅप बंद असतानाही सूचना मिळण्याची FCM सेवा यशस्वीरित्या सुरू आहे.",
+    channelId: "sgs_notices",
+    targetPage: "dashboard",
+    urgent: true,
+    tag: "sgs_test_" + Date.now()
+  });
+  if (res.sent > 0) {
+    return { status: "ok", extra: res, message: "✅ चाचणी Notification यशस्वीरित्या पाठवले! (यशस्वी: " + res.sent + ", अयशस्वी: " + (res.failed || 0) + ")" };
+  }
+  return { status: "error", extra: res, message: "Notification पाठवता आले नाही (" + (res.error || res.skipped || "अयशस्वी: " + res.failed) + ")." };
 }

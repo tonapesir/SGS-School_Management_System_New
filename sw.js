@@ -1,5 +1,5 @@
-// SGS School Management System — Offline PWA App Shell + Photo Cache + CDN/Font Cache + Background Sync (V30.15)
-const CACHE_NAME = 'sgs-school-shell-v30.15';
+// SGS School Management System — Offline PWA App Shell + Photo Cache + CDN/Font Cache + Background Sync + Web Push (V30.16)
+const CACHE_NAME = 'sgs-school-shell-v30.16';
 const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
 const CDN_CACHE_NAME = 'sgs-cdn-libs-v1';
 const BG_SYNC_TAG = 'sgs-offline-sync';
@@ -12,12 +12,13 @@ const BG_SYNC_META_KEY = 'bg_sync_meta_v1';
 const CORE_SHELL_URLS = [
   './',
   './index.html',
-  './script.js?v=30.15',
-  './style.css?v=30.15',
-  './v30_features.js?v=30.15',
-  './v30_features.css?v=30.15',
-  './sheet_maint_v3007.js?v=30.15',
-  './left_students_v3011.js?v=30.15',
+  './script.js?v=30.16',
+  './style.css?v=30.16',
+  './v30_features.js?v=30.16',
+  './v30_features.css?v=30.16',
+  './sheet_maint_v3007.js?v=30.16',
+  './left_students_v3011.js?v=30.16',
+  './push_v3016.js?v=30.16',
   './manifest.json'
 ];
 const OPTIONAL_SHELL_URLS = [
@@ -279,7 +280,7 @@ self.addEventListener('activate', function (event) {
     }).then(function () {
       return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
         list.forEach(function (cl) {
-          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.15' }); } catch (eM) {}
+          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.16' }); } catch (eM) {}
         });
       });
     })
@@ -399,4 +400,58 @@ self.addEventListener('message', function (event) {
   } else if (event.data.type === 'FLUSH_OFFLINE_SYNC') {
     event.waitUntil(flushOfflineQueuesInSw_());
   }
+});
+
+// V30.16: WhatsApp-style Background Web Push handler (works even when browser tab is closed)
+self.addEventListener('push', function (event) {
+  var payload = {};
+  try {
+    payload = event && event.data ? event.data.json() : {};
+  } catch (e) {
+    try { payload = { notification: { title: 'SGS शाळा सूचना', body: event.data.text() } }; } catch (e2) {}
+  }
+  var notif = payload.notification || {};
+  var data = payload.data || {};
+  var title = notif.title || data.title || 'SGS शाळा सूचना';
+  var body = notif.body || data.body || '';
+  var tag = data.tag || notif.tag || data.channelId || 'sgs_push';
+  var targetPage = data.targetPage || '';
+  var urgent = data.urgent === '1' || data.urgent === true;
+  var targetUrl = (payload.fcmOptions && payload.fcmOptions.link) ||
+    (targetPage ? ('./?target=' + encodeURIComponent(targetPage)) : './');
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: body,
+      icon: notif.icon || './icon-192.png',
+      badge: notif.badge || './icon-192.png',
+      tag: tag,
+      renotify: urgent,
+      requireInteraction: urgent,
+      vibrate: urgent ? [180, 80, 180] : undefined,
+      data: { targetPage: targetPage, url: targetUrl }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var d = (event.notification && event.notification.data) || {};
+  var targetPage = d.targetPage || '';
+  var targetUrl = d.url || (targetPage ? ('./?target=' + encodeURIComponent(targetPage)) : './');
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+      for (var i = 0; i < clientList.length; i++) {
+        var client = clientList[i];
+        if ('focus' in client) {
+          client.focus();
+          try { client.postMessage({ type: 'SGS_OPEN_TARGET', targetPage: targetPage }); } catch (ePm) {}
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
 });

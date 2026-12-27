@@ -17494,9 +17494,9 @@ var DEVICE_TOKENS_SHEET = "DeviceTokens";
 var DEVICE_TOKENS_HEADERS = ["Token", "Username", "Role", "Iyatta", "Tukdi", "Platform", "DeviceInfo", "UpdatedAt", "Active"];
 var FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 var FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
-var FCM_DEFAULT_PROJECT_ID = "gen-lang-client-0540305668";
-var FCM_DEFAULT_SENDER_ID = "118159507979";
-var FCM_DEFAULT_STORAGE_BUCKET = "gen-lang-client-0540305668.firebasestorage.app";
+var FCM_DEFAULT_PROJECT_ID = "gen-lang-client-0881980999";
+var FCM_DEFAULT_SENDER_ID = "348376500331";
+var FCM_DEFAULT_STORAGE_BUCKET = "gen-lang-client-0881980999.firebasestorage.app";
 
 function getDeviceTokensSheet_(create) {
   var ss = sgsActiveSs_();
@@ -17708,7 +17708,7 @@ function fcmSendToTokens_(tokens, payload) {
     responses = requests.map(function(req) { return UrlFetchApp.fetch(req.url, req); });
   }
 
-  var sent = 0, failed = 0, dead = [];
+  var sent = 0, failed = 0, dead = [], lastError = "";
   for (var i = 0; i < responses.length; i++) {
     var res = responses[i];
     var code = res.getResponseCode();
@@ -17717,13 +17717,22 @@ function fcmSendToTokens_(tokens, payload) {
     } else {
       failed++;
       var txt = String(res.getContentText() || "");
+      if (!lastError) {
+        if (txt.indexOf("SENDER_ID_MISMATCH") !== -1) {
+          lastError = "SENDER_ID_MISMATCH (Apps Script Service Account व App चा Firebase प्रोजेक्ट वेगळा आहे)";
+        } else {
+          lastError = "HTTP " + code + ": " + txt.slice(0, 180);
+        }
+      }
       if (code === 404 || txt.indexOf("UNREGISTERED") !== -1 || (code === 400 && txt.indexOf("registration token") !== -1)) {
         dead.push(unique[i]);
       }
     }
   }
   if (dead.length) fcmDeactivateTokens_(dead);
-  return { sent: sent, failed: failed, deactivated: dead.length };
+  var out = { sent: sent, failed: failed, deactivated: dead.length };
+  if (lastError) out.error = lastError;
+  return out;
 }
 
 function fcmNotifyRoles_(roles, iyatta, tukdi, title, body, channelId, targetPage, urgent, tag, excludeUser) {

@@ -32,7 +32,7 @@ window.androidBackPressed = function() {
 
 
 // URL persistence & Daily First-Login Refresh
-var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwct8K2nnvdfBGAAC1xq_m7bR_-awFoFyXoIGQBDkAuuPVR2KDTIvW62iFrsyW-ajprbg/exec';
+var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbykBeGYHOTxiszbgT595U-Yq7_DpsQLcQm_SsuHP4B5m8xVYaxZwJgdFZTT5SGs_vPgIQ/exec';
 var SGS_KNOWN_DEFAULT_URL_KEY = 'sgs_known_default_url';
 var SGS_DAILY_REFRESH_DATE_KEY = 'sgs_daily_refresh_date';
 var SGS_DAILY_REFRESH_MS_KEY = 'sgs_daily_refresh_ms';
@@ -497,7 +497,7 @@ function attemptLogin(ev) {
     body.append('username', username);
     body.append('password', password);
     body.append('clientType', 'web');
-    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11');
+    body.append('appVersion', typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12');
     if (typeof fetch === 'function') {
       fetch(url, {
         method: 'POST',
@@ -514,16 +514,16 @@ function attemptLogin(ev) {
         var parsed = null;
         try { parsed = JSON.parse(clean); } catch (eJ) {}
         if (!parsed || (parsed.status === 'error' && /Unknown action/i.test(parsed.message || ''))) {
-          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11'}, handleLoginResp);
+          jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12'}, handleLoginResp);
           return;
         }
         handleLoginResp(parsed);
       })
       .catch(function() {
-        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11'}, handleLoginResp);
+        jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12'}, handleLoginResp);
       });
     } else {
-      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.11'}, handleLoginResp);
+      jsonpRequest({action: 'login', username: username, password: password, clientType: 'web', appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'V30.12'}, handleLoginResp);
     }
   }
 
@@ -1561,7 +1561,9 @@ function autoDobWords(){
   var dobW=document.getElementById('s_dobWords');
   if(!dob||!dobW) return;
   if(!dob.value){ dobW.value=''; return; }
-  var parts=dob.value.split('-');
+  var iso = sgsToIsoDate_(dob.value);
+  if(!iso){ dobW.value=''; return; }
+  var parts=iso.split('-');
   if(parts.length!==3){ dobW.value=''; return; }
   var y=parseInt(parts[0],10), m=parseInt(parts[1],10), d=parseInt(parts[2],10);
   if(isNaN(y)||isNaN(m)||isNaN(d)){ dobW.value=''; return; }
@@ -1621,7 +1623,7 @@ var clientPerf = [];
 // नियम: पैसा/थकबाकी/फी जमा स्क्रीनवर कधीही जुना डेटा नाही • २४ तासांहून जुना cache वापरत नाही • अॅप-आवृत्ती बदलल्यास रद्द •
 //       प्रत्येकी ~300 KB / एकूण ~1 MB मर्यादा • Logout वर पूर्ण पुसले जाते • Token कधीही साठवत नाही (फक्त उत्तर).
 // =====================================================================
-var APP_VERSION = 'V30.11';
+var APP_VERSION = 'V30.12';
 var REQUIRED_SCHEMA_VERSION = 6;
 var REQUIRED_CAPABILITIES = ['bulkImportStudents', 'deltaSync', 'lcApproval', 'qrHmac', 'rateLimit', 'certVoid', 'backdateAttLock', 'absenceFollowup', 'monthlyArchiveViewer', 'sheetOptimizer', 'healthScorecard', 'autoWarmTrigger', 'logBufferInstantFlush', 'instantSync', 'shardedEditVers', 'teacherBootBundle', 'lockSafeWrites', 'postLogin', 'versionRegistry', 'phoneticSearch', 'bilingualNameSearch', 'autoTrimRows', 'weeklyHealthTrigger', 'duplicateRepair', 'propQuotaClean', 'schemaAutoFix', 'autofillEng', 'pagedSync', 'clientErrorAnalyzer', 'healthAlerts', 'autoUpdate', 'recycleBin', 'autoRollGen', 'dashBootBundle', 'silentRefresh', 'orphanPhotoClean', 'oldLogTrim90', 'contactDupAudit', 'formulaAudit', 'trend7d', 'leftStudentsRegister', 'lcSameSerialRevise'];
 var SWR_PREFIX = 'sgs_swr:';
@@ -2975,6 +2977,7 @@ function refreshPhotoUrlForRecord(pfx, regNo) {
 
 function fillModule(pfx,d) {
   function set(id,v){ var e=document.getElementById(id); if(e) e.value=(v===null||v===undefined)?'':String(v); }
+  function setDate(id,v){ set(id, sgsToIsoDate_(v)); }
   if(pfx==='s'){
     window._studentFormEditVer = parseInt(d.editVer || '0', 10) || 0;
     var cBan = document.getElementById('s_conflictBanner');
@@ -2986,14 +2989,14 @@ function fillModule(pfx,d) {
     set('s_firstName',d.firstName);
     set('s_firstNameEng',d.fullNameEng || '');
     set('s_motherName',d.motherName); set('s_gender',d.gender); set('s_religion',d.religion);
-    set('s_caste',d.caste); set('s_subcaste',d.subcaste); set('s_dob',d.dob); set('s_dobWords',d.dobWords);
+    set('s_caste',d.caste); set('s_subcaste',d.subcaste); setDate('s_dob',d.dob); set('s_dobWords',d.dobWords);
     set('s_category',d.category); set('s_minority',d.minority);
     set('s_nationality',d.nationality||'Indian'); set('s_motherTongue',d.motherTongue||'मराठी');
     set('s_birthVillage',d.birthVillage);
-    set('s_prevSchool',d.prevSchool); set('s_admissionDate',d.admissionDate);
+    set('s_prevSchool',d.prevSchool); setDate('s_admissionDate',d.admissionDate);
     set('s_admissionClass',d.admissionClass); set('s_address',d.address);
     set('s_whatsappMobile',d.whatsappMobile); set('s_alternateMobile',d.alternateMobile);
-    autoDobWords();
+    if ((document.getElementById('s_dob')||{}).value) autoDobWords();
     var ah=document.getElementById('s_aadhar'); if(ah) validateAadhar(ah);
     // Drive किंवा Local Offline Queue फोटो असल्यास load करा
     set('s_photoUrl', d.photoUrl||'');
@@ -3026,10 +3029,10 @@ function fillModule(pfx,d) {
   } else if(pfx==='lc'){
     set('lc_regNo',d.regNo||d.studentId); set('lc_stxt1',d.regNo||d.studentId);
     set('lc_stxt11',d.firstName);
-    set('lc_stxt15',d.gender); set('lc_stxt19',d.dob); set('lc_stxt20',d.dobWords);
+    set('lc_stxt15',d.gender); setDate('lc_stxt19',d.dob); set('lc_stxt20',d.dobWords);
     set('lc_stxt7',d.iyatta); set('lc_stxt8',d.tukdi||''); set('lc_stxt16',d.religion); set('lc_stxt17',d.caste);
     set('lc_stxt21',d.nationality||'Indian'); set('lc_stxt22',d.motherTongue);
-    set('lc_stxt57',d.admissionDate); set('lc_stxt58',d.admissionClass);
+    setDate('lc_stxt57',d.admissionDate); set('lc_stxt58',d.admissionClass);
     set('lc_stxt82_m',''); set('lc_stxt82_y',''); set('lc_stxt82',''); set('lc_stxt73','चांगला'); set('lc_stxt74','चांगली');   // V19.58
     set('lc_stxt___aadhar',d.aadhar); set('lc_stxt___mother',d.motherName);
     set('lc_stxt___village',d.birthVillage); set('lc_stxt___village_show',d.birthVillage||'');
@@ -3046,9 +3049,9 @@ function fillModule(pfx,d) {
   } else if(pfx==='bf'){
     set('bf_regNo',d.regNo||d.studentId); set('bf_stxt1',d.regNo||d.studentId);
     set('bf_stxt11',d.firstName);
-    set('bf_stxt19',d.dob); set('bf_stxt20',d.dobWords); set('bf_stxt7',d.iyatta);
+    setDate('bf_stxt19',d.dob); set('bf_stxt20',d.dobWords); set('bf_stxt7',d.iyatta);
     set('bf_stxt8',d.tukdi); set('bf_stxt16',d.religion); set('bf_stxt17',d.caste);
-    set('bf_stxt21',d.nationality||'Indian'); set('bf_stxt4',d.admissionDate);
+    set('bf_stxt21',d.nationality||'Indian'); setDate('bf_stxt4',d.admissionDate);
     set('bf_stxt5',d.admissionClass); set('bf_stxt9',d.contact); set('bf_stxt14',d.address);
     set('bf_stxt57',new Date().toISOString().slice(0,10));
     set('bf_stxt___gender',d.gender); set('bf_stxt___birthVillage',d.birthVillage); set('bf_stxt___birthVillage_show',d.birthVillage||'');
@@ -3060,7 +3063,7 @@ function fillModule(pfx,d) {
   } else if(pfx==='at'){
     set('at_regNo',d.regNo||d.studentId); set('at_stxt1',d.regNo||d.studentId);
     set('at_stxt11',d.firstName);
-    set('at_stxt15',d.gender); set('at_stxt19',d.dob); set('at_stxt7',d.iyatta);
+    set('at_stxt15',d.gender); setDate('at_stxt19',d.dob); set('at_stxt7',d.iyatta);
     set('at_stxt8',d.tukdi); set('at_stxt57',new Date().toISOString().slice(0,10));
     set('at_stxt___pen',d.pen); set('at_stxt___photoUrl',d.photoUrl||'');
     set('at_stxt___certNo',''); // नवीन student load — serial reset
@@ -4690,14 +4693,46 @@ function todayDate() {
   return pad2(d.getDate()) + '-' + pad2(d.getMonth()+1) + '-' + d.getFullYear();
 }
 
+function sgsToIsoDate_(v) {
+  if (v === null || v === undefined || v === '') return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    if (isNaN(v.getTime())) return '';
+    return v.getFullYear() + '-' + pad2(v.getMonth() + 1) + '-' + pad2(v.getDate());
+  }
+  var mrMap = {'०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'};
+  var s = String(v).trim().replace(/^'+/, '').replace(/[०-९]/g, function(ch){ return mrMap[ch] || ch; });
+  if (!s) return '';
+  var makeIso = function(y, m, d) {
+    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return '';
+    var dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== (m - 1) || dt.getDate() !== d) return '';
+    return y + '-' + pad2(m) + '-' + pad2(d);
+  };
+  var isoM = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:$|[\sT])/.exec(s);
+  if (isoM) return makeIso(parseInt(isoM[1], 10), parseInt(isoM[2], 10), parseInt(isoM[3], 10));
+  var dmyM = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/.exec(s);
+  if (dmyM) {
+    var p1 = parseInt(dmyM[1], 10), p2 = parseInt(dmyM[2], 10), yr = parseInt(dmyM[3], 10);
+    if (yr < 100) yr += (yr >= 50 ? 1900 : 2000);
+    var day = p1, mon = p2;
+    if (p2 > 12 && p1 <= 12) { day = p2; mon = p1; }
+    return makeIso(yr, mon, day);
+  }
+  var fb = new Date(s);
+  if (!isNaN(fb.getTime())) {
+    return fb.getFullYear() + '-' + pad2(fb.getMonth() + 1) + '-' + pad2(fb.getDate());
+  }
+  return '';
+}
+
 function fmtDate(d) {
   if (!d) return '';
-  var s = String(d).trim();
-  var p = s.split('-');
-  if (p.length === 3 && p[0].length === 4) return p[2] + '-' + p[1] + '-' + p[0];
-  var m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-  if (m) return pad2(m[1]) + '-' + pad2(m[2]) + '-' + m[3];
-  return s;
+  var iso = sgsToIsoDate_(d);
+  if (iso) {
+    var p = iso.split('-');
+    return p[2] + '-' + p[1] + '-' + p[0];
+  }
+  return String(d).trim();
 }
 
 function classToMr(c) {
@@ -5804,9 +5839,7 @@ function g$(id) {
 
 function fmtDobDisplay(dob) {
   if (!dob) return '—';
-  var parts = dob.split('-');
-  if (parts.length === 3) return parts[2] + '-' + parts[1] + '-' + parts[0];
-  return dob;
+  return fmtDate(dob) || '—';
 }
 
 function runSearch() {
@@ -5877,7 +5910,7 @@ function runSearch() {
     }
 
     // DOB exact match
-    if (qDob && (d.dob || '') !== qDob) return false;
+    if (qDob && sgsToIsoDate_(d.dob) !== qDob) return false;
 
     // Class exact match (case-insensitive)
     if (qClass && (d.iyatta || '').toString().toLowerCase() !== qClass) return false;
@@ -6870,9 +6903,9 @@ function buildProfileFields(d) {
     ['पूर्ण नाव (मराठी)', d.firstName], ['Full Name Eng (AF)', d.fullNameEng], ['आईचे नाव', d.motherName], ['लिंग', d.gender],
     ['धर्म', d.religion], ['जात', d.caste], ['पोटजात', d.subcaste],
     ['प्रवर्ग (Category)', d.category], ['Minority', d.minority],
-    ['जन्मदिनांक', d.dob], ['जन्मदिनांक (अक्षरी)', d.dobWords],
+    ['जन्मदिनांक', fmtDate(d.dob)], ['जन्मदिनांक (अक्षरी)', d.dobWords],
     ['राष्ट्रीयत्व', d.nationality], ['मातृभाषा', d.motherTongue], ['जन्मगाव', d.birthVillage],
-    ['मागील शाळा', d.prevSchool], ['प्रवेश दिनांक', d.admissionDate], ['प्रवेश इयत्ता', d.admissionClass],
+    ['मागील शाळा', d.prevSchool], ['प्रवेश दिनांक', fmtDate(d.admissionDate)], ['प्रवेश इयत्ता', d.admissionClass],
     ['संपर्क क्रमांक', d.contact], ['WhatsApp Mobile No.', d.whatsappMobile], ['Alternate Mobile No.', d.alternateMobile], ['पत्ता', d.address]
   ];
 }
@@ -7576,10 +7609,10 @@ var tchSelectedStudent = null;
 
 function tchFmtDate(iso) {
   if (!iso) return '';
-  var s = String(iso).trim();
-  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return s;
-  return m[3] + '/' + m[2] + '/' + m[1];
+  var norm = sgsToIsoDate_(iso);
+  if (!norm) return String(iso).trim();
+  var m = norm.split('-');
+  return m[2] + '/' + m[1] + '/' + m[0];
 }
 
 // ===== सामायिक सांख्यिकी Helper (V19.19) — Master Statistics Report + Teacher Dashboard दोन्हीसाठी वापरले जातात =====
@@ -7590,12 +7623,13 @@ function classLabel(iyatta, tukdi) { return (iyatta||'—') + ' - ' + (tukdi||'�
 
 function computeAgeAsOf(dobStr, asOfStr) {
   if (!dobStr) return null;
-  var d = new Date(dobStr);
-  if (isNaN(d.getTime())) return null;
-  var asOf = new Date(asOfStr);
-  var age = asOf.getFullYear() - d.getFullYear();
-  var mo = asOf.getMonth() - d.getMonth();
-  if (mo < 0 || (mo === 0 && asOf.getDate() < d.getDate())) age--;
+  var dIso = sgsToIsoDate_(dobStr);
+  var aIso = sgsToIsoDate_(asOfStr);
+  if (!dIso || !aIso) return null;
+  var dp = dIso.split('-'), ap = aIso.split('-');
+  var age = parseInt(ap[0], 10) - parseInt(dp[0], 10);
+  var mo = parseInt(ap[1], 10) - parseInt(dp[1], 10);
+  if (mo < 0 || (mo === 0 && parseInt(ap[2], 10) < parseInt(dp[2], 10))) age--;
   return age;
 }
 
@@ -10614,7 +10648,7 @@ function renderSaHealthScorecard(r) {
     : '';
   wrap.innerHTML = '<div class="health-score-top">'
     + '<div class="health-score-badge' + cls + '"><span class="health-score-num">' + r.score + '</span><span class="health-score-grade">' + escRpHtml(r.grade || '') + ' / 100</span></div>'
-    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.11)</div>'
+    + '<div style="flex:1;min-width:200px"><div style="font-size:14.5px;font-weight:800;color:#ffe082">🩺 सिस्टम हेल्थ स्कोअरकार्ड (V30.12)</div>'
     + '<div style="font-size:12px;color:#cbd5e1;margin-top:2px">शीट सेल्स: <b>' + (r.cellPct || 0) + '%</b> | रिकाम्या ओळी: <b>' + (r.blankStudentRows || 0) + '</b> | डुप्लिकेट Reg: <b>' + (r.duplicateRegCount || 0) + '</b> | रिकामा Col AF: <b>' + (r.blankEngCount || 0) + '</b> | Base64 फोटो: <b>' + (r.base64PhotoCount || 0) + '</b> | Archive शीट्स: <b>' + (r.archivableSheetsCount || 0) + '</b>' + propNote + '</div>'
     + '</div></div>'
     + '<div class="health-pillars">' + pillsHtml + '</div>'
@@ -14224,7 +14258,7 @@ function verRefreshNow() {
       );
     }
     if (window.fetch) {
-      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.11');
+      var vSlug = encodeURIComponent(String(_srvVer || APP_VERSION || '').replace(/[^0-9.]/g, '') || '30.12');
       ['./', './index.html', './script.js?v=' + vSlug, './style.css?v=' + vSlug].forEach(function(u) {
         tasks.push(fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function() {}));
       });
@@ -14336,10 +14370,7 @@ function lcResetSpecific() {
   lcSetVal('lc_stxt73', 'चांगला'); lcSetVal('lc_stxt74', 'चांगली');
 }
 function lcIsoDate(v) {   // date input ला yyyy-mm-dd हवे
-  v = String(v || '').trim(); if (!v) return '';
-  if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
-  var m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(v);
-  return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : '';
+  return sgsToIsoDate_(v);
 }
 function lcSetSelectLoose(id, v) {   // "7" / "7th" / "7 वी" — जवळचा पर्याय निवडतो
   var e = document.getElementById(id); if (!e) return; v = String(v || '').trim(); if (!v) { e.value = ''; return; }
@@ -19594,17 +19625,14 @@ function rp10SelectType(type) {
 
 function rp10CalcAge_(dobRaw, cutoffIso) {
   if (!dobRaw) return { text: '—', years: -1 };
-  var d = new Date(String(dobRaw).slice(0, 10));
-  if (isNaN(d.getTime())) {
-    var m = String(dobRaw).match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-    if (m) d = new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10));
-  }
-  if (isNaN(d.getTime())) return { text: '—', years: -1 };
-  var c = cutoffIso ? new Date(cutoffIso) : new Date();
-  if (isNaN(c.getTime())) c = new Date();
-  var yrs = c.getFullYear() - d.getFullYear();
-  var mos = c.getMonth() - d.getMonth();
-  var days = c.getDate() - d.getDate();
+  var dIso = sgsToIsoDate_(dobRaw);
+  if (!dIso) return { text: '—', years: -1 };
+  var cIso = cutoffIso ? sgsToIsoDate_(cutoffIso) : sgsToIsoDate_(new Date());
+  if (!cIso) cIso = sgsToIsoDate_(new Date());
+  var dp = dIso.split('-'), cp = cIso.split('-');
+  var yrs = parseInt(cp[0], 10) - parseInt(dp[0], 10);
+  var mos = parseInt(cp[1], 10) - parseInt(dp[1], 10);
+  var days = parseInt(cp[2], 10) - parseInt(dp[2], 10);
   if (days < 0) mos--;
   if (mos < 0) { yrs--; mos += 12; }
   return { text: yrs + ' व. ' + mos + ' म.', years: yrs };

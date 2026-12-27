@@ -727,11 +727,11 @@
       '<div>नाव (मराठी): <b>' + esc_(nm) + '</b></div>' +
       '<div>नाव (इंग्रजी): <b>' + esc_(eng) + '</b></div>' +
       '<div>वर्ग/तुकडी: <b>' + esc_(cls) + '</b> &nbsp;|&nbsp; हजेरी क्र.: <b>' + esc_(roll) + '</b> &nbsp;|&nbsp; लिंग: <b>' + esc_(st.gender || '—') + '</b> &nbsp;|&nbsp; वर्ष: <b>' + esc_(st.acYear || '—') + '</b></div>' +
-      '<div>आईचे नाव: <b>' + esc_(st.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदिनांक: <b>' + esc_(st.dob || '—') + '</b></div>' +
+      '<div>आईचे नाव: <b>' + esc_(st.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदिनांक: <b>' + esc_((typeof fmtDate === 'function' ? fmtDate(st.dob) : st.dob) || '—') + '</b></div>' +
       '<div>धर्म / जात / पोटजात: <b>' + esc_(castParts) + '</b> &nbsp;|&nbsp; प्रवर्ग / अल्पसंख्याक: <b>' + esc_(catParts) + '</b></div>' +
       '<div>आधार क्र.: <b>' + esc_(st.aadhar || '—') + '</b> &nbsp;|&nbsp; PEN: <b>' + esc_(st.pen || '—') + '</b></div>' +
       '<div>जन्मस्थळ: <b>' + esc_(st.birthVillage || '—') + '</b> &nbsp;|&nbsp; मागील शाळा: <b>' + esc_(st.prevSchool || '—') + '</b></div>' +
-      '<div>प्रवेश दि.: <b>' + esc_(st.admissionDate || '—') + '</b> &nbsp;|&nbsp; प्रवेश वर्ग: <b>' + esc_(st.admissionClass || '—') + '</b></div>' +
+      '<div>प्रवेश दि.: <b>' + esc_((typeof fmtDate === 'function' ? fmtDate(st.admissionDate) : st.admissionDate) || '—') + '</b> &nbsp;|&nbsp; प्रवेश वर्ग: <b>' + esc_(st.admissionClass || '—') + '</b></div>' +
       '<div>संपर्क / WhatsApp: <b>' + esc_(phoneParts) + '</b></div>' +
       '<div>पत्ता: <b>' + esc_(st.address || '—') + '</b></div>' +
       '<div>स्थिती: <b>' + esc_(statusTxt) + '</b></div>' +
@@ -742,7 +742,7 @@
       '<div style="color:#fde68a;font-weight:700;margin-bottom:4px">⚠️ हा नवीन रजिस्टर क्रमांक आधीच एका प्रलंबित (PENDING) विनंतीमध्ये आहे!</div>' +
       '<div>विनंती क्र.: <b>' + esc_(pend.requestId || '—') + '</b> &nbsp;|&nbsp; बदल: <b>' + esc_(pend.oldRegNo || '—') + '</b> → <b>' + esc_(pend.newRegNo || '—') + '</b></div>' +
       '<div>नाव: <b>' + esc_(pend.fullName || '—') + '</b> (' + esc_(((pend.iyatta || '') + ' ' + (pend.tukdi || '')).trim() || '—') + ')</div>' +
-      '<div>आईचे नाव: <b>' + esc_(pend.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदि.: <b>' + esc_(pend.dob || '—') + '</b> &nbsp;|&nbsp; ID: <b>' + esc_(pend.studentId || '—') + '</b></div>' +
+      '<div>आईचे नाव: <b>' + esc_(pend.motherName || '—') + '</b> &nbsp;|&nbsp; जन्मदि.: <b>' + esc_((typeof fmtDate === 'function' ? fmtDate(pend.dob) : pend.dob) || '—') + '</b> &nbsp;|&nbsp; ID: <b>' + esc_(pend.studentId || '—') + '</b></div>' +
       '<div>विनंतीकर्ता: <b>' + esc_(pend.requestedByName || pend.requestedBy || '—') + '</b> (' + esc_(pend.requestedAt || '—') + ')</div>' +
     '</div>';
   }
@@ -967,7 +967,7 @@
             '\nवर्ग: ' + ((ds.iyatta || '') + ' ' + (ds.tukdi || '')).trim() +
             '\nID: ' + (ds.studentId || '—') +
             '\nआईचे नाव: ' + (ds.motherName || '—') +
-            '\nजन्मदिनांक: ' + (ds.dob || '—') +
+            '\nजन्मदिनांक: ' + ((typeof fmtDate === 'function' ? fmtDate(ds.dob) : ds.dob) || '—') +
             '\nस्थिती: ' + (ds.studentStatus || ds.status || 'ACTIVE');
         }
         alert('❌ ' + ((r && r.message) || 'प्रक्रिया अयशस्वी.') + extra);
@@ -1035,7 +1035,7 @@
             '<span style="color:' + stColor + ';font-weight:700">' + stLbl + '</span>' +
           '</div>' +
           '<div style="opacity:.85;font-size:11.5px;margin-top:4px">' +
-            'आई: <b>' + esc_(it.motherName || '—') + '</b> • जन्मदि.: <b>' + esc_(it.dob || '—') + '</b> • ID: <b>' + esc_(it.studentId || '—') + '</b> • आधार: <b>' + esc_(it.aadhar || '—') + '</b> • PEN: <b>' + esc_(it.pen || '—') + '</b>' +
+            'आई: <b>' + esc_(it.motherName || '—') + '</b> • जन्मदि.: <b>' + esc_((typeof fmtDate === 'function' ? fmtDate(it.dob) : it.dob) || '—') + '</b> • ID: <b>' + esc_(it.studentId || '—') + '</b> • आधार: <b>' + esc_(it.aadhar || '—') + '</b> • PEN: <b>' + esc_(it.pen || '—') + '</b>' +
           '</div>' +
           (it.reason ? ('<div style="font-size:11.5px;margin-top:3px">कारण: ' + esc_(it.reason) + '</div>') : '') +
           '<div style="opacity:.7;font-size:11px;margin-top:3px">विनंती: ' + esc_(it.requestedByName || it.requestedBy) + ' (' + esc_(it.requestedAt) + ')' +

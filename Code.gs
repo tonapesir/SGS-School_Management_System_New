@@ -174,7 +174,7 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.11";   // V30.11: LC same-serial revision/reprint, duplicate active LC guard, LeftStudents approval/delete register with Teacher Acknowledge & A4 Noto Serif Devanagari PDF, Reg No duplicate guard checks LeftStudents
+var SERVER_VERSION = "V30.12";   // V30.12: Fix numeric DOB/date parsing & display (DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, Marathi digits, ISO timestamps -> yyyy-MM-dd API / DD-MM-YYYY display)
 var SCHEMA_VERSION = 6;
 var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise"];
 var _sgsSsMemo_ = {};
@@ -1688,26 +1688,29 @@ function istTimestamp_() { return Utilities.formatDate(new Date(), "Asia/Kolkata
 
 function parseSheetIso_(v) {
   if (!v) return "";
-  if (v instanceof Date) {
+  if (Object.prototype.toString.call(v) === "[object Date]") {
     return isNaN(v.getTime()) ? "" : Utilities.formatDate(v, sheetTz_(), "yyyy-MM-dd");
   }
-  var s = v.toString().trim();
+  var s = String(v).trim().replace(/^'+/, "");
+  if (typeof marathiDigitsToAscii_ === "function") s = marathiDigitsToAscii_(s);
   if (!s) return "";
-  var isoM = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/.exec(s);
+  var makeValidIso_ = function(y, m, d) {
+    if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return "";
+    var dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== (m - 1) || dt.getDate() !== d) return "";
+    return y + "-" + ("0" + m).slice(-2) + "-" + ("0" + d).slice(-2);
+  };
+  var isoM = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:$|[\sT])/.exec(s);
   if (isoM) {
-    var iy = parseInt(isoM[1], 10), im = parseInt(isoM[2], 10), id = parseInt(isoM[3], 10);
-    if (im >= 1 && im <= 12 && id >= 1 && id <= 31) {
-      return iy + "-" + ("0" + im).slice(-2) + "-" + ("0" + id).slice(-2);
-    }
+    return makeValidIso_(parseInt(isoM[1], 10), parseInt(isoM[2], 10), parseInt(isoM[3], 10));
   }
-  var dmyM = /^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/.exec(s);
+  var dmyM = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/.exec(s);
   if (dmyM) {
     var p1 = parseInt(dmyM[1], 10), p2 = parseInt(dmyM[2], 10), yr = parseInt(dmyM[3], 10);
+    if (yr < 100) yr += (yr >= 50 ? 1900 : 2000);
     var day = p1, mon = p2;
     if (p2 > 12 && p1 <= 12) { day = p2; mon = p1; }
-    if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
-      return yr + "-" + ("0" + mon).slice(-2) + "-" + ("0" + day).slice(-2);
-    }
+    return makeValidIso_(yr, mon, day);
   }
   var fallback = new Date(s);
   return isNaN(fallback.getTime()) ? "" : Utilities.formatDate(fallback, sheetTz_(), "yyyy-MM-dd");
@@ -4801,12 +4804,13 @@ function doSaveTotalFee(d) {
 // ----- सांख्यिकी अहवाल — एकाच call मध्ये सर्व माहिती एकत्र (Performance — V19.21) -----
 function statsAge(dobStr, asOfStr) {
   if (!dobStr) return null;
-  var d = new Date(dobStr);
-  if (isNaN(d.getTime())) return null;
-  var asOf = new Date(asOfStr);
-  var age = asOf.getFullYear() - d.getFullYear();
-  var mo = asOf.getMonth() - d.getMonth();
-  if (mo < 0 || (mo === 0 && asOf.getDate() < d.getDate())) age--;
+  var dIso = parseSheetIso_(dobStr);
+  var aIso = parseSheetIso_(asOfStr);
+  if (!dIso || !aIso) return null;
+  var dp = dIso.split("-"), ap = aIso.split("-");
+  var age = parseInt(ap[0], 10) - parseInt(dp[0], 10);
+  var mo = parseInt(ap[1], 10) - parseInt(dp[1], 10);
+  if (mo < 0 || (mo === 0 && parseInt(ap[2], 10) < parseInt(dp[2], 10))) age--;
   return age;
 }
 
@@ -6780,10 +6784,17 @@ function doSearchAction(p, cb) {
 }
 function fmt(v){
   if(!v) return "";
-  if(v instanceof Date){
-    return Utilities.formatDate(v, sheetTz_(), "yyyy-MM-dd");
+  if (Object.prototype.toString.call(v) === "[object Date]") {
+    return isNaN(v.getTime()) ? "" : Utilities.formatDate(v, sheetTz_(), "yyyy-MM-dd");
   }
-  return v.toString();
+  var raw = v.toString();
+  var norm = raw.trim().replace(/^'+/, "");
+  if (typeof marathiDigitsToAscii_ === "function") norm = marathiDigitsToAscii_(norm);
+  if (/^\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}(?:$|[\sT])/.test(norm) || /^\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}$/.test(norm) || /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{4}\b/.test(norm)) {
+    var iso = parseSheetIso_(norm);
+    if (iso) return iso;
+  }
+  return raw;
 }
 
 function cleanRegFileName(regNo) {

@@ -1,5 +1,5 @@
-// SGS School Management System — Offline PWA App Shell + Photo Cache + CDN/Font Cache + Background Sync (V30.11)
-const CACHE_NAME = 'sgs-school-shell-v30.11';
+// SGS School Management System — Offline PWA App Shell + Photo Cache + CDN/Font Cache + Background Sync (V30.12)
+const CACHE_NAME = 'sgs-school-shell-v30.12';
 const PHOTO_CACHE_NAME = 'sgs-photo-thumbs-v1';
 const CDN_CACHE_NAME = 'sgs-cdn-libs-v1';
 const BG_SYNC_TAG = 'sgs-offline-sync';
@@ -12,12 +12,12 @@ const BG_SYNC_META_KEY = 'bg_sync_meta_v1';
 const CORE_SHELL_URLS = [
   './',
   './index.html',
-  './script.js?v=30.11',
-  './style.css?v=30.11',
-  './v30_features.js?v=30.11',
-  './v30_features.css?v=30.11',
-  './sheet_maint_v3007.js?v=30.11',
-  './left_students_v3011.js?v=30.11',
+  './script.js?v=30.12',
+  './style.css?v=30.12',
+  './v30_features.js?v=30.12',
+  './v30_features.css?v=30.12',
+  './sheet_maint_v3007.js?v=30.12',
+  './left_students_v3011.js?v=30.12',
   './manifest.json'
 ];
 const OPTIONAL_SHELL_URLS = [
@@ -279,7 +279,7 @@ self.addEventListener('activate', function (event) {
     }).then(function () {
       return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
         list.forEach(function (cl) {
-          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.11' }); } catch (eM) {}
+          try { cl.postMessage({ type: 'SGS_SW_ACTIVATED', version: 'V30.12' }); } catch (eM) {}
         });
       });
     })

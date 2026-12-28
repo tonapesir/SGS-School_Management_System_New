@@ -1126,7 +1126,8 @@ function doGetCore_(e) {
       p.action === "autofillDobWords" || p.action === "rollbackRepairSnapshot" ||
       p.action === "archiveOldRequests" || p.action === "cleanUnusedSheetFormatting" ||
       p.action === "registerDeviceToken" || p.action === "unregisterDeviceToken" ||
-      p.action === "sendTestPush") {
+      p.action === "sendTestPush" || p.action === "bulkChangeDivision" ||
+      p.action === "sendPendingAttendancePush") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -1353,6 +1354,10 @@ function handleAction(d, cb) {
       result = doSaveStudentContact(d);
     } else if (action === "updateClassDivision") {
       result = doUpdateClassDivision(d);
+    } else if (action === "bulkChangeDivision") {
+      result = doBulkChangeDivision(d);
+    } else if (action === "sendPendingAttendancePush") {
+      result = doSendPendingAttendancePush(d);
     } else if (action === "requestRegNoChange") {
       result = doRequestRegNoChange(d);
     } else if (action === "reviewRegNoChange") {
@@ -1478,6 +1483,7 @@ function handleAction(d, cb) {
     if (result && result.auditChanges) { auditApply_(d, action, result.auditChanges); }   // V19.61: Audit अपयशाने Save अडत नाही (auditApply_ अपवाद फेकत नाही)
     // Students sheet बदलणाऱ्या संरचनात्मक कृतींनंतर Roster Cache रद्द करा (फोटो/संपर्क यासाठी फक्त class patch होतो — Cache Storm नाही)
     if (action === "save" || action === "update" || action === "upsert" || action === "updateClassDivision" ||
+        action === "bulkChangeDivision" ||
         action === "promoteStudents" || action === "undoPromotion" ||
         action === "archivePassedOut" || action === "restorePassedOut" ||
         (action === "renumberRolls" && String(d.dryRun || "0") !== "1" && String(d.dryRun || "") !== "true") ||
@@ -1509,7 +1515,8 @@ function handleAction(d, cb) {
         action === "setStudentStatus" || action === "saveHoliday" || action === "deleteHoliday" ||
         action === "voidCertificate" || action === "reviewRegNoChange" ||
         action === "rollbackRegNoChange" || action === "mergeDuplicateStudents" ||
-        action === "fixLcStatusMismatch" || action === "rollbackRepairSnapshot") {
+        action === "fixLcStatusMismatch" || action === "rollbackRepairSnapshot" ||
+        action === "bulkChangeDivision") {
       invalidateDashCache_();
     }
     logAudit(d.auditUser || d.requesterUser, d.auditRole || d.requesterRole, action, result.serial || d.regNo || d.stxt1 || result.ref || "");
@@ -1546,7 +1553,7 @@ var LOG_SKIP_ACTIONS = { ping:1, getAll:1, getStats:1, getDashboardStats:1, getA
 var LOG_BUF_KEY = "LOG_BUF_V1";
 var LOG_BUF_MAX_ROWS = 10;
 var LOG_BUF_MAX_MS = 10 * 60 * 1000;
-var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, reviseLcSameSerial:1, requestLeftStudent:1, reviewLeftStudent:1, reactivateLeftStudent:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1 };
+var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, reviseLcSameSerial:1, requestLeftStudent:1, reviewLeftStudent:1, reactivateLeftStudent:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1, bulkChangeDivision:1, sendPendingAttendancePush:1 };
 function isLogInstantMode_() {
   try { return PropertiesService.getScriptProperties().getProperty("LOG_INSTANT_MODE") === "1"; } catch (e) { return false; }
 }
@@ -17919,6 +17926,13 @@ function doGetPushStatus(p, cb) {
 }
 
 function doSendTestPush(d) {
+  if (!d) {
+    return {
+      status: "error",
+      code: "invalid_call",
+      message: "doSendTestPush(d) हे अ‍ॅप/वेबवरून कॉल करण्यासाठी आहे. Apps Script Editor मधून तपासणीसाठी 'testFcmPushFromEditor' फंक्शन चालवा."
+    };
+  }
   var role = normRole_(d.requesterRole);
   if (!isMasterOrSuper_(role)) {
     return { status: "error", code: "forbidden", message: "चाचणी Notification पाठवण्याचा अधिकार फक्त Super / Master यांना आहे." };
@@ -17951,7 +17965,7 @@ function doSendTestPush(d) {
   var res = fcmSendToTokens_(tokens, {
     title: "🔔 SGS चाचणी Notification (V30.16)",
     body: "अभिनंदन! अ‍ॅप बंद असतानाही सूचना मिळण्याची FCM सेवा यशस्वीरित्या सुरू आहे.",
-    channelId: "sgs_notices",
+    channelId: "sgs_lc_approval",
     targetPage: "dashboard",
     urgent: true,
     tag: "sgs_test_" + Date.now()
@@ -17960,4 +17974,292 @@ function doSendTestPush(d) {
     return { status: "ok", extra: res, message: "✅ चाचणी Notification यशस्वीरित्या पाठवले! (यशस्वी: " + res.sent + ", अयशस्वी: " + (res.failed || 0) + ")" };
   }
   return { status: "error", extra: res, message: "Notification पाठवता आले नाही (" + (res.error || res.skipped || "अयशस्वी: " + res.failed) + ")." };
+}
+
+/**
+ * Apps Script Editor मधून थेट Run करण्यासाठी सुरक्षित चाचणी फंक्शन.
+ */
+function testFcmPushFromEditor() {
+  var sa = fcmLoadServiceAccount_();
+  Logger.log("Service Account Project ID: " + (sa ? sa.projectId : "NOT SET"));
+  Logger.log("Default Project ID: " + FCM_DEFAULT_PROJECT_ID + " | Sender ID: " + FCM_DEFAULT_SENDER_ID);
+  var sh = getDeviceTokensSheet_(false);
+  if (sh && sh.getLastRow() >= 2) {
+    var rows = sh.getRange(2, 1, sh.getLastRow() - 1, DEVICE_TOKENS_HEADERS.length).getValues();
+    var activeList = [];
+    rows.forEach(function(r, idx) {
+      if (String(r[8] || "1") !== "0" && r[0]) {
+        activeList.push("#" + (idx + 2) + " | " + (r[5] || "?") + " | " + (r[1] || "?") + " | " + (r[6] || ""));
+      }
+    });
+    Logger.log("Active DeviceTokens (" + activeList.length + "):\n" + activeList.join("\n"));
+  } else {
+    Logger.log("DeviceTokens sheet empty or missing.");
+  }
+  var out = doSendTestPush({ requesterRole: "super", requesterUser: "editor_test", scope: "all" });
+  Logger.log(JSON.stringify(out, null, 2));
+  return out;
+}
+
+// =====================================================================
+// ===== V30.17: बल्क तुकडी बदल व शिफ्टनिहाय हजेरी रिमाइंडर Push (फक्त Super / Master) =====
+// =====================================================================
+function mrClassLabelShort_(iyatta) {
+  var map = { "5th": "इ. ५ वी", "6th": "इ. ६ वी", "7th": "इ. ७ वी", "8th": "इ. ८ वी", "9th": "इ. ९ वी", "10th": "इ. १० वी" };
+  var k = String(iyatta || "").trim();
+  return map[k] || k;
+}
+
+function doBulkChangeDivision(d) {
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    var role = normRole_(d.requesterRole);
+    if (!isMasterOrSuper_(role)) {
+      return {
+        status: "error",
+        code: "forbidden",
+        message: "अनेक विद्यार्थ्यांची तुकडी एकाच वेळी बदलण्याचा अधिकार फक्त Super Master व Master यांनाच आहे."
+      };
+    }
+    var targetTukdi = String(d.targetTukdi || d.tukdi || "").trim();
+    if (!targetTukdi) {
+      return { status: "error", message: "कृपया नवीन तुकडी निवडा." };
+    }
+    var expectedIyatta = String(d.expectedIyatta || d.iyatta || "").trim();
+    var regList = [];
+    if (d.regNos) {
+      try {
+        var parsed = JSON.parse(String(d.regNos));
+        if (Array.isArray(parsed)) regList = parsed;
+      } catch (eArr) {
+        regList = String(d.regNos).split(",");
+      }
+    }
+    var seenReg = {};
+    var cleanRegs = [];
+    for (var ri = 0; ri < regList.length; ri++) {
+      var rg = String(regList[ri] || "").trim();
+      if (!rg) continue;
+      var rk = rg.toLowerCase();
+      if (seenReg[rk]) continue;
+      seenReg[rk] = true;
+      cleanRegs.push(rg);
+    }
+    if (!cleanRegs.length) {
+      return { status: "error", message: "कृपया किमान एक विद्यार्थी निवडा." };
+    }
+    if (cleanRegs.length > 500) {
+      return { status: "error", message: "एका वेळेस जास्तीत जास्त ५०० विद्यार्थ्यांची तुकडी बदलता येईल." };
+    }
+
+    lockWaitTimed_(lock, 25000); locked = true;
+    var sh = sgsActiveSs_().getSheetByName("Students");
+    if (!sh || sh.getLastRow() < 2) {
+      return { status: "error", message: "Students शीट सापडली नाही किंवा रिकामी आहे." };
+    }
+    var lastRow = sh.getLastRow();
+    var vals = sh.getRange(2, 1, lastRow - 1, 11).getValues();
+    var regMap = {};
+    for (var i = 0; i < vals.length; i++) {
+      var rv = String(vals[i][2] || "").trim();
+      if (rv) regMap[rv.toLowerCase()] = { rowIndex: i + 2, data: vals[i] };
+    }
+
+    var updatedRegs = [];
+    var auditChanges = [];
+    var skippedList = [];
+    var toWrite = [];
+
+    for (var j = 0; j < cleanRegs.length; j++) {
+      var reqReg = cleanRegs[j];
+      var hit = regMap[reqReg.toLowerCase()];
+      if (!hit) {
+        skippedList.push({ regNo: reqReg, reason: "सापडला नाही" });
+        continue;
+      }
+      var curIy = String(hit.data[6] || "").trim();
+      var curTk = String(hit.data[7] || "").trim();
+      var fName = String(hit.data[10] || "").trim();
+      if (expectedIyatta && curIy !== expectedIyatta) {
+        skippedList.push({ regNo: reqReg, name: fName, reason: "इयत्ता वेगळी (" + curIy + ")" });
+        continue;
+      }
+      if (curTk === targetTukdi) {
+        skippedList.push({ regNo: reqReg, name: fName, reason: "आधीच '" + targetTukdi + "' तुकडीत" });
+        continue;
+      }
+      toWrite.push({ rowIndex: hit.rowIndex, regNo: reqReg, oldIy: curIy, oldTk: curTk, name: fName });
+    }
+
+    if (!toWrite.length) {
+      return {
+        status: "ok",
+        mode: "bulk_unchanged",
+        count: 0,
+        extra: { updatedCount: 0, skippedCount: skippedList.length, skippedList: skippedList, updatedRegNos: [], targetTukdi: targetTukdi },
+        message: "कोणत्याही विद्यार्थ्यात बदल करण्याची गरज नव्हती (वगळले: " + skippedList.length + ")."
+      };
+    }
+
+    // एकाच बॅचमध्ये फक्त Col H (tukdi) सुरक्षितपणे अपडेट करा (इतर डेटा जसाच्या तसा राहतो)
+    toWrite.sort(function(a, b) { return a.rowIndex - b.rowIndex; });
+    var colH = vals.map(function(row) { return [row[7]]; });
+    toWrite.forEach(function(item) {
+      colH[item.rowIndex - 2][0] = targetTukdi;
+      updatedRegs.push(item.regNo);
+      auditChanges.push({ reg: item.regNo, field: "Division", old: item.oldTk, nw: targetTukdi });
+    });
+    sh.getRange(2, 8, lastRow - 1, 1).setValues(colH);
+
+    recordStudentDelta_(updatedRegs);
+    var editVer = 0;
+    try { editVer = editVer_(); } catch (eEv) {}
+
+    return {
+      rowIndex: 0,
+      mode: "bulk_updated",
+      count: toWrite.length,
+      ref: "BulkDiv:" + targetTukdi + ":" + toWrite.length,
+      auditChanges: auditChanges,
+      extra: {
+        updatedCount: toWrite.length,
+        skippedCount: skippedList.length,
+        skippedList: skippedList.slice(0, 50),
+        updatedRegNos: updatedRegs,
+        targetTukdi: targetTukdi,
+        expectedIyatta: expectedIyatta,
+        editVer: editVer
+      },
+      message: "✅ " + toWrite.length + " विद्यार्थ्यांची तुकडी '" + targetTukdi + "' मध्ये यशस्वीरित्या बदलली!" +
+        (skippedList.length ? " (वगळले: " + skippedList.length + ")" : "")
+    };
+  } catch (err) {
+    return { status: "error", message: err.toString() };
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (eL) {}
+  }
+}
+
+function doSendPendingAttendancePush(d) {
+  try {
+    if (!d) {
+      return { status: "error", code: "invalid_call", message: "वैध माहिती आवश्यक आहे." };
+    }
+    var role = normRole_(d.requesterRole);
+    if (!isMasterOrSuper_(role)) {
+      return {
+        status: "error",
+        code: "forbidden",
+        message: "हजेरी रिमाइंडर Notification पाठवण्याचा अधिकार फक्त Super Master व Master यांनाच आहे."
+      };
+    }
+    var sa = fcmLoadServiceAccount_();
+    if (!sa) {
+      return {
+        status: "error",
+        code: "not_configured",
+        message: "Apps Script मध्ये FCM_SERVICE_ACCOUNT_JSON सेट केलेले नाही. कृपया Script Properties मध्ये Firebase Service Account JSON जोडा."
+      };
+    }
+    var date = ISO_DATE_RE.test(String(d.date || "").trim()) ? String(d.date).trim() : todayStr();
+    var shiftLabel = String(d.shiftLabel || "").trim();
+    var rawClasses = [];
+    if (d.classes) {
+      try {
+        var parsed = JSON.parse(String(d.classes));
+        if (Array.isArray(parsed)) rawClasses = parsed;
+      } catch (eCls) {
+        String(d.classes).split(",").forEach(function(part) {
+          var s = String(part || "").trim();
+          if (!s) return;
+          var sp = s.split("|");
+          rawClasses.push({ iyatta: (sp[0] || "").trim(), tukdi: (sp[1] || "").trim() });
+        });
+      }
+    }
+    var seenCls = {};
+    var classes = [];
+    rawClasses.forEach(function(c) {
+      var iy = String((c && c.iyatta) || "").trim();
+      var tk = String((c && c.tukdi) || "").trim();
+      if (!iy) return;
+      var k = iy + "|" + tk;
+      if (seenCls[k]) return;
+      seenCls[k] = true;
+      classes.push({ iyatta: iy, tukdi: tk });
+    });
+    if (!classes.length) {
+      return { status: "error", message: "कृपया नोटिफिकेशन पाठवण्यासाठी किमान एक वर्ग निवडा." };
+    }
+    if (classes.length > 60) {
+      return { status: "error", message: "एका वेळेस जास्तीत जास्त ६० वर्ग निवडता येतील." };
+    }
+
+    var titleTpl = String(d.title || "").trim() ||
+      (shiftLabel ? ("⏰ हजेरी बाकी (" + shiftLabel + ")") : "⏰ आजची हजेरी भरायची बाकी आहे!");
+    var msgTpl = String(d.message || "").trim() ||
+      "{CLASS} ची {DATE} रोजीची हजेरी अद्याप भरायची बाकी आहे. कृपया लवकरात लवकर अ‍ॅपवर हजेरी नोंदवा. — श्री.गो.से.हायस्कूल, पाचोरा";
+
+    var sentTotal = 0;
+    var failedTotal = 0;
+    var noTokenCount = 0;
+    var classResults = [];
+    var nowMs = Date.now();
+
+    classes.forEach(function(c, idx) {
+      var clsLabel = (mrClassLabelShort_(c.iyatta) + " " + c.tukdi).trim();
+      var body = msgTpl.replace(/\{CLASS\}/g, clsLabel).replace(/\{DATE\}/g, date).replace(/\{SHIFT\}/g, shiftLabel);
+      var tag = "att_rem_" + date + "_" + c.iyatta + "_" + (c.tukdi || "all") + "_" + nowMs + "_" + idx;
+      var res = fcmNotifyRoles_(
+        ["teacher"],
+        c.iyatta,
+        c.tukdi,
+        titleTpl,
+        body,
+        "sgs_daily_reminder_v2",
+        "att",
+        true,
+        tag,
+        ""
+      );
+      var s = parseInt(res.sent, 10) || 0;
+      var f = parseInt(res.failed, 10) || 0;
+      sentTotal += s;
+      failedTotal += f;
+      if (s === 0 && (res.skipped === "no_matching_tokens" || res.skipped === "no_tokens_sheet")) {
+        noTokenCount++;
+      }
+      classResults.push({
+        iyatta: c.iyatta,
+        tukdi: c.tukdi,
+        label: clsLabel,
+        sent: s,
+        failed: f,
+        skipped: res.skipped || "",
+        error: res.error || ""
+      });
+    });
+
+    var msgSummary = "🔔 " + classes.length + " वर्गांसाठी रिमाइंडर पाठवले — यशस्वी डिव्हाइस: " + sentTotal +
+      (noTokenCount > 0 ? ", टोकन नोंदणी नाही: " + noTokenCount + " वर्ग" : "") +
+      (failedTotal > 0 ? ", अयशस्वी: " + failedTotal : "");
+
+    return {
+      status: "ok",
+      count: sentTotal,
+      ref: "AttPush:" + date + ":" + classes.length,
+      extra: {
+        date: date,
+        shiftLabel: shiftLabel,
+        selectedClasses: classes.length,
+        sentTotal: sentTotal,
+        failedTotal: failedTotal,
+        noTokenCount: noTokenCount,
+        classResults: classResults
+      },
+      message: msgSummary
+    };
+  } catch (err) {
+    return { status: "error", message: err.toString() };
+  }
 }

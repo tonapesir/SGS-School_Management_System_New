@@ -1098,6 +1098,9 @@ function doGetCore_(e) {
   if (p.action === "getPushStatus") {
     return doGetPushStatus(p, cb);
   }
+  if (p.action === "getCertPushConfig") {
+    return doGetCertPushConfig(p, cb);
+  }
   if (p.action === "promoteStudents" || p.action === "undoPromotion" ||
       p.action === "runBackup" || p.action === "setBackupSchedule" ||
       p.action === "archivePassedOut" || p.action === "restorePassedOut" ||
@@ -1127,7 +1130,7 @@ function doGetCore_(e) {
       p.action === "archiveOldRequests" || p.action === "cleanUnusedSheetFormatting" ||
       p.action === "registerDeviceToken" || p.action === "unregisterDeviceToken" ||
       p.action === "sendTestPush" || p.action === "bulkChangeDivision" ||
-      p.action === "sendPendingAttendancePush") {
+      p.action === "sendPendingAttendancePush" || p.action === "saveCertPushConfig") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -1326,6 +1329,10 @@ function handleAction(d, cb) {
       result = writeRow(sh, rowToWrite, row);
       result.serial = bfSerial;
       result.verifySig = qrVerifySig_("BF", String(bfSerial));
+      try {
+        var bfPush = notifyCertIssued_("BF", d, bfSerial);
+        if (bfPush) result.extra = { certPush: bfPush };
+      } catch (eBfPush) {}
     } else if (action === "save_at" || action === "upsert_at") {
       var sh = getOrCreateSheet("Attendance", AT_HEADERS);
       // ✅ सदैव नवीन row — प्रत्येक Attendance certificate ला स्वतंत्र serial नंबर
@@ -1338,6 +1345,10 @@ function handleAction(d, cb) {
       result = writeRow(sh, rowToWrite, row);
       result.serial = atSerial;
       result.verifySig = qrVerifySig_("AT", String(atSerial));
+      try {
+        var atPush = notifyCertIssued_("AT", d, atSerial);
+        if (atPush) result.extra = { certPush: atPush };
+      } catch (eAtPush) {}
     } else if (action === "saveAttendance") {
       result = doSaveAttendance(d);
     } else if (action === "saveNotice") {
@@ -1358,6 +1369,8 @@ function handleAction(d, cb) {
       result = doBulkChangeDivision(d);
     } else if (action === "sendPendingAttendancePush") {
       result = doSendPendingAttendancePush(d);
+    } else if (action === "saveCertPushConfig") {
+      result = doSaveCertPushConfig(d);
     } else if (action === "requestRegNoChange") {
       result = doRequestRegNoChange(d);
     } else if (action === "reviewRegNoChange") {
@@ -1553,7 +1566,7 @@ var LOG_SKIP_ACTIONS = { ping:1, getAll:1, getStats:1, getDashboardStats:1, getA
 var LOG_BUF_KEY = "LOG_BUF_V1";
 var LOG_BUF_MAX_ROWS = 10;
 var LOG_BUF_MAX_MS = 10 * 60 * 1000;
-var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, reviseLcSameSerial:1, requestLeftStudent:1, reviewLeftStudent:1, reactivateLeftStudent:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1, bulkChangeDivision:1, sendPendingAttendancePush:1 };
+var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, reviseLcSameSerial:1, requestLeftStudent:1, reviewLeftStudent:1, reactivateLeftStudent:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1, bulkChangeDivision:1, sendPendingAttendancePush:1, saveCertPushConfig:1 };
 function isLogInstantMode_() {
   try { return PropertiesService.getScriptProperties().getProperty("LOG_INSTANT_MODE") === "1"; } catch (e) { return false; }
 }
@@ -18262,4 +18275,135 @@ function doSendPendingAttendancePush(d) {
   } catch (err) {
     return { status: "error", message: err.toString() };
   }
+}
+
+// =====================================================================
+// ===== बोनाफाईड व उपस्थिती प्रमाणपत्र Push नोटिफिकेशन (चालू/बंद फक्त Super User) =====
+// =====================================================================
+function parseBoolFlag_(val, defaultVal) {
+  if (val === undefined || val === null || val === "") return defaultVal;
+  var s = String(val).trim().toLowerCase();
+  if (s === "1" || s === "true" || s === "yes" || s === "on") return true;
+  if (s === "0" || s === "false" || s === "no" || s === "off") return false;
+  return defaultVal;
+}
+
+function getCertPushConfigObj_() {
+  var props = PropertiesService.getScriptProperties();
+  var bfEnabled = props.getProperty("CERT_ISSUE_PUSH_BONAFIDE") !== "0";
+  var atEnabled = props.getProperty("CERT_ISSUE_PUSH_ATTENDANCE") !== "0";
+  return {
+    bonafideEnabled: bfEnabled,
+    attendanceEnabled: atEnabled,
+    enabled: bfEnabled || atEnabled,
+    updatedBy: String(props.getProperty("CERT_ISSUE_PUSH_UPDATED_BY") || "").trim(),
+    updatedAt: String(props.getProperty("CERT_ISSUE_PUSH_UPDATED_AT") || "").trim()
+  };
+}
+
+function doGetCertPushConfig(p, cb) {
+  try {
+    var role = normRole_(p && p.requesterRole);
+    if (!isMasterOrSuper_(role)) {
+      return wrap(cb, {
+        status: "error",
+        code: "forbidden",
+        message: "प्रमाणपत्र नोटिफिकेशन सेटिंग पाहण्याचा अधिकार फक्त Super / Master यांना आहे."
+      });
+    }
+    var cfg = getCertPushConfigObj_();
+    cfg.status = "ok";
+    cfg.canEdit = (role === "super");
+    return wrap(cb, cfg);
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
+}
+
+function doSaveCertPushConfig(d) {
+  try {
+    if (!d) return { status: "error", message: "वैध माहिती आवश्यक आहे." };
+    var role = normRole_(d.requesterRole);
+    if (role !== "super") {
+      return {
+        status: "error",
+        code: "forbidden",
+        message: "बोनाफाईड व उपस्थिती प्रमाणपत्र नोटिफिकेशन चालू किंवा बंद करण्याचा अधिकार फक्त Super User यांनाच आहे."
+      };
+    }
+    var cur = getCertPushConfigObj_();
+    var bfNext = cur.bonafideEnabled;
+    var atNext = cur.attendanceEnabled;
+    if (d.enabled !== undefined && d.bonafideEnabled === undefined && d.attendanceEnabled === undefined) {
+      var allFlag = parseBoolFlag_(d.enabled, true);
+      bfNext = allFlag;
+      atNext = allFlag;
+    } else {
+      if (d.bonafideEnabled !== undefined) bfNext = parseBoolFlag_(d.bonafideEnabled, cur.bonafideEnabled);
+      if (d.attendanceEnabled !== undefined) atNext = parseBoolFlag_(d.attendanceEnabled, cur.attendanceEnabled);
+    }
+    var props = PropertiesService.getScriptProperties();
+    var who = String(d.requesterUser || "super").trim();
+    var when = istTimestamp_();
+    props.setProperties({
+      "CERT_ISSUE_PUSH_BONAFIDE": bfNext ? "1" : "0",
+      "CERT_ISSUE_PUSH_ATTENDANCE": atNext ? "1" : "0",
+      "CERT_ISSUE_PUSH_UPDATED_BY": who,
+      "CERT_ISSUE_PUSH_UPDATED_AT": when
+    });
+    return {
+      status: "ok",
+      mode: "updated",
+      ref: "CertPushCfg:BF=" + (bfNext ? "1" : "0") + ",AT=" + (atNext ? "1" : "0"),
+      extra: {
+        bonafideEnabled: bfNext,
+        attendanceEnabled: atNext,
+        enabled: bfNext || atNext,
+        updatedBy: who,
+        updatedAt: when
+      },
+      message: "✅ प्रमाणपत्र नोटिफिकेशन सेटिंग जतन झाली! (बोनाफाईड: " +
+        (bfNext ? "चालू" : "बंद") + " • उपस्थिती प्रमाणपत्र: " + (atNext ? "चालू" : "बंद") + ")"
+    };
+  } catch (err) {
+    return { status: "error", message: err.toString() };
+  }
+}
+
+function mrClassWithoutPrefix_(iyatta) {
+  var map = { "5th": "५ वी", "6th": "६ वी", "7th": "७ वी", "8th": "८ वी", "9th": "९ वी", "10th": "१० वी" };
+  var k = String(iyatta || "").trim();
+  return map[k] || k;
+}
+
+function notifyCertIssued_(certType, d, serial) {
+  var cfg = getCertPushConfigObj_();
+  var isBf = certType === "BF";
+  if (isBf && !cfg.bonafideEnabled) return { sent: 0, skipped: "disabled_by_super" };
+  if (!isBf && !cfg.attendanceEnabled) return { sent: 0, skipped: "disabled_by_super" };
+
+  var iyatta = String((d && d.iyatta) || "").trim();
+  var tukdi = String((d && d.tukdi) || "").trim();
+  var clsMr = mrClassWithoutPrefix_(iyatta) || "—";
+  var tkMr = tukdi || "—";
+  var studentName = String((d && (d.firstName || d.fullName)) || "").trim() || "विद्यार्थी";
+
+  var title = isBf ? "📄 बोनाफाईड प्रमाणपत्र दिले" : "✅ उपस्थिती प्रमाणपत्र दिले";
+  var body = isBf
+    ? ("इयत्ता " + clsMr + " तुकडी " + tkMr + " मधील विद्यार्थी " + studentName + " याचे बोनाफाईड आज देण्यात आले आहे.")
+    : ("इयत्ता " + clsMr + " तुकडी " + tkMr + " मधील विद्यार्थी " + studentName + " याचे उपस्थिती प्रमाणपत्र आज देण्यात आले आहे.");
+  var tag = "cert_" + certType.toLowerCase() + "_" + String(serial || Date.now());
+
+  return fcmNotifyRoles_(
+    ["teacher", "master"],
+    iyatta,
+    tukdi,
+    title,
+    body,
+    "sgs_lc_approval",
+    "history",
+    true,
+    tag,
+    ""
+  );
 }

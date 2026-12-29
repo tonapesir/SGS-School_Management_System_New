@@ -174,9 +174,9 @@ function doPostCore_(e) {
   return handleAction(p, ""); // "" = JSON response — serial परत frontend ला येतो
 }
 
-var SERVER_VERSION = "V30.16";   // V30.16: Zero-cost WhatsApp-style FCM HTTP v1 Push Notifications (Android + Web PWA)
+var SERVER_VERSION = "V31";   // V31: In-App Update Alert, Registered Device Control, School-Wide Daily Gender Attendance (Girls/Boys/Total)
 var SCHEMA_VERSION = 6;
-var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise", "fcmPush"];
+var SERVER_CAPABILITIES = ["bulkImportStudents", "deltaSync", "lcApproval", "qrHmac", "rateLimit", "prePromoCheck", "schoolFeeReport", "classFees", "feeConcession", "feeReceiptNo", "lcFeeCheck", "studentLeftStatus", "holidaysSync", "shortage75", "certVoid", "backdateAttLock", "absenceFollowup", "monthlyArchiveViewer", "sheetOptimizer", "healthScorecard", "autoWarmTrigger", "logBufferInstantFlush", "instantSync", "shardedEditVers", "teacherBootBundle", "lockSafeWrites", "postLogin", "versionRegistry", "schemaGuard", "lockJitterRetry", "phoneticSearch", "autoTrimRows", "weeklyHealthTrigger", "duplicateRepair", "propQuotaClean", "bilingualNameSearch", "schemaAutoFix", "autofillEng", "pagedSync", "clientErrorAnalyzer", "healthAlerts", "autoUpdate", "recycleBin", "autoRollGen", "dashBootBundle", "silentRefresh", "orphanPhotoClean", "oldLogTrim90", "contactDupAudit", "formulaAudit", "trend7d", "changeLogFilter", "dupCheck", "liveAttTicker", "staffQuickDash", "regNoChangeApproval", "sheetMaintSuite", "leftStudentsRegister", "lcSameSerialRevise", "fcmPush", "inAppUpdate", "deviceControl", "schoolDailyAttendance"];
 var _sgsSsMemo_ = {};
 var _sgsActiveSsMemo_ = null;
 function sgsOpenById_(id) {
@@ -1101,6 +1101,15 @@ function doGetCore_(e) {
   if (p.action === "getCertPushConfig") {
     return doGetCertPushConfig(p, cb);
   }
+  if (p.action === "getAppUpdateConfig") {
+    return doGetAppUpdateConfig(p, cb);
+  }
+  if (p.action === "getRegisteredDevices") {
+    return doGetRegisteredDevices(p, cb);
+  }
+  if (p.action === "getSchoolDailyAttendance") {
+    return doGetSchoolDailyAttendance(p, cb);
+  }
   if (p.action === "promoteStudents" || p.action === "undoPromotion" ||
       p.action === "runBackup" || p.action === "setBackupSchedule" ||
       p.action === "archivePassedOut" || p.action === "restorePassedOut" ||
@@ -1130,7 +1139,8 @@ function doGetCore_(e) {
       p.action === "archiveOldRequests" || p.action === "cleanUnusedSheetFormatting" ||
       p.action === "registerDeviceToken" || p.action === "unregisterDeviceToken" ||
       p.action === "sendTestPush" || p.action === "bulkChangeDivision" ||
-      p.action === "sendPendingAttendancePush" || p.action === "saveCertPushConfig") {
+      p.action === "sendPendingAttendancePush" || p.action === "saveCertPushConfig" ||
+      p.action === "saveAppUpdateConfig" || p.action === "revokeRegisteredDevice") {
     return handleAction(p, cb);
   }
   var a = p.action || "";
@@ -1371,6 +1381,10 @@ function handleAction(d, cb) {
       result = doSendPendingAttendancePush(d);
     } else if (action === "saveCertPushConfig") {
       result = doSaveCertPushConfig(d);
+    } else if (action === "saveAppUpdateConfig") {
+      result = doSaveAppUpdateConfig(d);
+    } else if (action === "revokeRegisteredDevice") {
+      result = doRevokeRegisteredDevice(d);
     } else if (action === "requestRegNoChange") {
       result = doRequestRegNoChange(d);
     } else if (action === "reviewRegNoChange") {
@@ -1566,7 +1580,7 @@ var LOG_SKIP_ACTIONS = { ping:1, getAll:1, getStats:1, getDashboardStats:1, getA
 var LOG_BUF_KEY = "LOG_BUF_V1";
 var LOG_BUF_MAX_ROWS = 10;
 var LOG_BUF_MAX_MS = 10 * 60 * 1000;
-var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, reviseLcSameSerial:1, requestLeftStudent:1, reviewLeftStudent:1, reactivateLeftStudent:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1, bulkChangeDivision:1, sendPendingAttendancePush:1, saveCertPushConfig:1 };
+var LOG_IMMEDIATE_ACTIONS = { save_lc:1, update_lc:1, upsert_lc:1, issueLcFromRequest:1, reviseLcSameSerial:1, requestLeftStudent:1, reviewLeftStudent:1, reactivateLeftStudent:1, save_bf:1, upsert_bf:1, save_at:1, upsert_at:1, voidCertificate:1, promoteStudents:1, undoPromotion:1, startNewYear:1, archiveYear:1, runMonthlyArchiveNow:1, setStudentStatus:1, adjustFeeEntry:1, saveMonthlyArchiveConfig:1, bulkImportStudents:1, bulkChangeDivision:1, sendPendingAttendancePush:1, saveCertPushConfig:1, saveAppUpdateConfig:1, revokeRegisteredDevice:1 };
 function isLogInstantMode_() {
   try { return PropertiesService.getScriptProperties().getProperty("LOG_INSTANT_MODE") === "1"; } catch (e) { return false; }
 }
@@ -8097,11 +8111,11 @@ var VALID_ROLES = ["super","master","deo","cert","teacher","peon","staff"];
 // Users sheet मध्ये "Peon" / " Teacher " / " Staff " असे मोठ्या अक्षरात किंवा space सह लिहिले तरी लहान अक्षरात बदलून तपासतो.
 function normRole_(r) { return (r || "").toString().trim().toLowerCase(); }
 var AUTH_PUBLIC_ACTIONS = {ping:1, login:1, verify:1};
-var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1, scanContactAndIdDuplicates:1, cleanStudentPhones:1, getClassActivityLog:1, getDiary:1, getLcRequests:1, getClassReportMovements:1, updateStudentEngName:1, checkClassFreshness:1, getStaffQuickDash:1};   // V30.00
+var TEACHER_CLASS_ACTIONS = {getClassStudents:1, getTeacherDashboard:1, getTeacherBootBundle:1, saveAttendance:1, getAttendance:1, getAttendanceAnalytics:1, getEarlyLeave:1, saveEarlyLeave:1, getScholarship:1, saveScholarship:1, getFees:1, getTransport:1, getAttendanceLockConfig:1, getAbsenceFollowups:1, saveAbsenceFollowup:1, scanContactAndIdDuplicates:1, cleanStudentPhones:1, getClassActivityLog:1, getDiary:1, getLcRequests:1, getClassReportMovements:1, updateStudentEngName:1, checkClassFreshness:1, getStaffQuickDash:1, getAppUpdateConfig:1, getRegisteredDevices:1, revokeRegisteredDevice:1};   // V31
 // Peon (शिपाई) फक्त हेच करू शकतो: विद्यार्थी शोध/प्रोफाइल (getAll), घरी जाणाऱ्यांची यादी, मार्क-आउट, स्वतःचा Password बदल, स्वतःचा पगार दाखला
-var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1, registerDeviceToken:1, unregisterDeviceToken:1, getPushPublicConfig:1};
+var PEON_ACTIONS = {getAll:1, getStudentsDelta:1, getEarlyLeavePeon:1, markEarlyLeaveOut:1, changePassword:1, getPhotoData:1, getClassTeachers:1, getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1, registerDeviceToken:1, unregisterDeviceToken:1, getPushPublicConfig:1, getAppUpdateConfig:1, getRegisteredDevices:1, revokeRegisteredDevice:1};
 // Staff (गैर-वर्गशिक्षक कर्मचारी) फक्त स्वतःचा पगार दाखला / वार्षिक विवरणपत्र / जुने Form 16 आणि स्वतःचा Password बदलू शकतो
-var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, changePassword:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1, registerDeviceToken:1, unregisterDeviceToken:1, getPushPublicConfig:1};
+var STAFF_ACTIONS = {getSalaryMeta:1, getSalaryRecord:1, getAnnualSalary:1, getForm16ArchiveList:1, getForm16ArchivePdf:1, changePassword:1, logClientErrors:1, checkReqStatus:1, refreshSessionToken:1, getStaffQuickDash:1, registerDeviceToken:1, unregisterDeviceToken:1, getPushPublicConfig:1, getAppUpdateConfig:1, getRegisteredDevices:1, revokeRegisteredDevice:1};
 var _authSecretMem = null;
 
 function authSecret_() {
@@ -18406,4 +18420,372 @@ function notifyCertIssued_(certType, d, serial) {
     tag,
     ""
   );
+}
+
+// ============================================================================
+// V31: In-App Update Config, Registered Device Control, School Daily Attendance
+// ============================================================================
+
+var DEFAULT_PLAY_STORE_URL_ = "https://play.google.com/store/apps/details?id=com.aistudio.sgsschool.pachora.ochndg";
+
+function tokenHash_(tok) {
+  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(tok || ""));
+  var hex = "";
+  for (var i = 0; i < 8 && i < raw.length; i++) {
+    var b = (raw[i] + 256) % 256;
+    hex += (b < 16 ? "0" : "") + b.toString(16);
+  }
+  return hex;
+}
+
+function getAppUpdateConfigObj_() {
+  var props = PropertiesService.getScriptProperties();
+  var code = parseInt(props.getProperty("APP_LATEST_VERSION_CODE") || "3100", 10);
+  if (isNaN(code) || code < 1) code = 3100;
+  var name = String(props.getProperty("APP_LATEST_VERSION_NAME") || SERVER_VERSION || "V31").trim();
+  var force = props.getProperty("APP_FORCE_UPDATE") === "1";
+  var url = String(props.getProperty("APP_PLAY_STORE_URL") || DEFAULT_PLAY_STORE_URL_).trim() || DEFAULT_PLAY_STORE_URL_;
+  var msg = String(props.getProperty("APP_UPDATE_MESSAGE") || "").trim();
+  return {
+    latestVersionName: name,
+    latestVersionCode: code,
+    forceUpdate: force,
+    playStoreUrl: url,
+    updateMessage: msg,
+    updatedBy: String(props.getProperty("APP_UPDATE_UPDATED_BY") || "").trim(),
+    updatedAt: String(props.getProperty("APP_UPDATE_UPDATED_AT") || "").trim()
+  };
+}
+
+function doGetAppUpdateConfig(p, cb) {
+  try {
+    var role = normRole_(p && p.requesterRole);
+    var cfg = getAppUpdateConfigObj_();
+    cfg.status = "ok";
+    cfg.canEdit = (role === "super");
+    return wrap(cb, cfg);
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
+}
+
+function doSaveAppUpdateConfig(d) {
+  try {
+    if (!d) return { status: "error", message: "वैध माहिती आवश्यक आहे." };
+    var role = normRole_(d.requesterRole);
+    if (role !== "super") {
+      return {
+        status: "error",
+        code: "forbidden",
+        message: "ॲप अपडेट सूचना सेटिंग बदलण्याचा अधिकार फक्त Super User यांना आहे."
+      };
+    }
+    var name = String(d.latestVersionName || "").trim();
+    if (!name || name.length > 24) {
+      return { status: "error", message: "वैध आवृत्ती नाव टाका (उदा. V32)." };
+    }
+    var code = parseInt(String(d.latestVersionCode || "").trim(), 10);
+    if (isNaN(code) || code < 1) {
+      return { status: "error", message: "वैध Version Code टाका (उदा. 3200)." };
+    }
+    var force = parseBoolFlag_(d.forceUpdate, false);
+    var url = String(d.playStoreUrl || DEFAULT_PLAY_STORE_URL_).trim();
+    if (url && url.indexOf("https://") !== 0 && url.indexOf("market://") !== 0) {
+      return { status: "error", message: "फक्त सुरक्षित https:// किंवा market:// लिंक वापरा." };
+    }
+    var msg = String(d.updateMessage || "").trim().slice(0, 600);
+    var who = String(d.requesterUser || "super").trim();
+    var when = istTimestamp_();
+
+    PropertiesService.getScriptProperties().setProperties({
+      "APP_LATEST_VERSION_NAME": name,
+      "APP_LATEST_VERSION_CODE": String(code),
+      "APP_FORCE_UPDATE": force ? "1" : "0",
+      "APP_PLAY_STORE_URL": url || DEFAULT_PLAY_STORE_URL_,
+      "APP_UPDATE_MESSAGE": msg,
+      "APP_UPDATE_UPDATED_BY": who,
+      "APP_UPDATE_UPDATED_AT": when
+    });
+
+    return {
+      status: "ok",
+      mode: "updated",
+      ref: "AppUpdate:" + name + "(" + code + ")",
+      extra: {
+        latestVersionName: name,
+        latestVersionCode: code,
+        forceUpdate: force,
+        playStoreUrl: url || DEFAULT_PLAY_STORE_URL_,
+        updateMessage: msg,
+        updatedBy: who,
+        updatedAt: when
+      },
+      message: "✅ अपडेट सूचना जतन झाली: " + name + " (Code: " + code + (force ? " • सक्तीचे" : "") + ")"
+    };
+  } catch (err) {
+    return { status: "error", message: err.toString() };
+  }
+}
+
+function doGetRegisteredDevices(p, cb) {
+  try {
+    var role = normRole_(p && p.requesterRole);
+    var user = String((p && p.requesterUser) || "").trim().toLowerCase();
+    var showAll = isMasterOrSuper_(role) && String((p && p.scope) || "all").toLowerCase() !== "self";
+    var sh = getDeviceTokensSheet_(false);
+    var items = [];
+    var stats = { total: 0, active: 0, android: 0, web: 0 };
+
+    if (sh && sh.getLastRow() >= 2) {
+      var rows = sh.getRange(2, 1, sh.getLastRow() - 1, DEVICE_TOKENS_HEADERS.length).getValues();
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var tok = String(r[0] || "").trim();
+        if (!tok) continue;
+        var rowUser = String(r[1] || "").trim();
+        var rowUserLow = rowUser.toLowerCase();
+        if (!showAll && rowUserLow !== user) continue;
+        var active = String(r[8] || "1") !== "0";
+        var plat = String(r[5] || "android").trim().toLowerCase();
+        stats.total++;
+        if (active) {
+          stats.active++;
+          if (plat === "web") stats.web++; else stats.android++;
+        }
+        var masked = tok.length > 14 ? (tok.slice(0, 6) + "…" + tok.slice(-5)) : tok;
+        items.push({
+          tokenHash: tokenHash_(tok),
+          maskedToken: masked,
+          username: rowUser || "—",
+          role: normRole_(r[2]) || "staff",
+          iyatta: String(r[3] || "").trim(),
+          tukdi: String(r[4] || "").trim(),
+          platform: plat,
+          deviceInfo: String(r[6] || "").trim(),
+          updatedAt: String(r[7] || "").trim(),
+          active: active
+        });
+      }
+    }
+    // Sort active first, then latest updatedAt desc
+    items.sort(function(a, b) {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      return a.updatedAt < b.updatedAt ? 1 : (a.updatedAt > b.updatedAt ? -1 : 0);
+    });
+    return wrap(cb, {
+      status: "ok",
+      scope: showAll ? "all" : "self",
+      stats: stats,
+      devices: items
+    });
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
+}
+
+function doRevokeRegisteredDevice(d) {
+  if (!d) return { status: "error", message: "वैध माहिती आवश्यक आहे." };
+  var role = normRole_(d.requesterRole);
+  var user = String(d.requesterUser || "").trim().toLowerCase();
+  var targetHash = String(d.tokenHash || "").trim().toLowerCase();
+  var rawTok = String(d.deviceToken || "").trim();
+  if (!targetHash && !rawTok) {
+    return { status: "error", message: "काढण्यासाठी डिव्हाइस निवडणे आवश्यक आहे." };
+  }
+  var lock = LockService.getScriptLock(), locked = false;
+  try {
+    lockWaitTimed_(lock, 15000); locked = true;
+    var sh = getDeviceTokensSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return { status: "error", message: "डिव्हाइस सापडले नाही." };
+    var rows = sh.getRange(2, 1, sh.getLastRow() - 1, DEVICE_TOKENS_HEADERS.length).getValues();
+    var matchRow = -1;
+    var matchUser = "";
+    var matchInfo = "";
+    for (var i = 0; i < rows.length; i++) {
+      var tok = String(rows[i][0] || "").trim();
+      if (!tok) continue;
+      if ((targetHash && tokenHash_(tok) === targetHash) || (rawTok && tok === rawTok)) {
+        matchRow = i + 2;
+        matchUser = String(rows[i][1] || "").trim();
+        matchInfo = String(rows[i][6] || "").trim();
+        break;
+      }
+    }
+    if (matchRow < 2) return { status: "error", message: "हे डिव्हाइस आधीच काढले आहे किंवा सापडले नाही." };
+    if (matchUser.toLowerCase() !== user && !isMasterOrSuper_(role)) {
+      return { status: "error", code: "forbidden", message: "दुसऱ्या वापरकर्त्याचे डिव्हाइस काढण्याचा अधिकार नाही." };
+    }
+    sh.getRange(matchRow, 8, 1, 2).setValues([[istTimestamp_(), "0"]]);
+    return {
+      status: "ok",
+      mode: "revoked",
+      ref: "RevokeDevice:" + matchUser,
+      message: "✅ डिव्हाइस निष्क्रिय केले: " + (matchInfo || matchUser)
+    };
+  } catch (err) {
+    return { status: "error", message: err.toString() };
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function genderBucket_(raw) {
+  var g = String(raw || "").trim().toLowerCase();
+  if (g === "female" || g === "f" || g === "girl" || g === "girls" || g.indexOf("मुलगी") >= 0 || g.indexOf("स्त्री") >= 0) return "girls";
+  if (g === "male" || g === "m" || g === "boy" || g === "boys" || g.indexOf("मुलगा") >= 0 || g.indexOf("पुरुष") >= 0) return "boys";
+  return "other";
+}
+
+function doGetSchoolDailyAttendance(p, cb) {
+  try {
+    if (!isMasterOrClerk_(p && p.requesterRole)) {
+      return wrap(cb, { status: "error", code: "forbidden", message: "संपूर्ण शाळेचा दैनिक हजेरी गोषवारा पाहण्याचा अधिकार Super / Master / लिपिक यांना आहे." });
+    }
+    var ss = sgsActiveSs_();
+    var date = ISO_DATE_RE.test(String((p && p.date) || "").trim()) ? String(p.date).trim() : todayStr();
+    var dm = ISO_DATE_RE.exec(date);
+    var isSunday = new Date(parseInt(dm[1], 10), parseInt(dm[2], 10) - 1, parseInt(dm[3], 10)).getDay() === 0;
+
+    var stStatusMap = getStudentStatusMap_();
+    var classMap = {};
+    var regGender = {};
+    var sidGender = {};
+
+    var stSh = ss.getSheetByName("Students");
+    if (stSh && stSh.getLastRow() > 1) {
+      var sRows = stSh.getRange(2, 1, stSh.getLastRow() - 1, MAIN_HEADERS.length).getValues();
+      for (var i = 0; i < sRows.length; i++) {
+        var r = sRows[i];
+        var reg = String(r[2] || "").trim();
+        var sid = String(r[3] || "").trim();
+        var name = String(r[10] || "").trim();
+        if (!reg && !name) continue;
+        var rgKey = reg.toLowerCase();
+        if (rgKey && stStatusMap[rgKey] && stStatusMap[rgKey].status === "LEFT") continue;
+        var iyatta = String(r[6] || "").trim();
+        var tukdi = String(r[7] || "").trim();
+        if (!iyatta) continue;
+        var gb = genderBucket_(r[12]);
+        if (rgKey) regGender[rgKey] = gb;
+        if (sid) sidGender[sid.toLowerCase()] = gb;
+
+        var key = iyatta + "|" + tukdi;
+        if (!classMap[key]) {
+          classMap[key] = {
+            iyatta: iyatta,
+            tukdi: tukdi,
+            enrolledGirls: 0, enrolledBoys: 0, enrolledOther: 0, enrolledTotal: 0,
+            absentGirls: 0, absentBoys: 0, absentOther: 0, absentTotal: 0,
+            marked: false, markedBy: "", markedTime: ""
+          };
+        }
+        var c = classMap[key];
+        c.enrolledTotal++;
+        if (gb === "girls") c.enrolledGirls++;
+        else if (gb === "boys") c.enrolledBoys++;
+        else c.enrolledOther++;
+      }
+    }
+
+    // Detect which classes marked attendance on this date
+    var marks = attMarksRowsForDate_(date);
+    if (marks !== null) {
+      marks.forEach(function(m) {
+        var mk = String(m[1] || "").trim() + "|" + String(m[2] || "").trim();
+        if (!classMap[mk]) return;
+        classMap[mk].marked = true;
+        classMap[mk].markedBy = String(m[6] || "").trim();
+        classMap[mk].markedTime = String(m[7] || "").split(",").pop().trim();
+      });
+    }
+
+    // Count unique absent students per class/division for this date
+    var seenAbs = {};
+    readAttendanceDateRows_(date).forEach(function(r) {
+      if (fmt(r[1]) !== date) return;
+      var iy = String(r[2] || "").trim();
+      var tk = String(r[3] || "").trim();
+      var ck = iy + "|" + tk;
+      if (!classMap[ck]) return;
+      var c = classMap[ck];
+      if (!c.marked) {
+        c.marked = true;
+        c.markedBy = String(r[8] || "").trim();
+      }
+      var rg = String(r[4] || "").trim().toLowerCase();
+      var si = String(r[5] || "").trim().toLowerCase();
+      var ukey = ck + "#" + (rg || si || String(r[6] || "").trim().toLowerCase());
+      if (seenAbs[ukey]) return;
+      seenAbs[ukey] = true;
+
+      var gb = (rg && regGender[rg]) ? regGender[rg] : ((si && sidGender[si]) ? sidGender[si] : "other");
+      c.absentTotal++;
+      if (gb === "girls") c.absentGirls++;
+      else if (gb === "boys") c.absentBoys++;
+      else c.absentOther++;
+    });
+
+    var classOrder = { "5th": 5, "6th": 6, "7th": 7, "8th": 8, "9th": 9, "10th": 10 };
+    var rowsOut = Object.keys(classMap).map(function(k) {
+      var c = classMap[k];
+      var pGirls = c.marked ? Math.max(0, c.enrolledGirls - c.absentGirls) : 0;
+      var pBoys = c.marked ? Math.max(0, c.enrolledBoys - c.absentBoys) : 0;
+      var pTotal = c.marked ? Math.max(0, c.enrolledTotal - c.absentTotal) : 0;
+      return {
+        iyatta: c.iyatta,
+        tukdi: c.tukdi,
+        marked: c.marked,
+        markedBy: c.markedBy,
+        markedTime: c.markedTime,
+        enrolledGirls: c.enrolledGirls,
+        enrolledBoys: c.enrolledBoys,
+        enrolledTotal: c.enrolledTotal,
+        presentGirls: pGirls,
+        presentBoys: pBoys,
+        presentTotal: pTotal,
+        absentGirls: c.marked ? c.absentGirls : 0,
+        absentBoys: c.marked ? c.absentBoys : 0,
+        absentTotal: c.marked ? c.absentTotal : 0
+      };
+    });
+
+    rowsOut.sort(function(a, b) {
+      var oa = classOrder[a.iyatta] || 99;
+      var ob = classOrder[b.iyatta] || 99;
+      if (oa !== ob) return oa - ob;
+      if (a.iyatta !== b.iyatta) return a.iyatta < b.iyatta ? -1 : 1;
+      return a.tukdi < b.tukdi ? -1 : (a.tukdi > b.tukdi ? 1 : 0);
+    });
+
+    var tot = {
+      enrolledGirls: 0, enrolledBoys: 0, enrolledTotal: 0,
+      presentGirls: 0, presentBoys: 0, presentTotal: 0,
+      absentGirls: 0, absentBoys: 0, absentTotal: 0,
+      markedClasses: 0, totalClasses: rowsOut.length
+    };
+    rowsOut.forEach(function(r) {
+      tot.enrolledGirls += r.enrolledGirls;
+      tot.enrolledBoys += r.enrolledBoys;
+      tot.enrolledTotal += r.enrolledTotal;
+      if (r.marked) {
+        tot.markedClasses++;
+        tot.presentGirls += r.presentGirls;
+        tot.presentBoys += r.presentBoys;
+        tot.presentTotal += r.presentTotal;
+        tot.absentGirls += r.absentGirls;
+        tot.absentBoys += r.absentBoys;
+        tot.absentTotal += r.absentTotal;
+      }
+    });
+
+    return wrap(cb, {
+      status: "ok",
+      date: date,
+      isSunday: isSunday,
+      totals: tot,
+      rows: rowsOut
+    });
+  } catch (err) {
+    return wrap(cb, { status: "error", message: err.toString() });
+  }
 }
